@@ -58,6 +58,31 @@ describe("rasterTop", () => {
   });
 });
 
+describe("rasterTop at its tolerances", () => {
+  // the right triangle (0,0), (1,0), (0,1) at height 0.25, its vertices taken in the order that makes
+  // the weight under test the one of (0,0), the corner facing the long edge; a 2e-6 grid puts a cell
+  // centre just past that edge, 1e-6 out in that weight exactly (each placement found by search)
+  const right = (order: readonly (readonly [number, number])[]): Float32Array => Float32Array.from(order.flatMap(([x, z]) => [x, 0.25, z]));
+  const cases = [
+    ["l1", right([[0, 0], [1, 0], [0, 1]]), 0, 0.999999, 1e-6, 0.999999],
+    ["l2", right([[1, 0], [0, 0], [0, 1]]), 0, 0.999999, 1e-6, 0.999999],
+    ["l3", right([[1, 0], [0, 1], [0, 0]]), 0.999999, 0, 0.999999, 1e-6],
+  ] as const;
+
+  test.each(cases)("a centre exactly a millionth outside in %s still counts, and two millionths out does not", (_, tris, ox, oz, farOx, farOz) => {
+    expect(at(rasterTop(tris, ox, oz, 1, 2e-6), 0)).toBeCloseTo(0.25, 6);
+    expect(at(rasterTop(tris, farOx, farOz, 1, 2e-6), 0)).toBe(NONE);
+  });
+
+  test("a sliver standing nearly on edge covers the centres along its footprint at its own height", () => {
+    // from (0, 0) to (1, 0), its third corner 2^-40 off that line: every centre on z = 0 from x = 0 to
+    // x = 0.75 lies on it, and the rows beside it are bare
+    const sliver = new Float32Array([1, 0.5, 0, 0.5, 0.5, 2 ** -40, 0, 0.5, 0]);
+    const got = rasterTop(sliver, -0.125, -0.125, 4, 0.25);
+    expect(Array.from(got)).toStrictEqual([0.5, 0.5, 0.5, 0.5, ...Array.from({ length: 12 }, () => NONE)]);
+  });
+});
+
 describe("dilate", () => {
   test("each cell is the highest of the square of half-width r round it, clipped at the edges", () => {
     const next = seededRandom(22);

@@ -51,7 +51,7 @@ describe("steering wherever it happens", () => {
     for (const { s, θ, dx, dz, wish } of cases) {
       const o = turned(s, θ, dx, dz);
       for (const auto of [true, false]) {
-        const a = new Steering(s.rocks), b = new Steering(o.rocks);
+        const a = new Steering(s.rocks, seededRandom(99)), b = new Steering(o.rocks, seededRandom(99));
         for (const [st, w] of [[a, wish], [b, wish + θ]] as const) { st.v = 2.5; st.auto = auto; st.drive = { heading: w, mag: 1 }; }
         const want = a.turnRate(s.head.x, s.head.z, s.heading, 0.7, s.body);
         expect(b.turnRate(o.head.x, o.head.z, o.heading, 0.7, o.body)).toBeCloseTo(want, 9);
@@ -67,7 +67,7 @@ describe("steering wherever it happens", () => {
     let contacts = 0, selfContacts = 0;
     for (const { s, θ, dx, dz } of cases) {
       const o = turned(s, θ, dx, dz);
-      const a = new Steering(s.rocks), b = new Steering(o.rocks);
+      const a = new Steering(s.rocks, seededRandom(99)), b = new Steering(o.rocks, seededRandom(99));
       const pa = { ...s.head }, pb = { ...o.head };
       const ha = a.constrain(pa, s.heading, s.body), hb = b.constrain(pb, o.heading, o.body);
       const want = moved(pa, θ, dx, dz);
@@ -88,14 +88,14 @@ describe("the autopilot's own draws", () => {
   const wander = (t: number): number => 1.1 * noise(t * 0.23, 0.5, 4.2) + 0.5 * noise(t * 0.8, 9.1, 1.3);
 
   test("with nothing near, it turns by its two-octave wander of the clock", () => {
-    const st = new Steering([]);
+    const st = new Steering([], seededRandom(99));
     st.v = 100;
     // under two seconds in, before its first wedge check
     for (let k = 0; k < 40; k++) expect(st.turnRate(0, 0, 0, k * 0.049, [])).toBeCloseTo(wander(k * 0.049), 12);
   });
 
   test("walking, it asks for the base speed times a drift between 0.85 and 1.15 that wanders with the clock", () => {
-    const st = new Steering([]);
+    const st = new Steering([], seededRandom(99));
     for (let k = 1; k <= 40; k++) {
       const t = k * 0.13, want = BASE_SPEED * (0.85 + 0.3 * (noise(t * 0.21, 1.7, 0) * 0.5 + 0.5));
       // already at the speed it should ask for, a thousandth of a second leaves it there
@@ -111,7 +111,7 @@ describe("the autopilot's own draws", () => {
   test.each([
     [0.18, Math.PI / 2, -1], [0.38, Math.PI / 2, -1], [0.18, -Math.PI / 2, 1], [0.38, -Math.PI / 2, 1],
   ])("an edge %f outside the ring, heading %f, turns by 0.35 of its wander, the lean, and v over d toward the rock", (edge, heading, toward) => {
-    const st = new Steering([rock(0, 0, 0.4)]);
+    const st = new Steering([rock(0, 0, 0.4)], seededRandom(99));
     st.v = 3;
     const d = 0.4 + CLEARANCE + edge, t = 0.5;
     // the lean toward the rock is 2.5 per unit past the held 0.18; the wanted heading leans that much off
@@ -122,7 +122,7 @@ describe("the autopilot's own draws", () => {
   });
 
   test("each turn round heads back the way it came, give or take 0.6, spread across that", () => {
-    const st = new Steering([]);
+    const st = new Steering([], seededRandom(99));
     // facing 1 rather than +z, so the half circle is measured from the heading and not from nothing
     const h = 1, offsets: number[] = [];
     let t = 0;
