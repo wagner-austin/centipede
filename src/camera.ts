@@ -3,7 +3,7 @@
  * body's middle.
  */
 import * as THREE from "three";
-import { clamp } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 
 /**

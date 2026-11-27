@@ -10,7 +10,8 @@ import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from ".
 import { rockTopAt, type Obstacle } from "./rocks.js";
 import type { StoneField } from "./stones.js";
 import type { Pose } from "./trail.js";
-import { at, clamp, setBone, smoothstep } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { at, setBone, smoothstep } from "./util.js";
 
 const ANT_BASE = 0.13, ANT_TAPER = 0.985, ANT_THICK = 0.0135;
 const ULT_BASE = 0.155, ULT_TAPER = 0.99, ULT_THICK = 0.012;

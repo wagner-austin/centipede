@@ -9,7 +9,8 @@ import type { Body } from "./body.js";
 import { BODY, LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
 import type { BugStats } from "./stats.js";
 import { newPose } from "./trail.js";
-import { clamp, fract, lerp, wrapHalf } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { fract, lerp, wrapHalf } from "./util.js";
 
 export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 segments per leg wave
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet

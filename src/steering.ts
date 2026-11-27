@@ -10,7 +10,8 @@
  */
 import type { Obstacle } from "./rocks.js";
 import type { Point2 } from "./trail.js";
-import { angleDiff, clamp, makeNoise3, type Noise3, type Uniform } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint

@@ -2,10 +2,9 @@
  * Small math and geometry helpers shared by the world, the model and the simulation.
  */
 import * as THREE from "three";
+import { clamp } from "./overlay/CursorState.js";
 import { seededRandom } from "./world/random.js";
 
-/** A value kept within [lo, hi]. */
-export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 /** The point a share t of the way from a to b. */
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** Hermite ease from 0 at a to 1 at b. */

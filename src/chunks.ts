@@ -20,7 +20,8 @@ import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet,
 import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.js";
 import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
-import { at, clamp, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { at, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 

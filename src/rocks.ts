@@ -4,7 +4,8 @@
  * over; a stone is flatter and rounder, like a water-worn pebble.
  */
 import * as THREE from "three";
-import { at, clamp, smoothstep, type Noise3, type Uniform } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { at, smoothstep, type Noise3, type Uniform } from "./util.js";
 
 /** Something standing on the ground that the centipede steers round: a boulder or a seedling's stem. */
 export interface Obstacle {

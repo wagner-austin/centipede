@@ -17,7 +17,8 @@ import { newStats, type BugStats } from "./stats.js";
 import { Pace, Steering } from "./steering.js";
 import type { Stone, StoneField } from "./stones.js";
 import { newPose, poseMatrix, type Pose } from "./trail.js";
-import { at, clamp, lerp, smoothstep } from "./util.js";
+import { clamp } from "./overlay/CursorState.js";
+import { at, lerp, smoothstep } from "./util.js";
 
 export class Centipede {
   private readonly m: Model;
