@@ -1,0 +1,10 @@
+[
+  ["step", 30],
+  ["stick", -0.35, -0.95], ["step", 150],
+  ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g1"],
+  ["step", 60], ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g2"],
+  ["step", 60], ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g3"],
+  ["step", 60], ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g4"],
+  ["step", 60], ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g5"],
+  ["step", 60], ["lookAtPart", 6, 1.2, 0.35, 3.2], ["shot", "g6"]
+]

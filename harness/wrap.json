@@ -1,0 +1,16 @@
+[
+  ["world"],
+  ["jump", 0.3, 993],
+  ["world"],
+  ["view", 3.14159, 0.6, 12], ["step", 2], ["shot", "w0"],
+  ["stick", 0, -0.7],
+  ["step", 120], ["probe"], ["world"],
+  ["view", 3.14159, 0.6, 12], ["step", 1], ["shot", "w1"],
+  ["step", 120], ["probe"], ["world"],
+  ["view", 3.14159, 0.6, 12], ["step", 1], ["shot", "w2"],
+  ["step", 120], ["probe"], ["world"],
+  ["view", 3.14159, 0.6, 12], ["step", 1], ["shot", "w3"],
+  ["step", 300], ["probe"], ["world"],
+  ["view", 3.14159, 0.6, 12], ["step", 1], ["shot", "w4"],
+  ["stats"]
+]

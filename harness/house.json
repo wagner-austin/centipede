@@ -1,0 +1,11 @@
+[
+  ["step", 30], ["shot", "start"],
+  ["auto", true], ["step", 240],
+  ["view", 2.2, 0.55, 7], ["shot", "walk-34"],
+  ["lookAtPart", "head", 0.7, 0.35, 2.4], ["shot", "head"],
+  ["view", 1.57, 0.12, 5], ["shot", "side"],
+  ["view", 0.0, 1.35, 6], ["shot", "top"],
+  ["auto", false], ["hold", "rear", true], ["step", 60],
+  ["view", 2.0, 0.25, 6], ["shot", "rear"],
+  ["hold", "rear", false], ["auto", true], ["step", 600], ["stats"]
+]

@@ -1,0 +1,9 @@
+[
+  ["step", 30],
+  ["stick", 0, -1], ["step", 60], ["stats"],
+  ["hold", "rear", true], ["step", 120], ["stats"],
+  ["view", 1.6, 0.15, 6],
+  ["stick", 0.8, -0.6], ["step", 150], ["stats"],
+  ["release"], ["step", 90], ["stats"],
+  ["hold", "rear", false], ["step", 120], ["stats"], ["step", 480], ["stats"], ["step", 1200], ["stats"], ["step", 1200], ["stats"]
+]

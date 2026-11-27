@@ -1,0 +1,20 @@
+[
+  ["step", 30], ["flock"], ["shot", "start"],
+  ["step", 400], ["flock"],
+  ["lookAtButterfly", 0.8, 0.45, 2.2, "c0"], ["shot", "companion"],
+  ["lookAtButterfly", 0.8, 0.35, 2.4, "w0"], ["shot", "wild0"],
+  ["lookAtButterfly", 2.2, 0.35, 2.4, "w1"], ["shot", "wild1"],
+  ["lookAtButterfly", 2.2, 0.35, 2.4, "w2"], ["shot", "wild2"],
+  ["follow"],
+  ["approachWild", 3.5], ["step", 2],
+  ["stick", 0, -1], ["hold", "dash", true], ["step", 120], ["hold", "dash", false], ["release"], ["flock"],
+  ["approachWild", 3.5], ["step", 2],
+  ["stick", 0, -1], ["hold", "dash", true], ["step", 120], ["hold", "dash", false], ["release"], ["flock"],
+  ["approachWild", 3.5], ["step", 2],
+  ["stick", 0, -1], ["hold", "dash", true], ["step", 120], ["hold", "dash", false], ["release"], ["flock"],
+  ["step", 30], ["shot", "after-catch"],
+  ["collectionOpen", true], ["shot", "panel"], ["collectionOpen", false],
+  ["step", 600],
+  ["view", 2.2, 0.6, 6], ["shot", "riders"],
+  ["flock"], ["flockStats"], ["stats"]
+]

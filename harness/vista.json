@@ -1,0 +1,7 @@
+[
+  ["world"],
+  ["view", 2.8, 0.66, 12.5], ["step", 2], ["shot", "start"],
+  ["view", 2.8, 0.35, 26], ["step", 1], ["shot", "far"],
+  ["view", 2.8, 0.12, 6], ["step", 1], ["shot", "low"],
+  ["view", 2.8, 1.2, 26], ["step", 1], ["shot", "top"]
+]

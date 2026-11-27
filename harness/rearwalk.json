@@ -1,0 +1,12 @@
+[
+  ["step", 30], ["shot", "start"],
+  ["stick", 0, -1], ["step", 60], ["probe"],
+  ["hold", "rear", true], ["step", 120], ["probe"],
+  ["view",1.6, 0.15, 6], ["shot", "creep-side"],
+  ["stick", 0.8, -0.6], ["step", 150], ["probe"],
+  ["view",2.4, 0.35, 7], ["shot", "creep-turn"],
+  ["release"], ["step", 90], ["probe"],
+  ["hold", "rear", false], ["step", 600],
+  ["lookAtButterfly", 0.8, 0.35, 1.2], ["shot", "butterfly"],
+  ["stats"], ["butterfly"]
+]

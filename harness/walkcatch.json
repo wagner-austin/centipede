@@ -1,0 +1,13 @@
+[
+  ["step", 30],
+  ["approachWild", 5, 0.9, 0], ["step", 2], ["stick", 0, -1], ["step", 240], ["release"], ["flock"],
+  ["approachWild", 5, -1.2, 0], ["step", 2], ["stick", 0, -1], ["step", 240], ["release"], ["flock"],
+  ["approachWild", 5, 0.3, 0.9], ["step", 2], ["stick", 0, -1], ["step", 240], ["release"], ["flock"],
+  ["approachWild", 6, -0.8, 1.2], ["step", 2], ["stick", 0, -1], ["step", 240], ["release"], ["flock"],
+  ["approachWild", 7, 1.6, 0.6], ["step", 2], ["stick", 0, -1], ["step", 300], ["release"], ["flock"],
+  ["step", 300],
+  ["view", 2.2, 0.55, 6.5], ["shot", "riders2"],
+  ["lookAtPart", 6, 0.9, 0.5, 3.0], ["shot", "colors"],
+  ["collectionOpen", true], ["shot", "panel2"], ["collectionOpen", false],
+  ["flockStats"]
+]

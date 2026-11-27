@@ -1,0 +1,7 @@
+[
+  ["step", 30], ["auto", true], ["step", 300], ["auto", false], ["step", 40],
+  ["lookAtPart", 6, 0.6, 1.35, 4.6], ["shot", "top"],
+  ["lookAtPart", 3, 0.9, 0.7, 2.2], ["shot", "close"],
+  ["lookAtPart", "head", 0.6, 0.55, 1.4], ["shot", "head"],
+  ["view", 2.2, 0.6, 7], ["shot", "play"]
+]
