@@ -34,6 +34,13 @@ const REACH_BIAS = 0.14;
 const STRAIN_REACH = 0.995;              // a planted foot this far out of its reach steps early
 const LAND_REACH = 0.96;                 // a step lands no farther out than this, inside the strain
 /**
+ * A step lands no nearer in than this share of its reach where the ground allows: walking in the open
+ * fewer than one landing in a thousand comes this close, and every leg found buried landed nearer (0.22).
+ */
+const CRAMP_REACH = 0.3;
+/** Where a cramped landing is tried instead, in strides along the body: its own spot, then ahead, then behind. */
+const LANDING_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5] as const;
+/**
  * Swing: the foot is thrown forward fast, slightly past its foothold, and pulled back onto it
  * (protraction then a claw strike), rising early and coming down steeply.
  */
@@ -62,23 +69,26 @@ export interface Leg {
 }
 
 const _pose = newPose();
-const _target = new THREE.Vector3(), _land = new THREE.Vector3(), _hip = new THREE.Vector3();
+const _target = new THREE.Vector3(), _land = new THREE.Vector3(), _try = new THREE.Vector3(), _hip = new THREE.Vector3();
 const _out = new THREE.Vector3(), _dirT = new THREE.Vector3(), _ankle = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export class Gait {
   private readonly body: Body;
   readonly legs: Leg[] = [];
 
-  /** Every leg standing, wave-ordered, as for a body at rest. */
+  /**
+   * Every leg standing, wave-ordered, as for a body at rest: each foot where a step p cycles into its
+   * stance would have put it down, so within reach as every landing is.
+   */
   constructor(body: Body) {
     this.body = body;
     const S = stride(0), D = duty(0);
     for (let i = 0; i < WALKING; i++) for (const side of [-1, 1]) {
       const p = fract(-i * LAG + (side < 0 ? 0.5 : 0)) * D * 0.999;
-      const foot = new THREE.Vector3();
-      this.neutralFoot(i, side, segS(i) - S * D * (0.5 + REACH_BIAS) + S * p, foot);
-      this.legs.push({ i, side, p, planted: true, aerial: false, plantCycle: 0, foot, lift: new THREE.Vector3(),
-        swingStart: 0, swingEnd: 0, knee: new THREE.Vector3(), hip: new THREE.Vector3(), ankle: new THREE.Vector3() });
+      const leg = { i, side, p, planted: true, aerial: false, plantCycle: 0, foot: new THREE.Vector3(), lift: new THREE.Vector3(),
+        swingStart: 0, swingEnd: 0, knee: new THREE.Vector3(), hip: new THREE.Vector3(), ankle: new THREE.Vector3() };
+      this.landingSpot(leg, -p, S, D, leg.foot);
+      this.legs.push(leg);
     }
   }
 
@@ -151,8 +161,18 @@ export class Gait {
    * of reach would set the foot down and pick it straight back up).
    */
   landingSpot(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): THREE.Vector3 {
-    this.neutralFoot(leg.i, leg.side, segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS), out);
-    this.reach(leg, out, LAND_REACH);
+    const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS);
+    // a rock covering the usual foothold pushes the foot to its edge, which beside a hugged rock can be
+    // in under the hip, where the folded leg's knee is forced out into whatever rises there: the foot
+    // lands instead a little ahead along the body, or behind, wherever the rock's edge first lies far
+    // enough out, or failing that, at the farthest out of those
+    let best = -1;
+    for (const shift of LANDING_SHIFTS) {
+      this.neutralFoot(leg.i, leg.side, s + shift * S, _try);
+      const share = this.reach(leg, _try, LAND_REACH);
+      if (share > best) { best = share; out.copy(_try); }
+      if (share >= CRAMP_REACH) break;
+    }
     out.y = this.body.ground.surface(out.x, out.z) + 0.004;
     return out;
   }
