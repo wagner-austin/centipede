@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cdp, commands, userEvent } from "vitest/browser";
 import { Joystick } from "../../src/overlay/Joystick.js";
+import { AnalogJoystick } from "../../src/overlay/AnalogJoystick.js";
 import { SkillButton } from "../../src/overlay/SkillButton.js";
 import { wireJoystickToElements, wireSkillButtonToElement } from "../../src/overlay/dom-wiring.js";
 import { HapticPatternName } from "../../src/services/HapticPatterns.js";
@@ -32,6 +33,59 @@ function buttonRig(doc: Document = document): { element: HTMLButtonElement; butt
 }
 
 describe("shared overlay input lifecycle", () => {
+  it("preserves analogue heading and scaled strength through native DOM dragging", async (): Promise<void> => {
+    const base = document.body.appendChild(document.createElement("div"));
+    base.style.cssText = "position:fixed;left:20px;top:20px;width:160px;height:160px;touch-action:none";
+    const knob = base.appendChild(document.createElement("div"));
+    const joystick = new AnalogJoystick();
+    const dispose = wireJoystickToElements(base, knob, 80, joystick);
+    await commands.cameraPointer("down", 124, 132);
+    expect(joystick.x).toBeCloseTo(0.3);
+    expect(joystick.y).toBeCloseTo(0.4);
+    expect(joystick.magnitude()).toBeCloseTo((0.5 - 0.18) / 0.82);
+    await commands.cameraPointer("move", 108, 100);
+    expect(joystick.magnitude()).toBe(0);
+    await commands.cameraPointer("move", 196, 228);
+    expect(joystick.x).toBeCloseTo(0.6);
+    expect(joystick.y).toBeCloseTo(0.8);
+    expect(joystick.magnitude()).toBe(1);
+    expect(knob.style.transform).toBe("translate(72px, 72px)");
+    await commands.cameraPointer("up", 196, 228);
+    expect(joystick.active).toBe(false);
+    expect(joystick.magnitude()).toBe(0);
+    expect(knob.style.transform).toBe("translate(0px, 0px)");
+    dispose();
+  });
+
+  it("keeps joystick keys and its visual position owned by the first finger", async (): Promise<void> => {
+    const base = document.body.appendChild(document.createElement("div"));
+    base.style.cssText = "position:fixed;left:20px;top:20px;width:160px;height:160px;touch-action:none";
+    const knob = base.appendChild(document.createElement("div"));
+    const held = new Set<string>();
+    const joystick = new Joystick((key): void => { held.add(key); }, (key): void => { held.delete(key); });
+    const dispose = wireJoystickToElements(base, knob, 80, joystick);
+    const frame = window.frameElement;
+    if (frame === null) throw new Error("TEST_FRAME_MISSING: native touch needs the browser test iframe");
+    const origin = frame.getBoundingClientRect();
+    const first = { id: 1, x: origin.x + 160, y: origin.y + 100 };
+    const second = { id: 2, x: origin.x + 100, y: origin.y + 160 };
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first] });
+    touching = true;
+    expect([...held]).toEqual(["d"]);
+    expect(knob.style.transform).toBe("translate(60px, 0px)");
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
+    expect([...held]).toEqual(["d"]);
+    expect(knob.style.transform).toBe("translate(60px, 0px)");
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [second] });
+    expect([...held]).toEqual(["d"]);
+    expect(knob.style.transform).toBe("translate(60px, 0px)");
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    touching = false;
+    expect([...held]).toEqual([]);
+    expect(knob.style.transform).toBe("translate(0px, 0px)");
+    dispose();
+  });
+
   it("releases an action when native pointer capture is lost before pointer-up", async (): Promise<void> => {
     const { element, button, events } = buttonRig();
     await commands.cameraPointer("down", 60, 60);
