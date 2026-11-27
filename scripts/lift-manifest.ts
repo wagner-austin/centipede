@@ -187,7 +187,10 @@ export const SLIME_UPSTREAM: LiftUpstream = {
   excerpts: [],
 };
 
-/** The idle game: the lift tooling, the repository guard's runner and the report writer they share. */
+/**
+ * The idle game: the lift tooling, the repository guard's runner and the report writer they share, and
+ * its test that the browser project launches Chromium with exactly slime's flags for the platform.
+ */
 export const IDLE_UPSTREAM: LiftUpstream = {
   name: "idle",
   remote: "https://github.com/wagner-austin/idle.git",
@@ -208,6 +211,7 @@ export const IDLE_UPSTREAM: LiftUpstream = {
         "tests/scripts/repo-guard.test.ts",
         "tests/scripts/report-writer.test.ts",
         "tests/scripts/_recording-writer.ts",
+        "tests/repo/chromium-launch.test.ts",
       ],
     },
   ],
