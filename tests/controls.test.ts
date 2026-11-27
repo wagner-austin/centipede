@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { HeldKeys, Stick, screenPush, worldWish } from "../src/controls.ts";
+
+describe("movement", () => {
+  it("treats alternative keys as one direction, so opposing directions cancel", () => {
+    const held = new HeldKeys();
+    for (const key of ["w", "ArrowUp", "s"]) held.down(key);
+    expect(screenPush(new Stick(), held)).toBeNull();
+    held.releaseAll();
+    for (const key of ["a", "ArrowLeft", "d"]) held.down(key);
+    expect(screenPush(new Stick(), held)).toBeNull();
+  });
+
+  it("keeps one press per key depression and releases every latch", () => {
+    const held = new HeldKeys();
+    held.down("W"); held.down("w");
+    expect(held.has("W")).toBe(true);
+    expect(held.consumePress("w")).toBe(true);
+    expect(held.consumePress("W")).toBe(false);
+    held.up("W");
+    expect(held.has("w")).toBe(false);
+    held.down("w"); held.releaseAll();
+    expect(held.consumePress("w")).toBe(false);
+    expect(held.has("w")).toBe(false);
+  });
+
+  it("has a dead zone and a bounded analogue push for every generated direction", () => {
+    const stick = new Stick();
+    stick.update(0.1, 0);
+    expect(stick.magnitude()).toBe(0);
+    for (let angle = -180; angle <= 180; angle += 15) {
+      for (const radius of [0.18, 0.59, 1, 4]) {
+        const radians = angle * Math.PI / 180;
+        stick.update(Math.cos(radians) * radius, Math.sin(radians) * radius);
+        expect(Math.hypot(stick.x, stick.y)).toBeCloseTo(Math.min(radius, 1), 12);
+        expect(stick.magnitude()).toBeCloseTo((Math.min(radius, 1) - 0.18) / 0.82, 12);
+        expect(stick.active).toBe(true);
+      }
+    }
+    stick.release();
+    expect([stick.x, stick.y, stick.active, stick.magnitude()]).toEqual([0, 0, false, 0]);
+  });
+
+  it("uses keyboard at full push and preserves analogue magnitude otherwise", () => {
+    const held = new HeldKeys(), stick = new Stick();
+    expect(screenPush(stick, held)).toBeNull();
+    stick.update(0.59, 0);
+    const analogue = screenPush(stick, held);
+    if (analogue === null) throw new Error("TEST_PUSH_MISSING");
+    expect([analogue.x, analogue.y]).toEqual([0.59, 0]);
+    expect(analogue.mag).toBeCloseTo(0.5, 12);
+    held.down("w"); held.down("d");
+    expect(screenPush(stick, held)).toEqual({ x: 1, y: -1, mag: 1 });
+    held.releaseAll(); stick.release();
+    expect(worldWish(null, 1)).toBeNull();
+  });
+
+  it("rotates screen directions with the camera without changing their magnitude", () => {
+    // Independent reference: add the camera yaw to the screen vector's polar angle.
+    for (let yaw = -6; yaw <= 6; yaw += 0.25) {
+      for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1]]) {
+        if (x === undefined || y === undefined) throw new Error("TEST_VECTOR_MISSING");
+        const wish = worldWish({ x, y, mag: 0.4 }, yaw);
+        if (wish === null) throw new Error("TEST_WISH_MISSING");
+        const angle = Math.atan2(x, y) + yaw;
+        expect(Math.sin(wish.heading)).toBeCloseTo(Math.sin(angle), 12);
+        expect(Math.cos(wish.heading)).toBeCloseTo(Math.cos(angle), 12);
+        expect(wish.mag).toBe(0.4);
+      }
+    }
+  });
+});
