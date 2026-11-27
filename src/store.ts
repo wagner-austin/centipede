@@ -74,12 +74,3 @@ export class BrowserStore implements CollectionStore {
 
   save(counts: Readonly<Record<SpeciesId, number>>): void { this.storage.setItem(STORE_KEY, encodeCounts(counts)); }
 }
-
-/** The collection kept in memory for this page only: a test run's, which never touches the browser's. */
-export class MemoryStore implements CollectionStore {
-  private raw: string | null = null;
-
-  load(): Record<SpeciesId, number> | null { return this.raw === null ? null : decodeCounts(this.raw); }
-
-  save(counts: Readonly<Record<SpeciesId, number>>): void { this.raw = encodeCounts(counts); }
-}

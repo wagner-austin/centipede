@@ -45,11 +45,8 @@ export class CollectionUI {
     find(root, ".coll-close", HTMLButtonElement).addEventListener("click", () => this.toggle(false));
   }
 
-  /** Whether the panel is open. */
-  get open(): boolean { return !this.panel.hidden; }
-
   /** Open or close the panel. */
-  toggle(on: boolean): void {
+  private toggle(on: boolean): void {
     this.panel.hidden = !on;
     this.chip.classList.toggle("is-on", on);
   }
