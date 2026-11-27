@@ -194,7 +194,10 @@ export const MCPS_UPSTREAM: LiftUpstream = {
   excerpts: [],
 };
 
-/** The slime game: the seeded generator and its normal sample, the string hash, and Chromium's GPU flags. */
+/**
+ * The slime game: the held-key set, the seeded generator and its normal sample, the string hash, the
+ * tree generator with its canopies, shapes and block record, the grass blade, and Chromium's GPU flags.
+ */
 export const SLIME_UPSTREAM: LiftUpstream = {
   name: "slime",
   remote: "https://github.com/wagner-austin/slime.git",
@@ -203,10 +206,20 @@ export const SLIME_UPSTREAM: LiftUpstream = {
       home: ".",
       paths: [
         "src/client/held-keys.ts",
+        "src/client/grass-blade.ts",
+        "tests/client/grass-blade.test.ts",
         "src/world/random.ts",
         "tests/world/random.test.ts",
         "src/world/hash.ts",
         "tests/world/hash.test.ts",
+        "src/world/prop-blocks.ts",
+        "tests/world/prop-blocks.test.ts",
+        "src/world/tree-shapes.ts",
+        "tests/world/tree-shapes.test.ts",
+        "src/world/tree-canopy.ts",
+        "tests/world/tree-canopy.test.ts",
+        "src/world/tree-gen.ts",
+        "tests/world/tree-gen.test.ts",
         "scripts/chromium-launch.ts",
       ],
     },
