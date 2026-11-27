@@ -39,13 +39,11 @@ function placeAhead(g: Game, gap: number, side: number): SpeciesId {
 describe("the autopilot left alone", () => {
   test("walks two minutes keeping every invariant of the gait, the body and the butterflies", () => {
     const g = makeGame();
-    // the autopilot takes over IDLE_TO_AUTO of its own seconds in, as on the walk these bounds were
-    // measured on: the idle wait is wall-clock time, which at TEMPO would start it later in its own time
-    g.idle = IDLE_TO_AUTO - IDLE_TO_AUTO / TEMPO;
+    // two minutes of its own life from the real start, which at three of its seconds to each wall second
+    // is 40 s of frames at 60 a second, each measured once
     live(g, 120);
     const s = g.bug.stats;
     expect(g.bug.steer.auto).toBe(true);
-    // two minutes of its own at three to each wall second is 40 s of frames at 60 a second, each measured once
     expect(s.frames).toBe(2400);
     expect(s.nonFinite).toBe(0);
     expect(s.legInSurface).toBe(0);
