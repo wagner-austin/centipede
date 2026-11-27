@@ -1,9 +1,9 @@
 import type {} from "@vitest/browser-playwright";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
-import { find } from "../src/dom.ts";
-import type { Game } from "../src/game.ts";
-import { makeGame } from "./page.ts";
+import { find } from "../../src/dom.js";
+import type { Game } from "../../src/game.js";
+import { makeGame } from "./page.js";
 
 let game: Game;
 let touching = false;

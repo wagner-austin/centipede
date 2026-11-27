@@ -7,7 +7,7 @@ import pageHtml from "../../index.html?raw";
 import { HapticService } from "../../src/services/HapticService.js";
 import { buildHapticDeps } from "../../src/services/production-hooks.js";
 import { Game } from "../../src/game.js";
-import { MemoryStore, type CollectionStore } from "../../src/store.js";
+import { BrowserStore, STORE_KEY, type CollectionStore } from "../../src/store.js";
 
 /** Replace this document's head styles and body with index.html's (its scripts left out). */
 export function mountPage(doc: Document): void {
@@ -22,8 +22,12 @@ export function mountPage(doc: Document): void {
   doc.body.replaceChildren(...[...parsed.body.childNodes].map(n => doc.importNode(n, true)));
 }
 
-/** A game on a fresh copy of the page, keeping its collection in memory. */
-export function makeGame(store: CollectionStore = new MemoryStore()): Game {
+/** A game on the actual page, using Chromium's local storage unless a store is supplied. */
+export function makeGame(store?: CollectionStore): Game {
+  if (store === undefined) {
+    localStorage.removeItem(STORE_KEY);
+    store = new BrowserStore(localStorage);
+  }
   mountPage(document);
   return new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true });
 }
