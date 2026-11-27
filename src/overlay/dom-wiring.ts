@@ -48,12 +48,17 @@ export interface OnPressSink {
  *   onPress: Optional side-channel called on every physical press
  *     (before ``button.press()``). Composition-root binds a
  *     telemetry emit here; internal callers can omit it.
+ *
+ * Returns:
+ *   Dispose the control's subscriptions and release its held input.
  */
 export function wireSkillButtonToElement(
   element: HTMLElement,
   button: SkillButton,
   onPress?: OnPressSink,
-): void {
+): () => void {
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
   let pointer: number | null = null;
   const keys = new Set<string>();
   const sync = (): void => {
@@ -70,7 +75,7 @@ export function wireSkillButtonToElement(
       onPress();
     }
     sync();
-  });
+  }, options);
   const releaseButton = (event: PointerEvent): void => {
     if (pointer !== event.pointerId) return;
     pointer = null;
@@ -79,19 +84,19 @@ export function wireSkillButtonToElement(
     }
     sync();
   };
-  element.addEventListener("pointerup", releaseButton);
-  element.addEventListener("pointercancel", releaseButton);
-  element.addEventListener("lostpointercapture", releaseButton);
+  element.addEventListener("pointerup", releaseButton, options);
+  element.addEventListener("pointercancel", releaseButton, options);
+  element.addEventListener("lostpointercapture", releaseButton, options);
   element.addEventListener("keydown", (event): void => {
     if (event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
     keys.add(event.key);
     sync();
-  });
+  }, options);
   element.addEventListener("keyup", (event): void => {
     keys.delete(event.key);
     sync();
-  });
+  }, options);
   const reset = (): void => {
     const previous = pointer;
     pointer = null;
@@ -99,8 +104,13 @@ export function wireSkillButtonToElement(
     if (previous !== null && element.hasPointerCapture(previous)) element.releasePointerCapture(previous);
     sync();
   };
-  element.addEventListener("blur", reset);
-  releaseWhenInactive(element.ownerDocument, reset);
+  element.addEventListener("blur", reset, options);
+  const unsubscribe = releaseWhenInactive(element.ownerDocument, reset);
+  return (): void => {
+    controller.abort();
+    unsubscribe();
+    reset();
+  };
 }
 
 /**
@@ -116,13 +126,18 @@ export function wireSkillButtonToElement(
  *   radius: Joystick base radius in pixels (used to normalize
  *     the pointer offset).
  *   joystick: State machine.
+ *
+ * Returns:
+ *   Dispose the control's subscriptions and release its held input.
  */
 export function wireJoystickToElements(
   base: HTMLElement,
   stick: HTMLElement,
   radius: number,
   joystick: JoystickInput,
-): void {
+): () => void {
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
   const STICK_MAX_FRACTION = 0.9;
   let activePointerId: number | null = null;
 
@@ -159,15 +174,20 @@ export function wireJoystickToElements(
     activePointerId = event.pointerId;
     base.setPointerCapture(event.pointerId);
     updateStick(event);
-  });
+  }, options);
   base.addEventListener("pointermove", (event: PointerEvent): void => {
     if (activePointerId !== event.pointerId) {
       return;
     }
     updateStick(event);
-  });
-  base.addEventListener("pointerup", releaseStick);
-  base.addEventListener("pointercancel", releaseStick);
-  base.addEventListener("lostpointercapture", releaseStick);
-  releaseWhenInactive(base.ownerDocument, reset);
+  }, options);
+  base.addEventListener("pointerup", releaseStick, options);
+  base.addEventListener("pointercancel", releaseStick, options);
+  base.addEventListener("lostpointercapture", releaseStick, options);
+  const unsubscribe = releaseWhenInactive(base.ownerDocument, reset);
+  return (): void => {
+    controller.abort();
+    unsubscribe();
+    reset();
+  };
 }
