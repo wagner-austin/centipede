@@ -58,6 +58,32 @@ export const MCPS_UPSTREAM: LiftUpstream = {
   remote: "https://github.com/wagner-austin/MCPs.git",
   lifted: [
     {
+      home: "fiesta",
+      paths: [
+        "src/overlay/AnalogJoystick.ts",
+        "src/overlay/Joystick.ts",
+        "src/overlay/SkillButton.ts",
+        "src/overlay/CursorState.ts",
+        "src/overlay/dom-wiring.ts",
+        "src/overlay/input-lifecycle.ts",
+        "src/overlay/_test_hooks.ts",
+        "src/services/HapticService.ts",
+        "src/services/HapticPatterns.ts",
+        "src/services/_test_hooks.ts",
+        "src/services/production-hooks.ts",
+        "src/boot/fullscreen.ts",
+        "tests/overlay/AnalogJoystick.test.ts",
+        "tests/overlay/Joystick.test.ts",
+        "tests/overlay/SkillButton.test.ts",
+        "tests/overlay/CursorState.test.ts",
+        "tests/services/HapticPatterns.test.ts",
+        "tests/services/HapticService.test.ts",
+        "tests/overlay/input-lifecycle.browser.test.ts",
+        "tests/boot/_camera-pointer-command.ts",
+        "tests/production-hooks.browser.test.ts",
+      ],
+    },
+    {
       // The guard's runner and the validators, with exactly their import closure inside mcp-shared and
       // every test of it that reaches nothing else: the rest of src/guard is the monorepo's own CLIs
       // (contract hashes, dist freshness, pushed type checks), which import modules outside the guard.
@@ -176,6 +202,7 @@ export const SLIME_UPSTREAM: LiftUpstream = {
     {
       home: ".",
       paths: [
+        "src/client/held-keys.ts",
         "src/world/random.ts",
         "tests/world/random.test.ts",
         "src/world/hash.ts",
