@@ -1,28 +1,26 @@
 /**
  * Posing the meshes from the simulation: the back and belly plates and the bending flank tube from
- * the trunk's poses, and each leg by two-bone inverse kinematics from its hip to its planted foot,
- * the knee held high like a spider's and lifted higher where it would dip into a stone.
+ * the trunk's poses, and each leg from its hip to its foot as leg-pose.ts poses it, the knee held
+ * high like a spider's and lifted higher where it would dip into a stone.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import {
   BODY, LEG, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
-import { TARSUS_SLOPE, UP, type Leg } from "./gait.js";
+import type { Leg } from "./gait.js";
+import { UP, hipOf, poseLeg } from "./leg-pose.js";
 import { CORE_RADIAL, CORE_RINGS, type Model } from "./model.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { at, lerp, setBone, setPoint, smoothstep } from "./util.js";
 
-const KNEE_UP = [1.2, 2.5, 5] as const;   // how far up the knee bends, tried in turn until the leg clears the ground
-
 const _pose = newPose();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), _s = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _c = new THREE.Vector3(), _v = new THREE.Vector3();
-const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.Vector3(), _dirT = new THREE.Vector3();
-const _ankle = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3(), _lv = new THREE.Vector3();
+const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.Vector3();
 // the tarsus's joints, ankle to tip
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
 const _tp = [t0, t1, t2, t3, t4];
@@ -72,17 +70,8 @@ export function writeBody(model: Model, body: Body): void {
   core.geometry.computeVertexNormals();
 }
 
-/** Whether the femur (hip to knee) or tibia (knee to ankle) dips into soil, stone or a boulder. */
-export function legInside(body: Body, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3): boolean {
-  for (const f of [0.5, 1]) {
-    if (body.under(_lv.lerpVectors(hip, knee, f))) return true;
-    if (body.under(_lv.lerpVectors(knee, ankle, f * 0.7))) return true;
-  }
-  return false;
-}
-
 /**
- * Pose every leg's coxa, femur, tibia, tarsus and joints by two-bone IK onto its foot.
+ * Pose every leg's coxa, femur, tibia, tarsus and joints by two-bone IK onto its foot (leg-pose.ts).
  *
  * Args:
  *   model (Model): the meshes.
@@ -93,43 +82,22 @@ export function legInside(body: Body, hip: THREE.Vector3, knee: THREE.Vector3, a
 export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats: BugStats): void {
   const { coxa, femur, tibia, tarsus, joints } = model;
   legs.forEach((leg, idx) => {
-    const i = leg.i, ls = legScale(i), w = segWidth(i), M = body.segMat(i);
-    _a.set(leg.side * w * 0.42, BODY.coxaY, 0).applyMatrix4(M);
-    leg.hip.set(leg.side * w * 0.9, BODY.hipY, 0).applyMatrix4(M);
-    const foot = leg.foot;
-    _out.set(foot.x - leg.hip.x, 0, foot.z - leg.hip.z).normalize();
-    _tipEnd.copy(foot).addScaledVector(UP, 0.02).addScaledVector(_out, 0.006);
-    // the tarsus slopes down and outward to the claw, so the ankle sits inboard of the foot
-    _dirT.copy(_out).multiplyScalar(-TARSUS_SLOPE).add(UP).normalize();
-    _ankle.copy(_tipEnd).addScaledVector(_dirT, LEG.tarsus * ls);
-    const a = LEG.femur * ls, b = LEG.tibia * ls;
-    _d.subVectors(_ankle, leg.hip);
-    const dist = _d.length();
-    stats.maxStretch = Math.max(stats.maxStretch, dist / (a + b));
+    const i = leg.i, ls = legScale(i), foot = leg.foot;
+    _a.set(leg.side * segWidth(i) * 0.42, BODY.coxaY, 0).applyMatrix4(body.segMat(i));
+    hipOf(body, i, leg.side, leg.hip);
+    const dist = poseLeg(body, i, leg.hip, foot, { knee: leg.knee, ankle: leg.ankle, out: _out, tipEnd: _tipEnd });
+    const reach = (LEG.femur + LEG.tibia) * ls, ankle = leg.ankle;
+    stats.maxStretch = Math.max(stats.maxStretch, dist / reach);
     stats.legFrames++;
-    if (dist > a + b) stats.stretchOver++;
-    const dc = clamp(dist, Math.abs(a - b) + 1e-3, a + b - 1e-3);
-    _d.divideScalar(dist);
-    const cosA = (a * a + dc * dc - b * b) / (2 * a * dc);
-    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    // knees high over the body, a spider's stance; where that would still put the femur or tibia into
-    // a stone or boulder the leg is reaching over, the knee is lifted higher yet
-    for (const upward of KNEE_UP) {
-      _pole.copy(UP).multiplyScalar(upward).add(_out);
-      _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
-      leg.knee.copy(leg.hip).addScaledVector(_d, a * cosA).addScaledVector(_pole, a * sinA);
-      if (!legInside(body, leg.hip, leg.knee, _ankle)) break;
-    }
-    if (dist > a + b) _ankle.copy(leg.hip).addScaledVector(_d, a + b);
-    leg.ankle.copy(_ankle);
+    if (dist > reach) stats.stretchOver++;
     setBone(coxa, idx, _a, leg.hip, 0.02 * ls);
     setBone(femur, idx, leg.hip, leg.knee, 0.0115 * ls);
-    setBone(tibia, idx, leg.knee, _ankle, 0.0095 * ls);
+    setBone(tibia, idx, leg.knee, ankle, 0.0095 * ls);
     // the long, whip-like tarsus: bowed out from the ankle down to its foothold, then lying on along
     // the ground beyond it with the tip curling up
     const tip = LEG.tip * ls;
-    t0.copy(_ankle);
-    t1.lerpVectors(_ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * ls);
+    t0.copy(ankle);
+    t1.lerpVectors(ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * ls);
     t2.copy(_tipEnd);
     t3.copy(foot).addScaledVector(_out, tip * 0.55);
     t4.copy(foot).addScaledVector(_out, tip).addScaledVector(UP, 0.03 * ls);
@@ -139,7 +107,7 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
       setBone(tarsus, idx * TARSUS_BONES + k, at(_tp, k), at(_tp, k + 1), (0.0075 - 0.0012 * k) * ls);
     }
     setPoint(joints, idx * 2, leg.knee, 0.0125 * ls);
-    setPoint(joints, idx * 2 + 1, _ankle, 0.0095 * ls);
+    setPoint(joints, idx * 2 + 1, ankle, 0.0095 * ls);
   });
   for (const m of [coxa, femur, tibia, tarsus, joints]) m.instanceMatrix.needsUpdate = true;
 }

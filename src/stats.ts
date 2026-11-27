@@ -25,6 +25,8 @@ export interface BugStats {
   maxBellyDepth: number;
   legInSurface: number;
   aerialFrames: number;
+  /** Swings that ended with no foothold to come down on, so the foot swung again, held up. */
+  missedFootholds: number;
 }
 
 /** Fresh statistics, nothing yet measured. */
@@ -32,5 +34,5 @@ export const newStats = (): BugStats => ({
   minFootRock: Infinity, minBodyRock: Infinity, kneeInRock: 0, minFootGround: Infinity,
   maxStretch: 0, stretchOver: 0, kneeOverPlate: 0, legFrames: 0, forcedSteps: 0,
   minSelf: Infinity, nonFinite: 0, frames: 0, pauses: 0, hugFrames: 0, headOnStone: 0, stonesClimbed: 0,
-  bellyClip: 0, maxBellyDepth: 0, legInSurface: 0, aerialFrames: 0,
+  bellyClip: 0, maxBellyDepth: 0, legInSurface: 0, aerialFrames: 0, missedFootholds: 0,
 });
