@@ -8,6 +8,7 @@
  * from the camera whichever way it faces.
  */
 import type { Drive } from "./steering.ts";
+import { releaseWhenInactive } from "./input-lifecycle.ts";
 
 /** Held keys, case-normalised, with a press latch so a tap between two frames still counts. */
 export class HeldKeys {
@@ -31,22 +32,28 @@ export class HeldKeys {
   has(key: string): boolean { return this.keys.has(key.toLowerCase()); }
 }
 
-/** Feed a target's key events into held keys; Tab, space and the arrows do nothing else. */
+/** Feed game keys into held state while preserving navigation and text input. */
 export function wireKeys(target: Window, held: HeldKeys): void {
   target.addEventListener("keydown", e => {
-    if (e.key === "Tab" || e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof Element) {
+      if (e.target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")) return;
+      if (e.key === " " && e.target.closest("button")) return;
+    }
+    if (!["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", " "].includes(e.key.toLowerCase())) return;
+    if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
     held.down(e.key);
   });
   target.addEventListener("keyup", e => held.up(e.key));
-  target.addEventListener("blur", () => held.releaseAll());
+  target.addEventListener("focusin", () => held.releaseAll());
+  releaseWhenInactive(target.document, () => held.releaseAll());
 }
 
 /** The named vibration patterns, in milliseconds. */
-export type HapticName = "pop" | "loot" | "error" | "tick";
-export const HAPTICS: Readonly<Record<HapticName, VibratePattern>> = { pop: 50, loot: 35, error: [50, 100, 50], tick: 12 };
+export const HAPTICS = { pop: 50, loot: 35, error: [50, 100, 50], tick: 12 };
 
 /** Something that vibrates: navigator.vibrate's shape. */
-export type Vibrate = (pattern: VibratePattern) => boolean;
+export interface Vibrate { (pattern: VibratePattern): boolean }
 
 /**
  * How to vibrate on this browser: navigator.vibrate where the platform has it, and nothing where it
@@ -63,7 +70,7 @@ export class Haptics {
   constructor(vibrate: Vibrate) { this.vibrate = vibrate; }
 
   /** Play a pattern; whether the platform vibrated. */
-  play(name: HapticName): boolean { return this.vibrate(HAPTICS[name]); }
+  play(name: keyof typeof HAPTICS): boolean { return this.vibrate(HAPTICS[name]); }
 }
 
 export const DEAD_ZONE_FRACTION = 0.18;
@@ -102,15 +109,16 @@ export function wireStick(base: HTMLElement, knob: HTMLElement, stick: Stick, on
     knob.style.transform = `translate(${nx * k * r}px, ${ny * k * r}px)`;
     stick.update(nx, ny);
   };
-  const release = (e: PointerEvent): void => {
-    if (activePointer !== e.pointerId) return;
+  const reset = (): void => {
+    const pointer = activePointer;
     activePointer = null;
-    if (base.hasPointerCapture(e.pointerId)) base.releasePointerCapture(e.pointerId);
+    if (pointer !== null && base.hasPointerCapture(pointer)) base.releasePointerCapture(pointer);
     knob.style.transform = "translate(0px, 0px)";
     stick.release();
   };
+  const release = (e: PointerEvent): void => { if (activePointer === e.pointerId) reset(); };
   base.addEventListener("pointerdown", e => {
-    if (activePointer !== null) return;
+    if (activePointer !== null || e.button !== 0) return;
     activePointer = e.pointerId;
     base.setPointerCapture(e.pointerId);
     onTouch();
@@ -120,31 +128,58 @@ export function wireStick(base: HTMLElement, knob: HTMLElement, stick: Stick, on
   base.addEventListener("pointerup", release);
   base.addEventListener("pointercancel", release);
   base.addEventListener("lostpointercapture", release);
+  releaseWhenInactive(base.ownerDocument, reset);
 }
 
 export const PRESSED_CLASS = "is-active";
 
 /** A held button: press and release are re-entrant, one press per touch, and a stray release does nothing. */
 export function wireButton(el: HTMLElement, haptics: Haptics, press: () => void, release: () => void): void {
+  let pointer: number | null = null;
+  const keys = new Set<string>();
   let holding = false;
+  const sync = (): void => {
+    const next = pointer !== null || keys.size > 0;
+    if (next === holding) return;
+    holding = next;
+    el.classList.toggle(PRESSED_CLASS, next);
+    if (next) { haptics.play("pop"); press(); }
+    else release();
+  };
   el.addEventListener("pointerdown", e => {
+    if (pointer !== null || e.button !== 0) return;
+    pointer = e.pointerId;
     el.setPointerCapture(e.pointerId);
-    el.classList.add(PRESSED_CLASS);
-    if (holding) return;
-    holding = true;
-    haptics.play("pop");
-    press();
+    sync();
   });
   const up = (e: PointerEvent): void => {
+    if (pointer !== e.pointerId) return;
+    pointer = null;
     if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-    el.classList.remove(PRESSED_CLASS);
-    if (!holding) return;
-    holding = false;
-    release();
+    sync();
   };
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
   el.addEventListener("lostpointercapture", up);
+  el.addEventListener("keydown", e => {
+    if (e.key !== " " && e.key !== "Enter") return;
+    e.preventDefault();
+    keys.add(e.key);
+    sync();
+  });
+  el.addEventListener("keyup", e => {
+    keys.delete(e.key);
+    sync();
+  });
+  const reset = (): void => {
+    const previous = pointer;
+    pointer = null;
+    keys.clear();
+    if (previous !== null && el.hasPointerCapture(previous)) el.releasePointerCapture(previous);
+    sync();
+  };
+  el.addEventListener("blur", reset);
+  releaseWhenInactive(el.ownerDocument, reset);
 }
 
 /** Design pixels; --u scales them to the screen. */
@@ -178,17 +213,13 @@ export function wireFullscreen(el: HTMLElement, doc: Document): void {
   });
 }
 
-const KEY_DIRS = [["w", 0, -1], ["arrowup", 0, -1], ["s", 0, 1], ["arrowdown", 0, 1],
-  ["a", -1, 0], ["arrowleft", -1, 0], ["d", 1, 0], ["arrowright", 1, 0]] as const;
-
 /** A push on the screen: right and down positive, and how hard (0..1). */
 export interface Push { readonly x: number; readonly y: number; readonly mag: number }
 
 /** The screen push from the keys at full push (opposing keys cancel), else from the stick, else none. */
 export function screenPush(stick: Stick, held: HeldKeys): Push | null {
-  let x = 0, y = 0;
-  for (const [k, dx, dy] of KEY_DIRS) if (held.has(k)) { x += dx; y += dy; }
-  x = Math.sign(x); y = Math.sign(y);
+  const x = Number(held.has("d") || held.has("arrowright")) - Number(held.has("a") || held.has("arrowleft"));
+  const y = Number(held.has("s") || held.has("arrowdown")) - Number(held.has("w") || held.has("arrowup"));
   if (x !== 0 || y !== 0) return { x, y, mag: 1 };
   const mag = stick.magnitude();
   return mag > 0 ? { x: stick.x, y: stick.y, mag } : null;
