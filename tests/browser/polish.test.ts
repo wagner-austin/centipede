@@ -69,6 +69,14 @@ test("Tab reaches controls and a focused action responds to Space", async (): Pr
   expect(game.press.dash).toBe(false);
 });
 
+test("Space activates the native collection button without rearing the animal", async (): Promise<void> => {
+  find(document, ".coll-chip", HTMLButtonElement).focus();
+  await userEvent.keyboard("[Space]");
+  expect(find(document, ".coll-panel", HTMLElement).hidden).toBe(false);
+  expect(game.held.held.has(" ")).toBe(false);
+  expect(game.press.rear).toBe(false);
+});
+
 test("typing in a field does not steer the animal", async (): Promise<void> => {
   const input = document.body.appendChild(document.createElement("input"));
   input.focus();
@@ -97,6 +105,17 @@ test("camera stops dragging when pointer capture is lost", async (): Promise<voi
   await mouse("mouseMoved", 480, 220);
   expect(game.cam.az).toBe(az);
   await mouse("mouseReleased", 480, 220);
+});
+
+test("a blur between capture release and its event leaves camera input at rest", async (): Promise<void> => {
+  await mouse("mousePressed", 430, 200);
+  await mouse("mouseMoved", 450, 210);
+  const az = game.cam.az;
+  game.renderer.domElement.releasePointerCapture(1);
+  window.dispatchEvent(new Event("blur"));
+  expect(game.renderer.domElement.hasPointerCapture(1)).toBe(false);
+  await mouse("mouseMoved", 480, 220);
+  expect(game.cam.az).toBe(az);
 });
 
 test("landscape framing brings the animal closer without changing user zoom", (): void => {
