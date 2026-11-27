@@ -8,13 +8,13 @@
  * back and is counted in the collection, which is kept between visits.
  */
 import * as THREE from "three";
-import { Butterfly, type Host, type PlateClaims } from "./butterfly.ts";
-import { SPECIES, type Species } from "./species.ts";
-import { emptyCounts, type CollectionStore } from "./store.ts";
-import type { Point2 } from "./trail.ts";
-import { at, type Uniform } from "./util.ts";
+import { Butterfly, type Host, type PlateClaims } from "./butterfly.js";
+import { SPECIES, type Species } from "./species.js";
+import { emptyCounts, type CollectionStore } from "./store.js";
+import type { Point2 } from "./trail.js";
+import { at, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
-import type { World } from "./world.ts";
+import type { World } from "./world.js";
 
 export const WILD = 6;                     // wild butterflies kept about
 const SPAWN_NEAR = 8, SPAWN_FAR = 20;

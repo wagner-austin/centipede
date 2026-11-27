@@ -14,9 +14,9 @@
  * by a wind that grows with height squared and travels across the ground as a wave.
  */
 import * as THREE from "three";
-import { paint } from "./canvas.ts";
-import { glslFloat, wrapK } from "./terrain.ts";
-import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.ts";
+import { paint } from "./canvas.js";
+import { glslFloat, wrapK } from "./terrain.js";
+import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.js";
 import { gaussian, rngFor, type Rng } from "./world/random.js";
 
 interface XZ { readonly x: number; readonly z: number }

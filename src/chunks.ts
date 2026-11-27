@@ -14,12 +14,12 @@
  * neighbouring chunks always leave a gap the centipede fits through, as two in one chunk do.
  */
 import * as THREE from "three";
-import { litterCanvas, litterGeometry, LITTER_TINTS } from "./litter.ts";
-import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet, type Tuft } from "./flora.ts";
-import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.ts";
-import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.ts";
-import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.ts";
-import { at, clamp, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.ts";
+import { litterCanvas, litterGeometry, LITTER_TINTS } from "./litter.js";
+import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet, type Tuft } from "./flora.js";
+import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.js";
+import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.js";
+import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
+import { at, clamp, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 

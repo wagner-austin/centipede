@@ -12,13 +12,13 @@
  * moves exactly with the centipede.
  */
 import * as THREE from "three";
-import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.ts";
-import type { Species } from "./species.ts";
-import type { Pose } from "./trail.ts";
-import { at, clamp, lerp, type Uniform } from "./util.ts";
+import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.js";
+import type { Species } from "./species.js";
+import type { Pose } from "./trail.js";
+import { at, clamp, lerp, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
-import { buildButterfly } from "./wings.ts";
-import type { World } from "./world.ts";
+import { buildButterfly } from "./wings.js";
+import type { World } from "./world.js";
 
 const PERCH_Y = BODY.tergiteY + BODY.tergiteHalfThick + 0.004;   // the crown of a back plate, in the plate frame
 const FLAP_HZ = 8;

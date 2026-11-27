@@ -4,7 +4,7 @@
  */
 import {
   FORE_VEINS, HIND_VEINS, P, W, H, band, dots, eyespot, fill, polygon, rootDust, veins, type OUTLINES,
-} from "./wing-paint.ts";
+} from "./wing-paint.js";
 
 /** A dark border round the outer margin, with an optional dotted row of pale spots inside it. */
 export interface Margin { readonly color: string; readonly width: number; readonly spots: string | null }

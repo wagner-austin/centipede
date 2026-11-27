@@ -3,11 +3,11 @@
  * of every segment and back plate along that path, and what of the world is near enough to matter.
  */
 import * as THREE from "three";
-import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.ts";
-import { rockTopAt, type Obstacle } from "./rocks.ts";
-import type { StoneField } from "./stones.ts";
-import { Trail, newPose, poseMatrix, type Pose } from "./trail.ts";
-import { at } from "./util.ts";
+import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
+import { rockTopAt, type Obstacle } from "./rocks.js";
+import type { StoneField } from "./stones.js";
+import { Trail, newPose, poseMatrix, type Pose } from "./trail.js";
+import { at } from "./util.js";
 
 const NEAR_ROCKS = 4.5;    // boulders and stems this far from the body's middle can meet a leg
 

@@ -4,15 +4,15 @@
  * the knee held high like a spider's and lifted higher where it would dip into a stone.
  */
 import * as THREE from "three";
-import type { Body } from "./body.ts";
+import type { Body } from "./body.js";
 import {
   BODY, LEG, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
-} from "./dimensions.ts";
-import { TARSUS_SLOPE, UP, type Leg } from "./gait.ts";
-import { CORE_RADIAL, CORE_RINGS, type Model } from "./model.ts";
-import type { BugStats } from "./stats.ts";
-import { newPose, poseMatrix } from "./trail.ts";
-import { at, clamp, lerp, setBone, setPoint, smoothstep } from "./util.ts";
+} from "./dimensions.js";
+import { TARSUS_SLOPE, UP, type Leg } from "./gait.js";
+import { CORE_RADIAL, CORE_RINGS, type Model } from "./model.js";
+import type { BugStats } from "./stats.js";
+import { newPose, poseMatrix } from "./trail.js";
+import { at, clamp, lerp, setBone, setPoint, smoothstep } from "./util.js";
 
 const KNEE_UP = [1.2, 2.5, 5] as const;   // how far up the knee bends, tried in turn until the leg clears the ground
 

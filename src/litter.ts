@@ -2,8 +2,8 @@
  * Leaf litter lying on the soil: one pale, warm leaf texture tinted per instance, on a curled card.
  */
 import * as THREE from "three";
-import { paint } from "./canvas.ts";
-import type { Uniform } from "./util.ts";
+import { paint } from "./canvas.js";
+import type { Uniform } from "./util.js";
 
 /** Multipliers on the leaf's warm brown: rust, chestnut, ochre, dark umber, tan. */
 export const LITTER_TINTS = [[1, 0.8, 0.62], [0.9, 0.66, 0.5], [1, 0.92, 0.66], [0.62, 0.48, 0.38], [0.95, 0.85, 0.7]] as const;

@@ -4,8 +4,8 @@
  * ground's body surface, which rises smoothly over stones, so the body drapes over them.
  */
 import * as THREE from "three";
-import { BODY_H } from "./dimensions.ts";
-import { at, smoothstep } from "./util.ts";
+import { BODY_H } from "./dimensions.js";
+import { at, smoothstep } from "./util.js";
 
 const STEP = 0.03;
 const MAX_POINTS = 460;

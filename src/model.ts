@@ -5,9 +5,9 @@
  * Everything repeated (plates, leg articles, antenna articles) is one InstancedMesh per part.
  */
 import * as THREE from "three";
-import { canvasTexture, paint, rgba } from "./canvas.ts";
-import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING } from "./dimensions.ts";
-import { articleGeometry, boneGeometry, plateGeometry, smoothstep, taperedTube } from "./util.ts";
+import { canvasTexture, paint, rgba } from "./canvas.js";
+import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING } from "./dimensions.js";
+import { articleGeometry, boneGeometry, plateGeometry, smoothstep, taperedTube } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha

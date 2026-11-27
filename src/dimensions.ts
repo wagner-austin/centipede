@@ -5,7 +5,7 @@
  * longer again, and antennae longer than the body. The model, the gait and the butterflies all read
  * these.
  */
-import { smoothstep } from "./util.ts";
+import { smoothstep } from "./util.js";
 
 export const SEGMENTS = 15;          // leg-bearing segments; the last carries the ultimate legs
 export const WALKING = 14;           // walking leg pairs

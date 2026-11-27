@@ -4,12 +4,12 @@
  * body clear of boulders and its belly above the surface, and the head off its own body.
  */
 import * as THREE from "three";
-import type { Body } from "./body.ts";
-import { BODY, SEGMENTS, segWidth } from "./dimensions.ts";
-import type { Leg } from "./gait.ts";
-import { rockTopAt } from "./rocks.ts";
-import type { BugStats } from "./stats.ts";
-import type { Stone } from "./stones.ts";
+import type { Body } from "./body.js";
+import { BODY, SEGMENTS, segWidth } from "./dimensions.js";
+import type { Leg } from "./gait.js";
+import { rockTopAt } from "./rocks.js";
+import type { BugStats } from "./stats.js";
+import type { Stone } from "./stones.js";
 
 const _v = new THREE.Vector3();
 

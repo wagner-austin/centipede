@@ -8,9 +8,9 @@
  * stones are not obstacles: the centipede walks over them. The world has no edge (it wraps round),
  * so neither driver is ever held in.
  */
-import type { Obstacle } from "./rocks.ts";
-import type { Point2 } from "./trail.ts";
-import { angleDiff, clamp, makeNoise3, type Noise3, type Uniform } from "./util.ts";
+import type { Obstacle } from "./rocks.js";
+import type { Point2 } from "./trail.js";
+import { angleDiff, clamp, makeNoise3, type Noise3, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint

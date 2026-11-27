@@ -3,7 +3,7 @@
  * JSON in this browser's localStorage. Decoding is strict: what was stored must be exactly what
  * encode writes (every species, each a whole number of catches), or it is refused by name.
  */
-import { SPECIES } from "./species.ts";
+import { SPECIES } from "./species.js";
 
 export const STORE_KEY = "centipede.butterflies.v1";
 

@@ -3,9 +3,9 @@
  * does not leap the centipede ahead, and an optional measured frame rate on screen.
  */
 import * as THREE from "three";
-import { platformVibrate, Haptics } from "./controls.ts";
-import { Game } from "./game.ts";
-import { BrowserStore } from "./store.ts";
+import { platformVibrate, Haptics } from "./controls.js";
+import { Game } from "./game.js";
+import { BrowserStore } from "./store.js";
 
 /** The longest step one frame may take (seconds). */
 export const MAX_STEP = 1 / 20;

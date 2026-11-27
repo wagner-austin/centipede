@@ -5,11 +5,11 @@
  * and the legs on a reared-up front come off the ground and pedal in the air.
  */
 import * as THREE from "three";
-import type { Body } from "./body.ts";
-import { BODY, LEG, WALKING, legScale, segS, segWidth } from "./dimensions.ts";
-import type { BugStats } from "./stats.ts";
-import { newPose } from "./trail.ts";
-import { at, clamp, fract, lerp, wrapHalf } from "./util.ts";
+import type { Body } from "./body.js";
+import { BODY, LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
+import type { BugStats } from "./stats.js";
+import { newPose } from "./trail.js";
+import { at, clamp, fract, lerp, wrapHalf } from "./util.js";
 
 export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 segments per leg wave
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet

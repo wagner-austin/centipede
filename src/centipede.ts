@@ -5,19 +5,19 @@
  * its first legs off the ground, opens the forcipules and lifts the ultimate legs.
  */
 import * as THREE from "three";
-import { Body } from "./body.ts";
-import { BODY, BODY_H, SEGMENTS, legScale, segWidth } from "./dimensions.ts";
-import { ANTENNA_POINTS, writeAntennae, writeUltimate } from "./feelers.ts";
-import { Gait, duty, stride } from "./gait.ts";
-import { measure } from "./measure.ts";
-import type { Model } from "./model.ts";
-import type { Obstacle } from "./rocks.ts";
-import { writeBody, writeLegs } from "./skeleton.ts";
-import { newStats, type BugStats } from "./stats.ts";
-import { Pace, Steering } from "./steering.ts";
-import type { Stone, StoneField } from "./stones.ts";
-import { newPose, poseMatrix, type Pose } from "./trail.ts";
-import { at, clamp, lerp, smoothstep } from "./util.ts";
+import { Body } from "./body.js";
+import { BODY, BODY_H, SEGMENTS, legScale, segWidth } from "./dimensions.js";
+import { ANTENNA_POINTS, writeAntennae, writeUltimate } from "./feelers.js";
+import { Gait, duty, stride } from "./gait.js";
+import { measure } from "./measure.js";
+import type { Model } from "./model.js";
+import type { Obstacle } from "./rocks.js";
+import { writeBody, writeLegs } from "./skeleton.js";
+import { newStats, type BugStats } from "./stats.js";
+import { Pace, Steering } from "./steering.js";
+import type { Stone, StoneField } from "./stones.js";
+import { newPose, poseMatrix, type Pose } from "./trail.js";
+import { at, clamp, lerp, smoothstep } from "./util.js";
 
 export class Centipede {
   private readonly m: Model;

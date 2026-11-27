@@ -3,7 +3,7 @@
  * hind wing, root at the left edge, leading edge at the top), the wing outlines it is clipped to, and
  * the strokes species are painted with. Coordinates are (u, v) shares of the canvas.
  */
-import { at } from "./util.ts";
+import { at } from "./util.js";
 
 export const W = 256, H = 296;
 /** A point on the wing canvas, from shares of its width and height. */

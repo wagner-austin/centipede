@@ -3,12 +3,12 @@
  * panel listing every species (painted once found, a dark silhouette until then) with how many of
  * each were caught, and a toast for each catch.
  */
-import type { Haptics } from "./controls.ts";
-import { find, make } from "./dom.ts";
-import { SPECIES, rarity, type Species } from "./species.ts";
-import type { Counts } from "./store.ts";
-import { at } from "./util.ts";
-import { wingThumb } from "./wings.ts";
+import type { Haptics } from "./controls.js";
+import { find, make } from "./dom.js";
+import { SPECIES, rarity, type Species } from "./species.js";
+import type { Counts } from "./store.js";
+import { at } from "./util.js";
+import { wingThumb } from "./wings.js";
 
 const TOAST_MS = 2600;
 

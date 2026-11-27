@@ -4,12 +4,12 @@
  * The world is WORLD_SIZE across and wraps round seamlessly (terrain.ts).
  */
 import * as THREE from "three";
-import { paint } from "./canvas.ts";
-import { CHUNK, ChunkField } from "./chunks.ts";
-import type { Obstacle } from "./rocks.ts";
-import type { StoneField } from "./stones.ts";
-import { TERRAIN_GLSL, glslFloat, wrapK } from "./terrain.ts";
-import type { Uniform } from "./util.ts";
+import { paint } from "./canvas.js";
+import { CHUNK, ChunkField } from "./chunks.js";
+import type { Obstacle } from "./rocks.js";
+import type { StoneField } from "./stones.js";
+import { TERRAIN_GLSL, glslFloat, wrapK } from "./terrain.js";
+import type { Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 export const FOG_DENSITY = 0.024;      // haze: about 20% at 20 m, 75% at 50 m where the chunks start to end

@@ -4,19 +4,19 @@
  * one and step it.
  */
 import * as THREE from "three";
-import { OrbitCam } from "./camera.ts";
-import { Centipede } from "./centipede.ts";
-import { CollectionUI } from "./collection.ts";
+import { OrbitCam } from "./camera.js";
+import { Centipede } from "./centipede.js";
+import { CollectionUI } from "./collection.js";
 import {
   HeldKeys, Stick, layoutActions, screenPush, wireButton, wireFullscreen, wireKeys, wireStick, worldWish, type Haptics,
-} from "./controls.ts";
-import { find } from "./dom.ts";
-import { Flock } from "./flock.ts";
-import { buildModel } from "./model.ts";
-import { CLEARANCE } from "./steering.ts";
-import type { CollectionStore } from "./store.ts";
-import { WORLD_HALF, WORLD_SIZE } from "./terrain.ts";
-import { buildWorld, type World } from "./world.ts";
+} from "./controls.js";
+import { find } from "./dom.js";
+import { Flock } from "./flock.js";
+import { buildModel } from "./model.js";
+import { CLEARANCE } from "./steering.js";
+import type { CollectionStore } from "./store.js";
+import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
+import { buildWorld, type World } from "./world.js";
 
 /** Left alone this long (seconds), the centipede wanders on its own; any control hands it straight back. */
 export const IDLE_TO_AUTO = 1.8;

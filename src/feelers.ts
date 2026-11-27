@@ -5,12 +5,12 @@
  * are chains of thin articles posed every frame, kept off the ground and the rocks.
  */
 import * as THREE from "three";
-import type { Body } from "./body.ts";
-import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "./dimensions.ts";
-import { rockTopAt, type Obstacle } from "./rocks.ts";
-import type { StoneField } from "./stones.ts";
-import type { Pose } from "./trail.ts";
-import { at, clamp, setBone, smoothstep } from "./util.ts";
+import type { Body } from "./body.js";
+import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "./dimensions.js";
+import { rockTopAt, type Obstacle } from "./rocks.js";
+import type { StoneField } from "./stones.js";
+import type { Pose } from "./trail.js";
+import { at, clamp, setBone, smoothstep } from "./util.js";
 
 const ANT_BASE = 0.13, ANT_TAPER = 0.985, ANT_THICK = 0.0135;
 const ULT_BASE = 0.155, ULT_TAPER = 0.99, ULT_THICK = 0.012;

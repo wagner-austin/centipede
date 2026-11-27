@@ -7,8 +7,8 @@
  * underside) and then ramped down at a slope a centipede's body can drape over, so the body tilts up
  * onto a stone and back down rather than stepping.
  */
-import { terrainHeight } from "./terrain.ts";
-import { at } from "./util.ts";
+import { terrainHeight } from "./terrain.js";
+import { at } from "./util.js";
 
 const TOP_RES = 0.02;
 const BODY_RES = 0.03;

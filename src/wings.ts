@@ -3,10 +3,10 @@
  * and the painted wings themselves (for the model and for the collection's thumbnails).
  */
 import * as THREE from "three";
-import { paint } from "./canvas.ts";
-import type { Species } from "./species.ts";
-import { mergePlaced, type Placed } from "./util.ts";
-import { H, OUTLINES, W, quadPath } from "./wing-paint.ts";
+import { paint } from "./canvas.js";
+import type { Species } from "./species.js";
+import { mergePlaced, type Placed } from "./util.js";
+import { H, OUTLINES, W, quadPath } from "./wing-paint.js";
 
 export const WING = 0.19;            // one wing's reach from the body at size 1
 export const BASE_SIZE = 1.9;        // a monarch's scale: a wingspan of about 0.72
