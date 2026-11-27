@@ -261,8 +261,8 @@ export function seedlingModels(count: number, seed = 4242): SeedlingSet {
 
 /**
  * The grass is pressed aside by whatever moves through it: each presser is (x, bottom y, z, reach).
- * A blade within a presser's reach is bent over about its root, away from it, the more the closer,
- * unless the presser passes above the blade's tip; it springs back as the presser moves on.
+ * A blade within a presser's reach curves away from it, with the upper stem yielding most and its
+ * root anchored, unless the presser passes above its tip; it straightens as the presser moves on.
  */
 export const GRASS_PRESSERS = 48;
 const PRESS_GLSL = `
@@ -288,7 +288,8 @@ if ( press > 0.001 ) {
   float strength = length( force );
   vec2 dn = force / max( strength, 1e-3 );
   // Opposing contacts cancel the bend itself, not just its direction.
-  float bend = min( strength, 1.0 ) * 1.25, s = sin( bend ), c = cos( bend );
+  // Increase deflection along the stem instead of hinging the whole blade at its root.
+  float bend = min( strength, 1.0 ) * 1.25 * position.y, s = sin( bend ), c = cos( bend );
   vec2 off = bladeWorld.xz - bladeRoot.xz;
   float along = dot( off, dn ), up = bladeWorld.y - bladeRoot.y;
   vec2 across = off - dn * along;
@@ -331,7 +332,7 @@ export function grassMaterial(): Grass {
       .replace("#include <project_vertex>", [
         "vec4 bladeWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );",
         PRESS_GLSL,
-        "float sway = position.y * position.y * ( 1.0 - press );",
+        "float sway = position.y * position.y * ( 1.0 - 0.75 * press );",
         `bladeWorld.x += sin( uTime * 1.6 + bladeRoot.x * ${kx} + bladeRoot.z * ${kz} ) * 0.06 * sway;`,
         `bladeWorld.z += cos( uTime * 1.2 + bladeRoot.z * ${kz2} ) * 0.04 * sway;`,
         "vec4 mvPosition = viewMatrix * bladeWorld;",
