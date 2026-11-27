@@ -70,8 +70,6 @@ export class Steering {
   contacts = 0;
   /** Frames the hard limit had to push the head off its own body. */
   selfContacts = 0;
-  /** The same as contacts, by what was met (diagnostic). */
-  readonly contactsBy: Record<string, number> = {};
   private follow: Follow | null = null;
   private lastFollowed: Obstacle | null = null;
   private check: Check = { t: 0, x: 0, z: 0, expected: 0 };
@@ -84,9 +82,6 @@ export class Steering {
 
   /** Move the wedge check's reference point with the world when it wraps round. */
   shift(dx: number, dz: number): void { this.check.x += dx; this.check.z += dz; }
-
-  /** Whether the autopilot is turning round out of a wedge at time t. */
-  escaping(t: number): boolean { return this.escape !== null && t < this.escape.until; }
 
   /**
    * Choose the speed for this frame, from the autopilot's mood or the player's stick.
@@ -248,8 +243,6 @@ export class Steering {
       const d = Math.hypot(dx, dz), min = r.r + CLEARANCE;
       if (d >= min) continue;
       this.contacts++;
-      const key = r.kind + (this.auto ? "" : "Player") + (this.follow?.rock === r ? "Follow" : "");
-      this.contactsBy[key] = (this.contactsBy[key] ?? 0) + 1;
       const nx = dx / d, nz = dz / d;
       pos.x = r.x + nx * min; pos.z = r.z + nz * min;
       h = slide(h, nx, nz);

@@ -9,7 +9,7 @@ import type { Body } from "./body.js";
 import { BODY, LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
 import type { BugStats } from "./stats.js";
 import { newPose } from "./trail.js";
-import { at, clamp, fract, lerp, wrapHalf } from "./util.js";
+import { clamp, fract, lerp, wrapHalf } from "./util.js";
 
 export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 segments per leg wave
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet
@@ -240,13 +240,13 @@ export class Gait {
       let dp = dPhi * (1 + clamp(0.9 * wrapHalf(ideal - leg.p), -0.45, 0.45));
       if (!leg.planted) dp = Math.max(dp, (dt * (1 - D)) / MIN_SWING_TIME);
       leg.p += dp;
-      if (leg.planted) this.maybeLift(leg, t, v, S, D, stats);
+      if (leg.planted) this.maybeLift(leg, S, D, stats);
       if (!leg.planted) this.swing(leg, S, D, swingH, ground);
     }
   }
 
   /** A planted leg lifts at the end of its stance, or early when it is left behind or strained. */
-  private maybeLift(leg: Leg, t: number, v: number, S: number, D: number, stats: BugStats): void {
+  private maybeLift(leg: Leg, S: number, D: number, stats: BugStats): void {
     const skipped = Math.floor(leg.p) > leg.plantCycle;
     // a foot left too far behind (a sharp turn, a slide along a rock) steps early, as real legs do,
     // but only when a step would move it: beside a rock whose footprint covers the usual foothold,
@@ -261,12 +261,7 @@ export class Gait {
     leg.lift.copy(leg.foot);
     leg.swingStart = leg.p;
     leg.swingEnd = early ? leg.p + (1 - D) : Math.floor(leg.p) + 1;
-    if (strained && early) {
-      stats.forcedSteps++;
-      const key = `${leg.i}${leg.side > 0 ? "R" : "L"}:${left ? "lag" : "reach"}`;
-      stats.forcedBy[key] = (stats.forcedBy[key] ?? 0) + 1;
-      if (stats.forcedLog.length < 30) stats.forcedLog.push({ t: +t.toFixed(2), key, v: +v.toFixed(2), lag: +lag.toFixed(2) });
-    }
+    if (strained && early) stats.forcedSteps++;
   }
 
   /** A swinging foot follows its arc toward the landing spot, and plants when its swing is done. */
@@ -289,7 +284,4 @@ export class Gait {
     this.reach(leg, leg.foot, 1);
     leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004 + rise * 0.5);
   }
-
-  /** Leg k (0..27: segment k/2, left then right). */
-  leg(k: number): Leg { return at(this.legs, k); }
 }

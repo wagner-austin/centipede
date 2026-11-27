@@ -78,9 +78,6 @@ export class Trail {
     this.recompute();
   }
 
-  /** The number of points laid behind the head. */
-  get length(): number { return this.pts.length; }
-
   /**
    * The curl table for the current posture, rebuilt when it has changed: integrated from the pivot
    * toward the head, each step of body length going cos(angle) along the path and sin(angle) up.

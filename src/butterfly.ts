@@ -60,8 +60,7 @@ export enum Flight {
 }
 
 export interface ButterflyStats {
-  landings: number; hops: number; takeoffs: number; startled: number; flyFrames: number; perchFrames: number;
-  flees: number; rests: number; maxDist: number; groundHits: number; bodyHits: number; minBodyGap: number; nonFinite: number;
+  landings: number; hops: number; takeoffs: number; startled: number; flees: number; rests: number; bodyHits: number; nonFinite: number;
 }
 
 /** How the wings and body are held this frame. */
@@ -116,8 +115,7 @@ export class Butterfly {
   readonly restSpot = new THREE.Vector3();
   private readonly noise: readonly { readonly f: number; readonly ph: number }[];
   private t = 0;
-  readonly stats: ButterflyStats = { landings: 0, hops: 0, takeoffs: 0, startled: 0, flyFrames: 0, perchFrames: 0, flees: 0,
-    rests: 0, maxDist: 0, groundHits: 0, bodyHits: 0, minBodyGap: Infinity, nonFinite: 0 };
+  readonly stats: ButterflyStats = { landings: 0, hops: 0, takeoffs: 0, startled: 0, flees: 0, rests: 0, bodyHits: 0, nonFinite: 0 };
 
   /**
    * Args:
@@ -153,12 +151,6 @@ export class Butterfly {
     this.flapPhase = this.rng() * 6;
     this.noise = Array.from({ length: 3 }, () => ({ f: 0.6 + this.rng() * 1.8, ph: this.rng() * 6.3 }));
   }
-
-  /** Its model's root (read by tests and the camera). */
-  get model(): THREE.Group { return this.root; }
-
-  /** Its wing angle above level. */
-  get wingAngle(): number { return this.wing; }
 
   dispose(): void { this.scene.remove(this.root); }
 
@@ -239,10 +231,8 @@ export class Butterfly {
       if (p.y < top) { p.y = top; this.vel.y = Math.max(this.vel.y, 0); }
     }
     if (!avoidBody) return;
-    let gap = Infinity;
     for (const s of this.bug.segPoses) {
       const d = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
-      gap = Math.min(gap, d);
       if (d < BODY_BERTH) {
         // the body walked into it: lift up and away, and climb (leaving a plate it starts on the
         // body; only a brush once clear of it counts)
@@ -252,7 +242,6 @@ export class Butterfly {
         this.vel.y = Math.max(this.vel.y, 0.9);
       }
     }
-    if (this.airborne > 0.4) this.stats.minBodyGap = Math.min(this.stats.minBodyGap, gap);
   }
 
   /** On a plate, just landed or after a hop; how long it stays on the body counts from the landing. */
@@ -300,14 +289,12 @@ export class Butterfly {
       this.vel.y = Math.max(this.vel.y, 0.8);
     }
     if (this.state === Flight.Roam) {
-      st.flyFrames++;
       this.goalTimer -= dt;
       if (this.goalTimer <= 0) this.pickGoal();
       this.fly(dt, this.goal, ROAM_SPEED, 1);
       this.timer -= dt;
       if (this.timer <= 0) this.chooseRest();
     } else if (this.state === Flight.RestLand) {
-      st.flyFrames++;
       this.landTime += dt;
       const flat = Math.hypot(this.restSpot.x - this.pos.x, this.restSpot.z - this.pos.z);
       _b.copy(this.restSpot); _b.y += flat > 0.15 ? 0.35 : 0;
@@ -319,7 +306,6 @@ export class Butterfly {
         this.perchYaw = r() * Math.PI * 2;
       } else if (this.landTime > 5) { this.state = Flight.Roam; this.timer = 2; }
     } else if (this.state === Flight.Rest) {
-      st.perchFrames++;
       flapping = false;
       this.vel.set(0, 0, 0);
       if (this.bask > 0) this.bask -= dt; else if (r() < dt * 0.6) this.bask = 0.8 + r() * 1.5;
@@ -350,7 +336,6 @@ export class Butterfly {
   /** Away from the head and up, then it settles where it ended up (one let go never does). */
   private flee(dt: number): void {
     const h = this.bug.headPose;
-    this.stats.flyFrames++;
     _a.set(this.pos.x - h.x, 0, this.pos.z - h.z);
     if (_a.lengthSq() < 1e-6) _a.set(1, 0, 0);
     _a.setLength(3);
@@ -368,7 +353,6 @@ export class Butterfly {
     const r = this.rng, st = this.stats;
     let flapping = true, wingGoal = 0.3;
     if (this.state === Flight.Fly) {
-      st.flyFrames++;
       this.goalTimer -= dt;
       if (this.goalTimer <= 0) this.pickGoal();
       this.fly(dt, this.goal, MAX_SPEED, 1);
@@ -385,7 +369,6 @@ export class Butterfly {
         } else this.timer = 1;
       }
     } else if (this.state === Flight.Land) {
-      st.flyFrames++;
       const spot = this.perchWorld(this.plate, this.perch, _a);
       // the plate's own velocity, so it can match a walking centipede's pace as it comes down
       if (this.landTime > 0) _c.subVectors(spot, this.lastSpot).divideScalar(dt); else _c.set(0, 0, 0);
@@ -399,7 +382,6 @@ export class Butterfly {
       else if (this.pos.distanceTo(spot) < 0.04) { st.landings++; this.startPerch(this.plate, true); }
       wingGoal = 0.5;
     } else if (this.state === Flight.Perch) {
-      st.perchFrames++;
       this.perchTime += dt;
       this.perchWorld(this.plate, this.perch, this.pos);
       this.vel.set(0, 0, 0);
@@ -413,7 +395,6 @@ export class Butterfly {
         else this.tryHop();
       }
     } else {
-      st.perchFrames++;
       this.hopT += dt / 0.42;
       const k = clamp(this.hopT, 0, 1);
       this.perchWorld(this.hopFrom, this.perch, _a);
@@ -439,7 +420,6 @@ export class Butterfly {
 
   /** The plate it sits on, or is landing on or hopping to (for sharing plates in a flock), or -1. */
   claimedPlate(): number {
-    if (this.wild) return -1;
     if (this.state === Flight.Perch || this.state === Flight.Land) return this.plate;
     if (this.state === Flight.Hop) return this.hopTo;
     return -1;
@@ -475,9 +455,6 @@ export class Butterfly {
       this.attitude(dt);
     }
 
-    const head = at(this.bug.segPoses, 0);
-    st.maxDist = Math.max(st.maxDist, Math.hypot(this.pos.x - head.x, this.pos.z - head.z));
-    if (!onBody && !resting && this.state !== Flight.RestLand && this.pos.y < this.world.ground.surface(this.pos.x, this.pos.z) + 0.05) st.groundHits++;
     if (!Number.isFinite(this.pos.x + this.pos.y + this.pos.z)) st.nonFinite++;
   }
 
