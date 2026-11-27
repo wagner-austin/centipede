@@ -362,6 +362,19 @@ describe("the hard limits", () => {
     expect(st.contacts).toBe(1);
   });
 
+  test("a head the limits have just put on a ring, or off its body, is outside and not met again", () => {
+    // pushed straight back along an axis, the head lands exactly on the ring and exactly 0.42 off the spine
+    const st = new Steering([rock(0, 0, 1)]);
+    const body: Point2[] = [...Array.from({ length: 5 }, () => ({ x: 9, z: 9 })), { x: 5, z: 0.5 }];
+    const pos = { x: 0, z: -0.5 }, off = { x: 5, z: 0.2 };
+    st.constrain(pos, 0, []); st.constrain(off, 0, body);
+    expect([st.contacts, st.selfContacts]).toStrictEqual([1, 1]);
+    const ring = { ...pos }, spine = { ...off };
+    st.constrain(pos, 0, []); st.constrain(off, 0, body);
+    expect([st.contacts, st.selfContacts]).toStrictEqual([1, 1]);
+    expect([pos, off]).toStrictEqual([ring, spine]);
+  });
+
   test("a head outside every ring is left where it is", () => {
     const st = new Steering([rock(5, 5, 1)]);
     const pos = { x: 0, z: 0 };

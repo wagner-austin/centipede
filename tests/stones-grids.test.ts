@@ -1,0 +1,146 @@
+/**
+ * The stone grids against references written another way. Each grid function is run over generated
+ * inputs, placed off the origin, and compared cell by cell with a brute-force version of what its
+ * docstring says: a cell centre's height is the highest triangle over it (found by edge signs and the
+ * triangle's plane, not barycentrics); a max filter or box mean is the max or mean of the window, clipped
+ * at the edges; the slope limit is the highest h(q) less the slope times the 8-neighbour chamfer distance
+ * (its closed form); and bilinear sampling reproduces a linear field exactly.
+ */
+import { describe, expect, test } from "vitest";
+import { blur, dilate, rasterTop, sample, slopeLimit } from "../src/stones.js";
+import { at } from "../src/util.js";
+import { seededRandom } from "../src/world/random.js";
+
+const NONE = -1e9;
+
+/** A grid of n x n values drawn from `next` in [-1, 1), every `empty`-th cell left NONE. */
+function grid(next: () => number, n: number, empty = 0): Float32Array {
+  return Float32Array.from({ length: n * n }, (_, k) => (empty > 0 && k % empty === 0 ? NONE : next() * 2 - 1));
+}
+
+/** The highest of the triangles over (px, pz), by edge signs and each plane, or NONE; null when (px, pz) lies on an edge. */
+function highestOver(tris: Float32Array, px: number, pz: number): number | null {
+  let best = NONE;
+  for (let t = 0; t < tris.length; t += 9) {
+    const v = (k: number): number => at(tris, t + k);
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [v(0), v(1), v(2), v(3), v(4), v(5), v(6), v(7), v(8)];
+    const edge = (x0: number, z0: number, x1: number, z1: number): number => (x1 - x0) * (pz - z0) - (z1 - z0) * (px - x0);
+    const e = [edge(ax, az, bx, bz), edge(bx, bz, cx, cz), edge(cx, cz, ax, az)];
+    // too near an edge to say which side the code's tolerance puts it
+    if (e.some(s => Math.abs(s) < 1e-4)) return null;
+    if (!(e.every(s => s > 0) || e.every(s => s < 0))) continue;
+    // the plane through the three vertices: normal (b - a) x (c - a), y where it is level with the point
+    const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    best = Math.max(best, ay - (nx * (px - ax) + nz * (pz - az)) / ny);
+  }
+  return best;
+}
+
+describe("rasterTop", () => {
+  test("every cell centre gets the highest triangle over it, or nothing, for generated triangles partly off the grid", () => {
+    const next = seededRandom(21);
+    let covered = 0, empty = 0;
+    for (let c = 0; c < 60; c++) {
+      const ox = (next() - 0.5) * 6, oz = (next() - 0.5) * 6, n = 8 + Math.floor(next() * 12), res = 0.05 + next() * 0.15;
+      // triangles round the grid's middle, reaching past its sides
+      const mid = (o: number): number => o + n * res * (next() * 1.6 - 0.3);
+      const tris = Float32Array.from({ length: 9 * (1 + Math.floor(next() * 3)) }, (_, k) => (k % 3 === 1 ? next() : k % 3 === 0 ? mid(ox) : mid(oz)));
+      const got = rasterTop(tris, ox, oz, n, res);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const want = highestOver(tris, ox + (i + 0.5) * res, oz + (j + 0.5) * res);
+        if (want === null) continue;
+        if (want === NONE) { expect(at(got, j * n + i)).toBe(NONE); empty++; } else { expect(at(got, j * n + i)).toBeCloseTo(want, 4); covered++; }
+      }
+    }
+    expect(covered).toBeGreaterThan(500);
+    expect(empty).toBeGreaterThan(500);
+  });
+});
+
+describe("dilate", () => {
+  test("each cell is the highest of the square of half-width r round it, clipped at the edges", () => {
+    const next = seededRandom(22);
+    for (let c = 0; c < 30; c++) {
+      const n = 3 + Math.floor(next() * 10), r = Math.floor(next() * 4), src = grid(next, n, c % 3 === 0 ? 4 : 0);
+      const got = dilate(src, n, r);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        let m = NONE;
+        for (let jj = Math.max(0, j - r); jj <= Math.min(n - 1, j + r); jj++) for (let ii = Math.max(0, i - r); ii <= Math.min(n - 1, i + r); ii++) m = Math.max(m, at(src, jj * n + ii));
+        expect(at(got, j * n + i)).toBe(m);
+      }
+    }
+  });
+});
+
+describe("slopeLimit", () => {
+  test("each cell rises to the highest of h(q) less the slope times the 8-neighbour chamfer distance to q", () => {
+    const next = seededRandom(23);
+    for (let c = 0; c < 20; c++) {
+      const n = 4 + Math.floor(next() * 9), res = 0.02 + next() * 0.1, slope = 0.3 + next() * 1.5;
+      // a few peaks on empty ground, so the ramps reach across the grid
+      const src = Float32Array.from({ length: n * n }, () => (next() < 0.15 ? next() * 2 : NONE));
+      const want = Array.from({ length: n * n }, (_, k) => {
+        const i = k % n, j = Math.floor(k / n);
+        let m = NONE;
+        for (let q = 0; q < n * n; q++) {
+          const di = Math.abs(q % n - i), dj = Math.abs(Math.floor(q / n) - j), lo = Math.min(di, dj), hi = Math.max(di, dj);
+          m = Math.max(m, at(src, q) - slope * res * (hi - lo + Math.SQRT2 * lo));
+        }
+        return m;
+      });
+      const got = slopeLimit(Float32Array.from(src), n, res, slope);
+      for (let k = 0; k < n * n; k++) expect(at(got, k)).toBeCloseTo(at(want, k), 4);
+    }
+  });
+});
+
+describe("blur", () => {
+  test("is the mean of each row's window, then of each column's, clipped at the edges", () => {
+    const next = seededRandom(24);
+    for (let c = 0; c < 30; c++) {
+      const n = 2 + Math.floor(next() * 10), r = Math.floor(next() * 5), src = grid(next, n);
+      const mean = (lo: number, hi: number, value: (k: number) => number): number => {
+        let s = 0;
+        for (let k = lo; k <= hi; k++) s += value(k);
+        return s / (hi - lo + 1);
+      };
+      const lo = (i: number): number => Math.max(0, i - r), hi = (i: number): number => Math.min(n - 1, i + r);
+      const rows = Array.from({ length: n * n }, (_, k) => mean(lo(k % n), hi(k % n), ii => at(src, Math.floor(k / n) * n + ii)));
+      const got = blur(src, n, r);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        expect(at(got, j * n + i)).toBeCloseTo(mean(lo(j), hi(j), jj => at(rows, jj * n + i)), 5);
+      }
+    }
+  });
+});
+
+describe("sample", () => {
+  // a grid off the origin holding the linear field 10 fz + fx, fx and fz counted in cells from the
+  // first centre: bilinear blending reproduces a linear field exactly, wherever it is asked
+  const n = 5, ox = 2, oz = -1, res = 0.5;
+  const linear = Float32Array.from({ length: n * n }, (_, k) => 10 * Math.floor(k / n) + (k % n));
+  const point = (fx: number, fz: number): [number, number] => [ox + (fx + 0.5) * res, oz + (fz + 0.5) * res];
+
+  test("reproduces the linear field between centres, and is empty from the last centre on and before the first", () => {
+    const next = seededRandom(25);
+    let inside = 0;
+    for (let k = 0; k < 400; k++) {
+      const fx = next() * (n + 1) - 1, fz = next() * (n + 1) - 1;
+      const [x, z] = point(fx, fz);
+      if (fx >= 0 && fz >= 0 && fx < n - 1 && fz < n - 1) { expect(sample(linear, ox, oz, n, res, x, z)).toBeCloseTo(10 * fz + fx, 4); inside++; }
+      else expect(sample(linear, ox, oz, n, res, x, z)).toBe(NONE);
+    }
+    expect(inside).toBeGreaterThan(150);
+  });
+
+  test("with any one corner empty, takes the highest of the others", () => {
+    // in the cell from centre (1, 2): corners 21, 22 / 31, 32, the point a quarter and a half across
+    const [x, z] = point(1.25, 2.5);
+    for (let corner = 0; corner < 4; corner++) {
+      const g = Float32Array.from(linear);
+      g[at([2 * n + 1, 2 * n + 2, 3 * n + 1, 3 * n + 2], corner)] = NONE;
+      expect(sample(g, ox, oz, n, res, x, z)).toBe(corner === 3 ? 31 : 32);
+    }
+  });
+});

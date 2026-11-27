@@ -6,6 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { StoneField, rasterTop, sample, stoneShape } from "../src/stones.js";
 import { terrainHeight } from "../src/terrain.js";
+import { at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 const NONE = -1e9;
@@ -45,8 +46,80 @@ describe("rasterTop and sample", () => {
   });
 });
 
+describe("a stone shape's grids", () => {
+  test("cover the footprint and its ramp: sizes worked by hand for the plateau", () => {
+    // R = 0.2 * sqrt 2 = 0.28284. The top grid spans the footprint and 0.05 either side, in 0.02 cells:
+    // (2R + 0.1) / 0.02 = 33.28, so 34. The body field reaches past R by the belly (0.17), three blur
+    // radii (0.36), the ramp's run down from 0.2 over the top (0.35 / 0.85 = 0.41176) and 0.1:
+    // half = 1.32461, so (2 * 1.32461) / 0.03 = 88.31 cells, 89.
+    expect(shape.nT).toBe(34);
+    expect(shape.half).toBeCloseTo(R + 0.17 + 0.36 + 0.35 / 0.85 + 0.1, 12);
+    expect(shape.nB).toBe(89);
+    expect(shape.peak).toBeCloseTo(TOP, 6);
+  });
+
+  test("ramp the body field down to 0.2 under the stone's base by the field's border", () => {
+    const n = shape.nB;
+    for (let k = 0; k < n; k++) {
+      for (const cell of [k, (n - 1) * n + k, k * n, k * n + n - 1]) expect(at(shape.ramped, cell)).toBeLessThan(-0.2 + 0.03);
+    }
+  });
+});
+
 describe("a stone in the field", () => {
   const X = 5, Z = 7, BASE = terrainHeight(X, Z);
+
+  test("is found from every bucket its fields overlap, however it straddles the field's cells", () => {
+    // 4-unit buckets: centred just short of a bucket corner, its square spans four buckets
+    for (const [x, z] of [[3.9, -0.1], [-4.05, 8.02], [0.3, 3.7]] as const) {
+      const field = new StoneField();
+      const s = field.add(shape, x, terrainHeight(x, z), z);
+      const next = seededRandom(31);
+      for (let k = 0; k < 300; k++) {
+        const px = x + (next() - 0.5) * 2 * s.half, pz = z + (next() - 0.5) * 2 * s.half;
+        // straight from the stone's own grids, with no buckets in the way
+        expect(field.body(px, pz)).toBe(Math.max(terrainHeight(px, pz), sample(s.body, s.box, s.boz, s.nB, 0.03, px, pz)));
+        const top = sample(s.top, s.tox, s.toz, s.nT, 0.02, px, pz);
+        expect(field.stoneTop(px, pz)).toBe(top > NONE ? top : -Infinity);
+      }
+    }
+  });
+
+  test("taken out of a bucket it shares, leaves the other stone there", () => {
+    const field = new StoneField();
+    const a = field.add(shape, X, BASE, Z), b = field.add(shape, X + 1, BASE, Z);
+    field.remove(a);
+    expect(field.stoneAt(X + 1, Z)).toBe(b);
+    expect(field.stoneAt(X, Z)).toBeNull();
+  });
+
+  test("set on a base far above the soil still has empty corners, and a top raised by the base", () => {
+    const field = new StoneField();
+    const s = field.add(shape, X, 100, Z);
+    expect(s.peak).toBeCloseTo(100 + TOP, 4);
+    expect(field.stoneTop(X, Z)).toBeCloseTo(100 + TOP, 4);
+    expect(field.stoneAt(X + R, Z + R)).toBeNull();
+    expect(field.stoneTop(X + R, Z + R)).toBe(-Infinity);
+  });
+
+  test("buried far under the soil, carries the body on the soil sampled at each body cell's centre, blurred twice", () => {
+    const field = new StoneField();
+    const s = field.add(shape, X, -5, Z);
+    const n = s.nB, br = 4;  // the blur's 0.12 in 0.03 cells
+    const soil = Array.from({ length: n * n }, (_, k) => terrainHeight(s.box + (k % n + 0.5) * 0.03, s.boz + (Math.floor(k / n) + 0.5) * 0.03));
+    // one box mean of half-width br along rows then columns, by brute force, applied twice
+    const once = (h: readonly number[]): number[] => {
+      const along = (v: (k: number) => number, i: number): number => {
+        let sum = 0, cnt = 0;
+        for (let k = Math.max(0, i - br); k <= Math.min(n - 1, i + br); k++) { sum += v(k); cnt++; }
+        return sum / cnt;
+      };
+      const rows = Array.from({ length: n * n }, (_, k) => along(ii => at(h, Math.floor(k / n) * n + ii), k % n));
+      return Array.from({ length: n * n }, (_, k) => along(jj => at(rows, jj * n + k % n), Math.floor(k / n)));
+    };
+    const want = once(once(soil));
+    for (let k = 0; k < n * n; k += 7) expect(at(s.body, k)).toBeCloseTo(at(want, k), 5);
+  });
 
   test("is stood on at its top, and the soil elsewhere", () => {
     const field = new StoneField();
