@@ -3,8 +3,13 @@
  * lived as three times as many of its own seconds, in as few equal steps of at most a sixtieth of its
  * own second as cover them, so one long frame walks it exactly where the same time in short frames does.
  */
+import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { Centipede } from "../../src/centipede.js";
+import { writeUltimate } from "../../src/feelers.js";
 import type { Game } from "../../src/game.js";
+import { buildModel } from "../../src/model.js";
+import { writeBody } from "../../src/skeleton.js";
 import { at } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
@@ -38,5 +43,27 @@ describe("a frame of the centipede's life", () => {
     expect(at(a, 0)).toBeCloseTo(count * 3 * wall, 9);
     expect(at(a, 4)).toBeGreaterThan(0);
     a.forEach((v, k) => { expect(v).toBeCloseTo(at(b, k), 6); });
+  });
+
+  test("ends with the plates, the flank and the ultimate legs drawn where the body and its clock now are", () => {
+    const g = makeGame(), model = buildModel(new THREE.Scene());
+    const bug = new Centipede(model, g.world.ground, g.world.rocks);
+    bug.steer.auto = true;
+    for (let k = 0; k < 30; k++) bug.update(1 / 60);
+    const read = (): number[] => [
+      ...model.tergites.instanceMatrix.array, ...model.sternites.instanceMatrix.array,
+      ...model.core.geometry.getAttribute("position").array, ...model.ultimate.instanceMatrix.array,
+    ];
+    const drawn = read();
+    // drawing them again from the body as the frame left it, at its own clock, changes nothing
+    writeBody(model, bug.body);
+    writeUltimate(model.ultimate, bug.body, bug.t);
+    const again = read();
+    expect(again.length).toBe(drawn.length);
+    let differ = 0;
+    again.forEach((v, k) => { if (v !== at(drawn, k)) differ++; });
+    expect(differ).toBe(0);
+    // and the body did move, so a mesh left as it was drawn at the start would not pass
+    expect(Math.hypot(bug.trail.head.x, bug.trail.head.z)).toBeGreaterThan(0.05);
   });
 });
