@@ -3,7 +3,7 @@
     {
       "name": "mcps",
       "remote": "https://github.com/wagner-austin/MCPs.git",
-      "revision": "e3f2cd05dd0ee794cac56c2edf9025a64371bba7",
+      "revision": "b717fcef75c24a00882ef94dc5af501dc0841973",
       "entries": [
         {
           "path": "CODE_STANDARDS.md",
@@ -657,7 +657,7 @@
           "path": "tests/overlay/input-lifecycle.browser.test.ts",
           "source": "fiesta/tests/overlay/input-lifecycle.browser.test.ts",
           "start": null,
-          "sha256": "7d03508247fb558c6cec3d11c28e18c5f806d44b06fb50ef93b4afb275ac5f3b"
+          "sha256": "a8074fc0f365bed538e82d83022464d3b131ad5f08fa57ee5d65f6063d7451ee"
         },
         {
           "path": "tests/overlay/Joystick.test.ts",

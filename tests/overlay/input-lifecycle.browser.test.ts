@@ -76,7 +76,13 @@ describe("shared overlay input lifecycle", () => {
     await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
     expect([...held]).toEqual(["d"]);
     expect(knob.style.transform).toBe("translate(60px, 0px)");
-    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [second] });
+    // the second finger dragged across the held base to (0, -0.75), where it would press w and move
+    // the knob to translate(0px, -60px) if the base followed it, moves nothing: the first still steers
+    const dragged = { id: 2, x: origin.x + 100, y: origin.y + 40 };
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first, dragged] });
+    expect([...held]).toEqual(["d"]);
+    expect(knob.style.transform).toBe("translate(60px, 0px)");
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [dragged] });
     expect([...held]).toEqual(["d"]);
     expect(knob.style.transform).toBe("translate(60px, 0px)");
     await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
