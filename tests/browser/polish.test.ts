@@ -42,9 +42,40 @@ test("held action releases when the window loses focus", async (): Promise<void>
   const box = element.getBoundingClientRect();
   await mouse("mousePressed", box.x + box.width / 2, box.y + box.height / 2);
   expect(game.press.dash).toBe(true);
+  expect(find(document, "#hint", HTMLElement).style.opacity).toBe("0");
   window.dispatchEvent(new Event("blur"));
   expect(game.press.dash).toBe(false);
   expect(element.classList.contains("is-active")).toBe(false);
+});
+
+test("native joystick drag changes continuous heading and releases its owning finger", async (): Promise<void> => {
+  const element = find(document, "#stick", HTMLElement);
+  const box = element.getBoundingClientRect();
+  await userEvent.click(element, { button: "right" });
+  expect(game.stick.active).toBe(false);
+  await mouse("mousePressed", box.x + box.width * 0.75, box.y + box.height / 2);
+  await mouse("mouseMoved", box.x + box.width / 2, box.y + box.height * 0.8);
+  expect(game.stick.x).toBeCloseTo(0);
+  expect(game.stick.y).toBeCloseTo(0.6, 1);
+  expect(game.stick.magnitude()).toBeGreaterThan(0.4);
+  await mouse("mouseReleased", box.x + box.width / 2, box.y + box.height * 0.8);
+  expect(game.stick.active).toBe(false);
+  expect(game.stick.magnitude()).toBe(0);
+
+  const origin = frameOrigin();
+  const first = { id: 1, x: origin.x + box.x + box.width * 0.8, y: origin.y + box.y + box.height / 2 };
+  const second = { id: 2, x: origin.x + box.x + box.width / 2, y: origin.y + box.y + box.height * 0.8 };
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first] });
+  touching = true;
+  const heading = game.stick.x;
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
+  expect(game.stick.x).toBe(heading);
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [second] });
+  expect(game.stick.active).toBe(true);
+  expect(game.stick.x).toBe(heading);
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  touching = false;
+  expect(game.stick.active).toBe(false);
 });
 
 test("stick returns to rest when the window loses focus", async (): Promise<void> => {
