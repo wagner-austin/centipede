@@ -1,0 +1,28 @@
+/**
+ * The real index.html put into the test page, and a game made on it, for tests that need the page's
+ * controls. The page is index.html itself, read as text, so a test runs against the markup and CSS
+ * the phone gets.
+ */
+import pageHtml from "../index.html?raw";
+import { Haptics, platformVibrate } from "../src/controls.ts";
+import { Game } from "../src/game.ts";
+import { MemoryStore, type CollectionStore } from "../src/store.ts";
+
+/** Replace this document's head styles and body with index.html's (its scripts left out). */
+export function mountPage(doc: Document): void {
+  const parsed = new DOMParser().parseFromString(pageHtml, "text/html");
+  for (const s of parsed.querySelectorAll("script")) s.remove();
+  for (const s of doc.head.querySelectorAll("style[data-page]")) s.remove();
+  for (const s of parsed.head.querySelectorAll("style")) {
+    const style = doc.importNode(s, true);
+    style.dataset["page"] = "";
+    doc.head.append(style);
+  }
+  doc.body.replaceChildren(...[...parsed.body.childNodes].map(n => doc.importNode(n, true)));
+}
+
+/** A game on a fresh copy of the page, keeping its collection in memory. */
+export function makeGame(store: CollectionStore = new MemoryStore()): Game {
+  mountPage(document);
+  return new Game({ win: window, doc: document, store, haptics: new Haptics(platformVibrate(navigator)), preserveDrawingBuffer: true });
+}

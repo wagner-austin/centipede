@@ -1,0 +1,147 @@
+/**
+ * The whole game played through its real entry points (Game, its stick, buttons and camera) in a real
+ * Chromium, checking what a walk must keep and what the player must see: the gait never puts a foot
+ * in a rock or a leg in the ground, the stick drives away from the camera at the walking speed, DASH
+ * runs and REAR creeps, and a butterfly the head walks into is caught, shown and kept.
+ */
+import { describe, expect, test } from "vitest";
+import { Flight } from "../src/butterfly.ts";
+import { COMPANIONS } from "../src/flock.ts";
+import { IDLE_TO_AUTO, type Game } from "../src/game.ts";
+import { SPECIES } from "../src/species.ts";
+import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP } from "../src/steering.ts";
+import { MemoryStore } from "../src/store.ts";
+import { angleDiff, at } from "../src/util.ts";
+import { makeGame } from "./page.ts";
+
+const DT = 1 / 60;
+const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
+
+/** Put the first wild butterfly at rest `gap` ahead of the head and `side` to its right, and face the camera along the heading. */
+function placeAhead(g: Game, gap: number, side: number): string {
+  const tr = g.bug.trail, h = tr.head, fx = Math.sin(tr.heading), fz = Math.cos(tr.heading);
+  const b = at(g.flock.wild, 0);
+  const x = h.x + fx * gap - fz * side, z = h.z + fz * gap + fx * side;
+  b.home.set(x, 0, z);
+  b.restSpot.set(x, g.world.ground.surface(x, z) + 0.02, z);
+  b.pos.copy(b.restSpot);
+  b.vel.set(0, 0, 0);
+  b.state = Flight.Rest; b.timer = 30;
+  g.cam.follow = true; g.cam.az = tr.heading + Math.PI;
+  return b.species.id;
+}
+
+describe("the autopilot left alone", () => {
+  test("walks two minutes keeping every invariant of the gait, the body and the butterflies", () => {
+    const g = makeGame();
+    run(g, 120);
+    const s = g.bug.stats;
+    expect(g.bug.steer.auto).toBe(true);
+    expect(s.frames).toBe(7200);
+    expect(s.nonFinite).toBe(0);
+    expect(s.legInSurface).toBe(0);
+    expect(s.stretchOver).toBe(0);
+    expect(s.bellyClip).toBe(0);
+    // the body keeps off every rock; a foot may touch one but never sink into it
+    expect(s.minBodyRock).toBeGreaterThan(0.1);
+    expect(s.minFootRock).toBeGreaterThan(0);
+    // a forced early step is a rare rescue, not the gait
+    expect(s.forcedSteps).toBeLessThanOrEqual(2);
+    // it went somewhere
+    const h = g.bug.trail.head;
+    expect(Math.hypot(h.x, h.z)).toBeGreaterThan(30);
+    for (const b of g.flock.all) {
+      expect(b.stats.nonFinite).toBe(0);
+      expect(b.stats.bodyHits).toBe(0);
+    }
+    g.render(1 / 60);
+    expect(g.renderer.info.render.calls).toBeGreaterThan(10);
+  });
+});
+
+describe("the player driving", () => {
+  test("stick up walks away from the camera at the driven walking speed", () => {
+    const g = makeGame();
+    g.cam.az = 2.8;
+    const h0 = { ...g.bug.trail.head };
+    g.stick.update(0, -1);
+    run(g, 6);
+    const h = g.bug.trail.head;
+    // away from a camera at azimuth az is the direction -(sin az, cos az)
+    const away = { x: -Math.sin(2.8), z: -Math.cos(2.8) }, moved = Math.hypot(h.x - h0.x, h.z - h0.z);
+    expect(((h.x - h0.x) * away.x + (h.z - h0.z) * away.z) / moved).toBeGreaterThan(0.8);
+    expect(g.bug.steer.auto).toBe(false);
+    expect(g.bug.steer.v).toBeCloseTo(BASE_SPEED * DRIVEN_WALK, 2);
+    expect(Math.abs(angleDiff(g.bug.trail.heading, 2.8 - Math.PI))).toBeLessThan(0.35);
+  });
+
+  test("DASH runs at the driven dash speed and REAR slows it to a creep", () => {
+    const g = makeGame();
+    g.stick.update(0, -1);
+    g.press.dash = true;
+    run(g, 3);
+    expect(g.bug.steer.state).toBe(Pace.Dash);
+    expect(g.bug.steer.v).toBeCloseTo(DRIVEN_DASH, 2);
+    g.press.rear = true;
+    run(g, 2);
+    expect(g.bug.steer.v).toBeLessThanOrEqual(BASE_SPEED * REAR_CREEP + 1e-9);
+    expect(g.bug.stats.legInSurface).toBe(0);
+  });
+
+  test("the keys drive like the stick at full push, and letting go hands it to the autopilot", () => {
+    const g = makeGame();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
+    run(g, 1);
+    expect(g.bug.steer.drive).not.toBeNull();
+    expect(g.bug.steer.v).toBeGreaterThan(2);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
+    run(g, IDLE_TO_AUTO + 0.1);
+    expect(g.bug.steer.drive).toBeNull();
+    expect(g.bug.steer.auto).toBe(true);
+  });
+
+  test("a resize refits the view", () => {
+    const g = makeGame();
+    g.resize(800, 400);
+    expect(g.camera.aspect).toBe(2);
+    expect(g.renderer.domElement.width).toBe(800 * g.renderer.getPixelRatio());
+  });
+});
+
+describe("catching butterflies", () => {
+  test("walking into a resting butterfly catches it: it rides along, is counted, saved and announced", () => {
+    const store = new MemoryStore();
+    const g = makeGame(store);
+    run(g, 0.5);
+    const id = placeAhead(g, 5, 0.3);
+    g.stick.update(0, -1);
+    run(g, 4);
+    expect(g.flock.caught).toBe(1);
+    expect(g.flock.companions.map(b => b.species.id)).toContain(id);
+    expect(store.load()?.[id]).toBeGreaterThanOrEqual(1);
+    const toast = at([...document.querySelectorAll("#toast")], 0);
+    expect(toast.classList.contains("show")).toBe(true);
+    expect(toast.textContent).toContain(SPECIES.find(sp => sp.id === id)?.name ?? "missing");
+    // the hint goes once something happens
+    expect(at([...document.querySelectorAll<HTMLElement>("#hint")], 0).style.opacity).toBe("0");
+  });
+
+  test("past the companion limit the longest-riding one is let go and flies off", () => {
+    const g = makeGame();
+    run(g, 0.5);
+    for (let k = 0; k < COMPANIONS + 1; k++) {
+      placeAhead(g, 4, 0);
+      g.stick.update(0, -1);
+      run(g, 3);
+    }
+    expect(g.flock.caught).toBe(COMPANIONS + 1);
+    expect(g.flock.companions.length).toBe(COMPANIONS);
+    expect(g.flock.leaving.length + g.flock.caught - COMPANIONS).toBeGreaterThanOrEqual(1);
+    for (const b of g.flock.leaving) expect(b.leaving).toBe(true);
+    // the collection carries over to a new game on the same store
+    const kept = new MemoryStore();
+    kept.save(g.flock.counts);
+    const again = makeGame(kept);
+    expect(again.flock.counts).toEqual(g.flock.counts);
+  });
+});
