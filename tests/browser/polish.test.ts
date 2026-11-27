@@ -77,6 +77,16 @@ test("Space activates the native collection button without rearing the animal", 
   expect(game.press.rear).toBe(false);
 });
 
+test("REAR can be held with Enter and releases on key-up", async (): Promise<void> => {
+  find(document, "#rear", HTMLButtonElement).focus();
+  await userEvent.keyboard("[Enter>]");
+  expect(game.press.rear).toBe(true);
+  game.readControls(1 / 60);
+  expect(game.bug.steer.rearing).toBe(true);
+  await userEvent.keyboard("[/Enter]");
+  expect(game.press.rear).toBe(false);
+});
+
 test("typing in a field does not steer the animal", async (): Promise<void> => {
   const input = document.body.appendChild(document.createElement("input"));
   input.focus();
@@ -249,4 +259,9 @@ test("disposing a game releases held input and lets a new game receive native ke
   await userEvent.keyboard("[ArrowUp>][Space>]");
   expect([...game.held.held].sort()).toEqual([" ", "arrowup"]);
   expect(old.held.held.size).toBe(0);
+  await page.viewport(840, 420);
+  await expect.poll(() => game.camera.aspect).toBe(2);
+  expect(game.renderer.domElement.style.width).toBe("840px");
+  expect(game.renderer.domElement.style.height).toBe("420px");
+  expect(old.camera.aspect).toBe(860 / 412);
 });
