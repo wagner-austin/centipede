@@ -1,5 +1,0 @@
-[
-  ["step", 30], ["lineup", 3.2], ["step", 50],
-  ["lookAtPart", "head", 0, 0.75, 4.2], ["shot", "lineup-top"],
-  ["lookAtPart", "head", 0.35, 0.35, 3.6], ["shot", "lineup-low"]
-]

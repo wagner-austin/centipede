@@ -1,8 +1,0 @@
-[
-  ["step", 30],
-  ["stick", 0, -1], ["step", 180],
-  ["view", 1.6, 0.15, 6],
-  ["stick", 0.8, -0.6], ["step", 150],
-  ["release"], ["step", 90],
-  ["step", 120], ["stats"], ["step", 480], ["stats"], ["step", 1200], ["stats"]
-]
