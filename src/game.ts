@@ -63,6 +63,8 @@ export class Game {
   idle = 0;
   /** How many times the world has wrapped round. */
   wraps = 0;
+  /** Seconds of the wall clock simulated, what the grass sways to (the centipede keeps its own, quicker clock). */
+  t = 0;
   /** Draw the grass as if nothing pressed it (for comparing pictures). */
   pressOff = false;
   private readonly centreV = new THREE.Vector3();
@@ -182,6 +184,7 @@ export class Game {
 
   /** One step of simulation. */
   tick(dt: number): void {
+    this.t += dt;
     this.readControls(dt);
     this.bug.update(dt);
     this.flock.update(dt);
@@ -200,7 +203,7 @@ export class Game {
     this.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
     this.world.sun.target.position.copy(target);
     const grass = this.world.chunks.grass;
-    grass.sway(this.bug.t);
+    grass.sway(this.t);
     grass.pressed(this.pressOff ? 0 : this.bug.pressers(grass.pressers));
     this.renderer.render(this.scene, this.camera);
   }

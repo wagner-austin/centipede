@@ -12,6 +12,7 @@
  * moves exactly with the centipede.
  */
 import * as THREE from "three";
+import { TEMPO } from "./centipede.js";
 import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.js";
 import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
@@ -23,8 +24,10 @@ import type { World } from "./world.js";
 
 const PERCH_Y = BODY.tergiteY + BODY.tergiteHalfThick + 0.004;   // the crown of a back plate, in the plate frame
 const FLAP_HZ = 8;
-const MAX_SPEED = 6.4;             // faster than the centipede at a dash, so a companion never falls behind
-const FLEE_SPEED = 2.0;            // a startled wild one: slower than the centipede's walk, so it can be run down
+// the centipede's own speeds are TEMPO times quicker on the wall clock, and these keep their place
+// beside them: 6.4 of its seconds is faster than its dash, and 2.0 slower than its walk
+const MAX_SPEED = 6.4 * TEMPO;     // faster than the centipede at a dash, so a companion never falls behind
+const FLEE_SPEED = 2.0 * TEMPO;    // a startled wild one: slower than the centipede's walk, so it can be run down
 const ROAM_SPEED = 1.8;
 export const CLOSED = 1.45, BASK = 0.22;   // wing angles above level: held together over the back, spread to the sun
 const BODY_BERTH = 0.6;            // in flight a companion keeps this far from any segment's middle
@@ -210,14 +213,16 @@ export class Butterfly {
    * `carry` is how fast the target itself is moving: matched, so it can settle on a walking body.
    */
   private fly(dt: number, target: THREE.Vector3, speed: number, flutter: number, carry: THREE.Vector3 | null = null): void {
-    const want = _v.subVectors(target, this.pos).multiplyScalar(2.6);
+    // a companion closes on the centipede's moving plates as quickly as the centipede lives
+    const quick = this.wild ? 1 : TEMPO;
+    const want = _v.subVectors(target, this.pos).multiplyScalar(2.6 * quick);
     if (carry) want.add(carry);
     if (want.length() > speed) want.setLength(speed);
     const t = this.t, [n0, n1, n2] = [at(this.noise, 0), at(this.noise, 1), at(this.noise, 2)];
     want.x += flutter * Math.sin(t * n0.f * 6.28 + n0.ph) * 0.8;
     want.y += flutter * Math.sin(t * n1.f * 6.28 + n1.ph) * 0.6;
     want.z += flutter * Math.sin(t * n2.f * 6.28 + n2.ph) * 0.8;
-    this.vel.lerp(want, Math.min(1, dt * 5));
+    this.vel.lerp(want, Math.min(1, dt * 5 * quick));
     this.pos.addScaledVector(this.vel, dt);
     this.keepClear(!this.wild && this.state === Flight.Fly, this.state === Flight.RestLand ? 0.02 : 0.12);
   }

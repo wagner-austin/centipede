@@ -3,6 +3,7 @@
  * body's middle.
  */
 import * as THREE from "three";
+import { TEMPO } from "./centipede.js";
 import { clamp } from "./overlay/CursorState.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 
@@ -91,7 +92,8 @@ export class OrbitCam {
    *   goal (THREE.Vector3): what to look at when following.
    */
   update(dt: number, goal: THREE.Vector3): void {
-    if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2));
+    // eased as quickly as the centipede lives, so it trails a walk or a dash by the same distance
+    if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2 * TEMPO));
     // Keep the body legible in a short landscape viewport; the user's zoom remains unchanged.
     const distance = this.dist * clamp(1 / Math.sqrt(this.camera.aspect), 0.65, 1);
     this.camera.position.set(

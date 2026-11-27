@@ -21,12 +21,23 @@ import { clamp } from "./overlay/CursorState.js";
 import { at, lerp, smoothstep } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
+/**
+ * How many of its own seconds the centipede lives through in each second of the wall clock. Its walk,
+ * gait, steering and feelers are tuned in its own seconds; at 3 every speed, step, turn, pause and wave
+ * they make is three times as quick on screen, while every path it draws on the ground keeps its shape.
+ * What keeps pace with it from outside (the camera, a companion butterfly) scales by the same.
+ */
+export const TEMPO = 3;
+
+/** The longest step of its own seconds it lives in one go: the step its legs and steering are tuned and tested at. */
+export const OWN_STEP = 1 / 60;
+
 export class Centipede {
   private readonly m: Model;
   readonly body: Body;
   readonly gait: Gait;
   readonly steer: Steering;
-  /** The clock, in seconds. */
+  /** Its own clock, in its own seconds: TEMPO of them to each second of the wall clock. */
   t = 0;
   /** The gait clock, in step cycles. */
   private phi = 0;
@@ -71,14 +82,30 @@ export class Centipede {
   }
 
   /**
-   * Advance one frame. The legs drive the body, not the other way round: the intended speed sets how
-   * fast the legs step (the gait clock); the body then moves only as far as its planted legs push it,
-   * each stroke strongest mid-stance and weak as a foot loads at touchdown and unloads at lift-off.
+   * Advance one frame and pose it: the frame's own seconds lived in equal steps of at most OWN_STEP,
+   * then the meshes written and the frame measured once.
    *
    * Args:
-   *   dt (number): the frame's length in seconds.
+   *   wallDt (number): the frame's length in seconds of the wall clock, which the centipede lives
+   *     through as TEMPO times as many of its own.
    */
-  update(dt: number): void {
+  update(wallDt: number): void {
+    const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
+    for (let k = 0; k < steps; k++) this.step(own / steps);
+    writeBody(this.m, this.body);
+    writeLegs(this.m, this.body, this.gait.legs, this.stats);
+    writeAntennae({ mesh: this.m.antennae, body: this.body, headPose: this.headPose, headMat: this.headMat,
+      headQuat: this.headQuat, t: this.t, v: this.steer.v, points: this.antennaPoints, tips: this.antennaTips });
+    writeUltimate(this.m.ultimate, this.body, this.t);
+    this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
+  }
+
+  /**
+   * Live dt of its own seconds. The legs drive the body, not the other way round: the intended speed
+   * sets how fast the legs step (the gait clock); the body then moves only as far as its planted legs
+   * push it, each stroke strongest mid-stance and weak as a foot loads at touchdown and unloads at lift-off.
+   */
+  private step(dt: number): void {
     this.t += dt;
     const st = this.steer;
     const wasPaused = st.state === Pace.Pause;
@@ -111,12 +138,6 @@ export class Centipede {
 
     this.gait.update(dt, this.t, this.phi, stepRate * dt, v, S, D, this.stats);
     this.updateHead(dt, v);
-    writeBody(this.m, this.body);
-    writeLegs(this.m, this.body, this.gait.legs, this.stats);
-    writeAntennae({ mesh: this.m.antennae, body: this.body, headPose: this.headPose, headMat: this.headMat,
-      headQuat: this.headQuat, t: this.t, v: st.v, points: this.antennaPoints, tips: this.antennaTips });
-    writeUltimate(this.m.ultimate, this.body, this.t);
-    this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
   }
 
   /** Pose the head (scanning about when stopped) and its forcipules (spread open when reared). */
