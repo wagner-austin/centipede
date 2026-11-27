@@ -174,6 +174,66 @@ describe("the turn rate", () => {
   });
 });
 
+/**
+ * The turn an obstacle adds, worked by hand: a head at the origin facing +z, its right along +x, an
+ * obstacle of ring `ring` at (x, z), weighted `weight`.
+ */
+function worked(x: number, z: number, ring: number, weight: number): number {
+  const d = Math.hypot(x, z), edge = d - ring, ahead = z / d;
+  if (edge > 2.2 || ahead < -0.15) return 0;
+  const side = x < 0 ? -1 : 1;
+  return -side * (1 - Math.max(edge, 0) / 2.2) ** 2 * (0.35 + 0.65 * ahead) * 4 * weight;
+}
+
+/** The autopilot's turn with these rocks and body, less its turn with neither: what they add. */
+function autoAdded(rocks: Obstacle[], body: Point2[]): number {
+  const bare = new Steering([]), st = new Steering(rocks);
+  bare.v = 100; st.v = 100;
+  return st.turnRate(0, 0, 0, 0, body) - bare.turnRate(0, 0, 0, 0, []);
+}
+
+/** The player's turn toward straight ahead with this rock, less with none: what it adds. */
+function playerAdded(r: Obstacle): number {
+  const st = new Steering([r]), bare = new Steering([]);
+  for (const s of [st, bare]) { s.auto = false; s.v = 100; s.drive = { heading: 0, mag: 1 }; }
+  return st.turnRate(0, 0, 0, 0, []) - bare.turnRate(0, 0, 0, 0, []);
+}
+
+describe("what an obstacle adds to the turn", () => {
+  // [x, z] of a rock of radius 0.5, a ring of 0.5 + CLEARANCE, its ring's edge 0.5 or more away: inside
+  // 0.5 the autopilot may follow the edge instead, which the next describe checks
+  const clear: [number, number][] = [[0, 2], [1, 1.5], [-1, 1.5], [1.99, -0.2], [-2.9, 0.4], [1.2, 2.2]];
+  // ring edges inside 0.5 and inside the ring itself, where the player's urgency is at its most
+  const close: [number, number][] = [[1.6, 0.4], [0.3, 0.9], [-0.2, 0.5]];
+
+  test.each(clear)("a rock at (%f, %f) bends the autopilot by the worked amount, and the player by three tenths of it", (x, z) => {
+    expect(autoAdded([rock(x, z, 0.5)], [])).toBeCloseTo(worked(x, z, 0.5 + CLEARANCE, 1), 12);
+    expect(playerAdded(rock(x, z, 0.5))).toBeCloseTo(worked(x, z, 0.5 + CLEARANCE, 0.3), 12);
+  });
+
+  test.each(close)("a rock at (%f, %f), close or overlapping, bends the player by the worked amount", (x, z) => {
+    expect(playerAdded(rock(x, z, 0.5))).toBeCloseTo(worked(x, z, 0.5 + CLEARANCE, 0.3), 12);
+  });
+
+  test("a rock just behind the head's side still counts and one a little farther back does not", () => {
+    // ahead is the cosine off the heading: -0.1 counts, -0.2 is behind the cut at -0.15
+    expect(autoAdded([rock(2 * Math.sqrt(0.99), -0.2, 0.5)], [])).toBeLessThan(0);
+    expect(autoAdded([rock(2 * Math.sqrt(0.96), -0.4, 0.5)], [])).toBe(0);
+  });
+
+  test("a rock whose ring edge is just inside the 2.2 the head looks ahead counts and one just past it does not", () => {
+    expect(autoAdded([rock(0, 2.1 + 0.5 + CLEARANCE, 0.5)], [])).toBeLessThan(0);
+    expect(autoAdded([rock(0, 2.3 + 0.5 + CLEARANCE, 0.5)], [])).toBe(0);
+  });
+
+  test("the autopilot keeps clear of its body from the seventh segment back, by the worked amount at seven tenths", () => {
+    const far = (seg: number, p: Point2): Point2[] => [...Array.from({ length: seg }, () => ({ x: 50, z: -50 })), p];
+    expect(autoAdded([], far(5, { x: 0.3, z: 1.2 }))).toBe(0);
+    expect(autoAdded([], far(6, { x: 0.3, z: 1.2 }))).toBeCloseTo(worked(0.3, 1.2, 0.95, 0.7), 12);
+    expect(autoAdded([], far(6, { x: -0.6, z: 1.5 }))).toBeCloseTo(worked(-0.6, 1.5, 0.95, 0.7), 12);
+  });
+});
+
 describe("the autopilot wedged", () => {
   test("two seconds of walking that moved the head under a quarter of the way turns it round", () => {
     const st = new Steering([rock(0, 1.5, 0.5)]);
@@ -199,6 +259,95 @@ describe("the autopilot wedged", () => {
       st.turnRate(0, z, 0, t, []);
     }
     expect(st.escapes).toBe(0);
+  });
+
+  test("a head that moved a third of the way it meant is walking, and one that moved a fifth is wedged", () => {
+    for (const [share, escapes] of [[0.34, 0], [0.2, 1]] as const) {
+      const st = new Steering([]);
+      let t = 0, z = 0;
+      for (let k = 0; k < Math.round(2.1 / DT); k++) {
+        t += DT;
+        z += st.updateBehaviour(DT, t) * DT * share;
+        st.turnRate(0, z, 0, t, []);
+      }
+      expect(st.escapes).toBe(escapes);
+    }
+  });
+
+  test("a head that meant to go under 1 in its two seconds is not wedged, however still it stood", () => {
+    // from rest, rising 6.5 a second to about 2.3: 0.4 s of walking means about 0.5, 1 s about 1.9
+    for (const [walked, escapes] of [[0.4, 0], [1, 1]] as const) {
+      const st = new Steering([]);
+      ease(st, walked);
+      st.turnRate(0, 0, 0, 2, []);
+      expect(st.escapes).toBe(escapes);
+    }
+  });
+
+  test("a turn round lasts 1.6 seconds, and then the autopilot wanders gently again", () => {
+    const st = new Steering([]);
+    let t = 0;
+    while (st.escapes === 0) { t += DT; st.updateBehaviour(DT, t); st.turnRate(0, 0, 0, t, []); }
+    expect(Math.abs(st.turnRate(0, 0, 0, t + 1.55, []))).toBe(3);
+    // its own wandering turns at most 1.1 + 0.5 a second
+    expect(Math.abs(st.turnRate(0, 0, 0, t + 1.65, []))).toBeLessThan(1.6);
+  });
+});
+
+/**
+ * Walk an autopilot head for `seconds` through a lattice of rocks `spacing` apart, as the centipede
+ * walks it: speed, turn, a step along the heading, the hard limits, and a wrap back by three lattice
+ * cells when it walks out of the middle one, as the world wraps. Returns, per frame, whether it was
+ * following an edge and how far its nearest ring's edge was.
+ */
+function roam(rocks: Obstacle[], spacing: number, seconds: number): { st: Steering; frames: { hugging: number; edge: number }[] } {
+  const st = new Steering(rocks);
+  const frames: { hugging: number; edge: number }[] = [];
+  const period = 3 * spacing, half = period / 2;
+  const wrap = (c: number): number => c > half ? -period : c < -half ? period : 0;
+  let t = 0, h = 0;
+  const pos = { x: 0.5, z: 0.5 };
+  for (let k = 0; k < Math.round(seconds / DT); k++) {
+    t += DT;
+    const v = st.updateBehaviour(DT, t);
+    h += st.turnRate(pos.x, pos.z, h, t, []) * DT;
+    pos.x += Math.sin(h) * v * DT; pos.z += Math.cos(h) * v * DT;
+    h = st.constrain(pos, h, []);
+    const dx = wrap(pos.x), dz = wrap(pos.z);
+    pos.x += dx; pos.z += dz; st.shift(dx, dz);
+    const edge = Math.min(...rocks.map(r => Math.hypot(r.x - pos.x, r.z - pos.z) - r.r - CLEARANCE));
+    frames.push({ hugging: st.hugging, edge });
+  }
+  return { st, frames };
+}
+
+describe("the autopilot among rocks", () => {
+  // rocks of radius 0.4, 4 apart: 9 by 9 of them reach past what the head looks at from the middle three
+  const lattice: Obstacle[] = [];
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) lattice.push(rock(i * 4 + 2, j * 4 + 2, 0.4));
+  const { st, frames } = roam(lattice, 4, 300);
+  const hugged = frames.filter(f => f.hugging === 1).map(f => f.edge).sort((a, b) => a - b);
+  const spells: number[] = [];
+  frames.forEach((f, k) => {
+    if (f.hugging === 0) return;
+    if (k === 0 || at(frames, k - 1).hugging === 0) spells.push(0);
+    spells[spells.length - 1] = at(spells, spells.length - 1) + 1;
+  });
+
+  test("sometimes runs along a rock it meets, each time for at most six seconds", () => {
+    // neighbouring rings are 1.7 or more apart beyond the held edge, so no two follows run together
+    expect(spells.length).toBeGreaterThanOrEqual(5);
+    for (const n of spells) expect(n * DT).toBeLessThanOrEqual(6 + 2 * DT);
+  });
+
+  test("runs along a rock holding its edge 0.18 outside the ring, as it is told to", () => {
+    expect(at(hugged, Math.floor(hugged.length / 2))).toBeGreaterThan(0.18 - 0.06);
+    expect(at(hugged, Math.floor(hugged.length / 2))).toBeLessThan(0.18 + 0.06);
+    expect(at(hugged, Math.floor(hugged.length * 0.9))).toBeLessThan(0.3);
+  });
+
+  test("bends round rocks rather than scraping them: the hard limit pushes it out in under one frame in two hundred", () => {
+    expect(st.contacts / frames.length).toBeLessThan(0.005);
   });
 });
 
