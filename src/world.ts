@@ -4,7 +4,7 @@
  * The world is WORLD_SIZE across and wraps round seamlessly (terrain.ts).
  */
 import * as THREE from "three";
-import { paint } from "./canvas.js";
+import { canvasTexture, paint } from "./canvas.js";
 import { CHUNK, ChunkField } from "./chunks.js";
 import type { Obstacle } from "./rocks.js";
 import type { StoneField } from "./stones.js";
@@ -16,6 +16,7 @@ export const FOG_DENSITY = 0.024;      // haze: about 20% at 20 m, 75% at 50 m w
 const SOIL_TILE = 8;                   // metres per repeat of the soil texture (250 across the world)
 const GROUND_SPAN = 260;               // the ground mesh, re-centred under the camera's target
 const GROUND_CELLS = 312;              // so a cell is 1/30 of a chunk, and re-centring never shifts the grid
+export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
 
 /** The soil: a warm brown tile of damp and dry blotches, crumbs and rootlets, drawn so it repeats seamlessly. */
 function soilCanvas(rng: Uniform): HTMLCanvasElement {
@@ -157,15 +158,13 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   // ground: one mesh that follows the camera's target, its height, slope, shading and texture all
   // taken from world position on the GPU, so it is the same ground wherever it is drawn
   const soil = soilCanvas(rng);
-  const soilTex = new THREE.CanvasTexture(soil);
+  const soilTex = canvasTexture(soil, true, renderer.capabilities.getMaxAnisotropy());
   soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
-  soilTex.colorSpace = THREE.SRGBColorSpace;
-  soilTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   // the rocks' bump texture: the same grain, at the scale it had on the rock meshes' own uvs
-  const bumpTex = new THREE.CanvasTexture(soil);
+  const bumpTex = canvasTexture(soil, false, 1);
   bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
   bumpTex.repeat.set(43, 43);
-  const groundBump = new THREE.CanvasTexture(soil);
+  const groundBump = canvasTexture(soil, false, 1);
   groundBump.wrapS = groundBump.wrapT = THREE.RepeatWrapping;
   const groundGeo = new THREE.PlaneGeometry(GROUND_SPAN, GROUND_SPAN, GROUND_CELLS, GROUND_CELLS);
   groundGeo.rotateX(-Math.PI / 2);
@@ -190,7 +189,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.add(soilMesh);
 
   const rocks: Obstacle[] = [];
-  const chunks = new ChunkField(scene, rocks, clearance, bumpTex);
+  const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED);
 
   return {
     sun, rocks, chunks, ground: chunks.ground,

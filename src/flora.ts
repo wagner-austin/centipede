@@ -14,7 +14,7 @@
  * by a wind that grows with height squared and travels across the ground as a wave.
  */
 import * as THREE from "three";
-import { paint } from "./canvas.js";
+import { canvasTexture, paint } from "./canvas.js";
 import { glslFloat, wrapK } from "./terrain.js";
 import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.js";
 import { gaussian, rngFor, type Rng } from "./world/random.js";
@@ -260,8 +260,7 @@ export function seedlingModels(count: number, seed = 4242): SeedlingSet {
   const rng = rngFor(seed);
   const blockM = 0.17;
   const twigColor = new THREE.Color(0x5e7a34);
-  const leafTex = new THREE.CanvasTexture(leafCanvas(rng.nextNumber));
-  leafTex.colorSpace = THREE.SRGBColorSpace;
+  const leafTex = canvasTexture(leafCanvas(rng.nextNumber), true, 1);
   const woodMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const leafMaterial = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.62 });
   const identity = new THREE.Matrix4();

@@ -3,8 +3,8 @@
  * and the painted wings themselves (for the model and for the collection's thumbnails).
  */
 import * as THREE from "three";
-import { paint } from "./canvas.js";
-import type { Species } from "./species.js";
+import { canvasTexture, paint } from "./canvas.js";
+import type { Species, SpeciesId } from "./species.js";
 import { mergePlaced, type Placed } from "./util.js";
 import { H, OUTLINES, W, quadPath } from "./wing-paint.js";
 
@@ -68,17 +68,14 @@ function makeBodyGeometry(): THREE.BufferGeometry {
 
 const bodyGeometry = makeBodyGeometry();
 const bodyMat = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.55 });
-const wingMaterials = new Map<string, THREE.MeshStandardMaterial>();
+const wingMaterials = new Map<SpeciesId, THREE.MeshStandardMaterial>();
 
 /** The wing material of a species, made once and shared by every butterfly of it. */
 function wingMaterial(sp: Species): THREE.MeshStandardMaterial {
   const made = wingMaterials.get(sp.id);
   if (made) return made;
-  const tex = new THREE.CanvasTexture(wingCanvas(sp));
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
   const mat = new THREE.MeshStandardMaterial({
-    map: tex, alphaTest: 0.5, side: THREE.DoubleSide,
+    map: canvasTexture(wingCanvas(sp), true), alphaTest: 0.5, side: THREE.DoubleSide,
     roughness: sp.shiny ? 0.32 : 0.72, metalness: sp.shiny ? 0.35 : 0, envMapIntensity: sp.shiny ? 1.6 : 1,
   });
   wingMaterials.set(sp.id, mat);

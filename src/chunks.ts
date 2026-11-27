@@ -14,6 +14,7 @@
  * neighbouring chunks always leave a gap the centipede fits through, as two in one chunk do.
  */
 import * as THREE from "three";
+import { canvasTexture } from "./canvas.js";
 import { litterCanvas, litterGeometry, LITTER_TINTS } from "./litter.js";
 import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet, type Tuft } from "./flora.js";
 import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.js";
@@ -39,10 +40,10 @@ export function distToSegment(px: number, pz: number, ax: number, az: number, bx
 }
 
 /** How far a point is from the starting body, which lies along -z from just ahead of the origin. */
-const fromStart = (x: number, z: number): number => distToSegment(x, z, 0, 1, 0, -12);
+export const fromStart = (x: number, z: number): number => distToSegment(x, z, 0, 1, 0, -12);
 
 /** Two low stones set just ahead of where the centipede starts: world x, z and which stone shape. */
-const START_STONES = [[0.25, 3.2, 5], [-0.4, 6.6, 11]] as const;
+export const START_STONES = [[0.25, 3.2, 5], [-0.4, 6.6, 11]] as const;
 
 interface PlannedRock { readonly kind: "rock"; readonly u: number; readonly v: number; readonly r: number;
   readonly shape: number; readonly scale: number; readonly turn: number }
@@ -77,16 +78,13 @@ export interface Chunk {
   readonly disposables: { dispose(): void }[];
 }
 
-interface Job { ci: number; cj: number; readonly near: number; solid: boolean }
+interface Job { readonly ci: number; readonly cj: number; readonly near: number; solid: boolean }
 
 interface Boulder { readonly geo: THREE.BufferGeometry; readonly rMax: number; readonly env: Float32Array }
 interface StoneModel { readonly geo: THREE.BufferGeometry; readonly height: number; readonly rMax: number; readonly grids: StoneShape }
 
-/** How long building took: the slowest single piece of each kind, and in all. */
-export interface ChunkStats {
-  built: number; unloaded: number; solidBuilt: number; shifts: number;
-  buildMs: number; solidMs: number; buildMsTotal: number; solidMsTotal: number;
-}
+/** How many chunks were built and unloaded, stones made climbable, and times the world wrapped. */
+export interface ChunkStats { built: number; unloaded: number; solidBuilt: number; shifts: number }
 
 export class ChunkField {
   private readonly scene: THREE.Scene;
@@ -94,6 +92,7 @@ export class ChunkField {
   readonly ground = new StoneField();
   private readonly gap: number;
   private readonly edgeInset: number;
+  private readonly seed: number;
   readonly chunks = new Map<string, Chunk>();
   queue: Job[] = [];
   private readonly rockMat: THREE.MeshStandardMaterial;
@@ -103,7 +102,7 @@ export class ChunkField {
   readonly grass: Grass;
   private readonly litter: { readonly geo: THREE.BufferGeometry; readonly mat: THREE.Material };
   private readonly grit: { readonly geo: THREE.BufferGeometry; readonly mat: THREE.Material };
-  readonly stats: ChunkStats = { built: 0, unloaded: 0, solidBuilt: 0, shifts: 0, buildMs: 0, solidMs: 0, buildMsTotal: 0, solidMsTotal: 0 };
+  readonly stats: ChunkStats = { built: 0, unloaded: 0, solidBuilt: 0, shifts: 0 };
 
   /**
    * Args:
@@ -111,10 +110,12 @@ export class ChunkField {
    *   rocks (Obstacle[]): the shared obstacle list (steering, legs and the butterflies read it).
    *   clearance (number): how far the head keeps outside an obstacle, which sets the gap two obstacles leave.
    *   bumpTex (THREE.Texture): the rocks' bump map.
+   *   seed (number): which world: every chunk's layout is drawn from it and the chunk's place.
    */
-  constructor(scene: THREE.Scene, rocks: Obstacle[], clearance: number, bumpTex: THREE.Texture) {
+  constructor(scene: THREE.Scene, rocks: Obstacle[], clearance: number, bumpTex: THREE.Texture, seed: number) {
     this.scene = scene;
     this.rocks = rocks;
+    this.seed = seed;
     this.gap = 2 * clearance + 0.25;
     this.edgeInset = this.gap / 2;
     const rng = seededRandom(20261126), noise = makeNoise3(7);
@@ -136,9 +137,7 @@ export class ChunkField {
     });
     this.seedlings = seedlingModels(8);
     this.grass = grassMaterial();
-    const litterTex = new THREE.CanvasTexture(litterCanvas(rng));
-    litterTex.colorSpace = THREE.SRGBColorSpace;
-    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: litterTex, alphaTest: 0.5,
+    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(litterCanvas(rng), true, 1), alphaTest: 0.5,
       side: THREE.DoubleSide, roughness: 0.8 }) };
     this.grit = { geo: new THREE.DodecahedronGeometry(1, 0), mat: new THREE.MeshStandardMaterial({ roughness: 0.9 }) };
   }
@@ -154,7 +153,7 @@ export class ChunkField {
    *   ChunkPlan: its obstacles, stones, seedlings and tufts, and the generator left to draw the rest.
    */
   plan(ci: number, cj: number): ChunkPlan {
-    const rng = seededRandom(fnv1a32(`chunk:${wrapIndex(ci)}:${wrapIndex(cj)}`));
+    const rng = seededRandom(fnv1a32(`chunk:${wrapIndex(ci)}:${wrapIndex(cj)}`) ^ this.seed);
     const ox = ci * CHUNK, oz = cj * CHUNK;
     // the chunk's corner in the world's own coordinates, for the few rules tied to the starting place
     const wox = wrapCoord(ox), woz = wrapCoord(oz);
@@ -350,22 +349,13 @@ export class ChunkField {
   work(): boolean {
     for (let job = this.queue[0]; job; job = this.queue[0]) {
       const chunk = this.chunks.get(keyOf(job.ci, job.cj));
-      const t0 = performance.now();
       if (!chunk) {
         this.build(job.ci, job.cj);
-        const ms = performance.now() - t0;
-        this.stats.buildMs = Math.max(this.stats.buildMs, ms);
-        this.stats.buildMsTotal += ms;
         // a freshly built chunk near the centipede still needs its stones made climbable
         if (job.near <= SOLID) job.solid = true; else this.queue.shift();
         return true;
       }
-      if (job.solid && this.solidifyOne(chunk)) {
-        const ms = performance.now() - t0;
-        this.stats.solidMs = Math.max(this.stats.solidMs, ms);
-        this.stats.solidMsTotal += ms;
-        return true;
-      }
+      if (job.solid && this.solidifyOne(chunk)) return true;
       this.queue.shift();
     }
     return false;
@@ -379,7 +369,8 @@ export class ChunkField {
 
   /**
    * The world wrapped round under the centipede: move every chunk, obstacle, stone and tuft by
-   * (dx, dz), whole multiples of WORLD_SIZE, so each chunk now sits at its twin's index.
+   * (dx, dz), whole multiples of WORLD_SIZE, so each chunk now sits at its twin's index. The work
+   * queue is left alone: the update that follows every wrap in Game.tick rebuilds it from the chunks.
    */
   shift(dx: number, dz: number): void {
     const di = Math.round(dx / CHUNK), dj = Math.round(dz / CHUNK);
@@ -394,7 +385,6 @@ export class ChunkField {
       this.chunks.set(keyOf(chunk.ci, chunk.cj), chunk);
     }
     this.ground.shift(dx, dz);
-    for (const job of this.queue) { job.ci += di; job.cj += dj; }
     this.stats.shifts++;
   }
 
