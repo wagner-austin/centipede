@@ -8,7 +8,7 @@ import { SPECIES } from "./species.ts";
 export const STORE_KEY = "centipede.butterflies.v1";
 
 /** Catches by species id. */
-export type Counts = Readonly<Record<string, number>>;
+export interface Counts { readonly [id: string]: number }
 
 /** Somewhere the collection is kept. */
 export interface CollectionStore {

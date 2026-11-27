@@ -86,7 +86,7 @@ function membraneCanvas(seed: number): HTMLCanvasElement {
 }
 
 /** A ring round a leg article: where along it (0..1) and how far either side. */
-type Ring = readonly [number, number];
+export interface Ring extends ReadonlyArray<number> { readonly 0: number; readonly 1: number; readonly length: 2 }
 
 /** Leg article colours along its length: cream ringed with bands of navy. */
 function bandCanvas(bands: readonly Ring[]): HTMLCanvasElement {

@@ -26,7 +26,7 @@ export interface FlockHost extends Host {
 }
 
 /** Told of each catch: the species, how many of it have now been caught, and whether it is the first. */
-export type OnCatch = (sp: Species, n: number, isNew: boolean) => void;
+export interface OnCatch { (sp: Species, n: number, isNew: boolean): void }
 
 export class Flock implements PlateClaims {
   private readonly scene: THREE.Scene;

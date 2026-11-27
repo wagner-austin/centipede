@@ -39,7 +39,7 @@ export function at<T>(list: ArrayLike<T>, i: number): T {
 }
 
 /** A deterministic generator of numbers in [0, 1), so the world is the same on every load. */
-export type Rng = () => number;
+export interface Rng { (): number }
 
 /**
  * The mulberry32 generator seeded with a 32-bit seed.
@@ -61,7 +61,7 @@ export function mulberry32(seed: number): Rng {
 }
 
 /** Gradient noise over 3D space. */
-export type Noise3 = (x: number, y: number, z: number) => number;
+export interface Noise3 { (x: number, y: number, z: number): number }
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 const grad = (h: number, x: number, y: number, z: number): number => {

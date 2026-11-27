@@ -22,11 +22,11 @@ export const DRIVEN_WALK = 1.35;
  * factor reach their limits at about these speeds.
  */
 export const AUTO_DASH = 4.5, DRIVEN_DASH = 5.2;
-const REAR_CREEP = 0.6;          // top speed while reared, as a share of the walk
+export const REAR_CREEP = 0.6;         // top speed while reared, as a share of the walk
 const SELF_CLEAR = 0.42;         // the head never comes closer than this to a segment's spine
 
 /** What the autopilot or the player is doing. */
-export type Gait = "walk" | "pause" | "dash";
+export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }
 
 /** The player's wish: a heading in world terms and how hard the stick is pushed (0..1). */
 export interface Drive { readonly heading: number; readonly mag: number }
@@ -51,7 +51,7 @@ export class Steering {
   private readonly rocks: readonly Obstacle[];
   private readonly noise: Noise3 = makeNoise3(3);
   private readonly rng: Rng = mulberry32(99);
-  state: Gait = "walk";
+  state = Pace.Walk;
   private timer = 6;
   /** The intended speed. */
   v = 0;
@@ -102,21 +102,21 @@ export class Steering {
     if (this.auto) {
       this.timer -= dt;
       if (this.timer <= 0) {
-        if (this.state === "walk") {
-          this.state = this.rng() < 0.6 ? "pause" : "dash";
-          this.timer = this.state === "pause" ? 1.2 + this.rng() * 2.2 : 0.9 + this.rng() * 1.2;
+        if (this.state === Pace.Walk) {
+          this.state = this.rng() < 0.6 ? Pace.Pause : Pace.Dash;
+          this.timer = this.state === Pace.Pause ? 1.2 + this.rng() * 2.2 : 0.9 + this.rng() * 1.2;
         } else {
-          this.state = "walk";
+          this.state = Pace.Walk;
           this.timer = 5 + this.rng() * 9;
         }
       }
       const drift = 0.85 + 0.3 * (this.noise(t * 0.21, 1.7, 0) * 0.5 + 0.5);
-      target = this.state === "pause" ? 0 : this.state === "dash" ? AUTO_DASH : BASE_SPEED * drift;
+      target = this.state === Pace.Pause ? 0 : this.state === Pace.Dash ? AUTO_DASH : BASE_SPEED * drift;
       if (this.dash) target = AUTO_DASH;
     } else {
       const d = this.drive;
       target = d ? (this.dash ? DRIVEN_DASH : BASE_SPEED * DRIVEN_WALK) * d.mag : 0;
-      this.state = target === 0 ? "pause" : this.dash ? "dash" : "walk";
+      this.state = target === 0 ? Pace.Pause : this.dash ? Pace.Dash : Pace.Walk;
     }
     // reared up it can still creep forward, slowly and never at a dash, the front held high
     if (this.rearing) target = Math.min(target, BASE_SPEED * REAR_CREEP);

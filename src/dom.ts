@@ -3,7 +3,7 @@
  */
 
 /** An element class, such as HTMLButtonElement. */
-export type ElementClass<T extends Element> = abstract new (...args: never[]) => T;
+export interface ElementClass<T extends Element> { readonly prototype: T; readonly name: string; new (): T }
 
 /**
  * The element matching a selector under a root.

@@ -14,7 +14,7 @@ import type { Model } from "./model.ts";
 import type { Obstacle } from "./rocks.ts";
 import { writeBody, writeLegs } from "./skeleton.ts";
 import { newStats, type BugStats } from "./stats.ts";
-import { Steering } from "./steering.ts";
+import { Pace, Steering } from "./steering.ts";
 import type { Stone, StoneField } from "./stones.ts";
 import { newPose, poseMatrix, type Pose } from "./trail.ts";
 import { at, clamp, lerp, smoothstep } from "./util.ts";
@@ -79,9 +79,9 @@ export class Centipede {
   update(dt: number): void {
     this.t += dt;
     const st = this.steer;
-    const wasPaused = st.state === "pause";
+    const wasPaused = st.state === Pace.Pause;
     const vWant = st.updateBehaviour(dt, this.t);
-    if (!wasPaused && st.state === "pause") this.stats.pauses++;
+    if (!wasPaused && st.state === Pace.Pause) this.stats.pauses++;
     const S = stride(vWant), D = duty(vWant);
     const freq = vWant / S;                       // steps per second
     const v = vWant * this.gait.propulsion(D);

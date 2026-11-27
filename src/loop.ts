@@ -1,0 +1,54 @@
+/**
+ * The frame loop: one tick and one render per animation frame, with the step capped so a stalled tab
+ * does not leap the centipede ahead, and an optional measured frame rate on screen.
+ */
+import * as THREE from "three";
+import { platformVibrate, Haptics } from "./controls.ts";
+import { Game } from "./game.ts";
+import { BrowserStore } from "./store.ts";
+
+/** The longest step one frame may take (seconds). */
+export const MAX_STEP = 1 / 20;
+const HINT_MS = 7000;
+
+/** A running loop: its game, frames drawn, and the frame-rate readout when one was asked for. */
+export interface Loop {
+  readonly game: Game;
+  readonly frames: () => number;
+  readonly fps: HTMLElement | null;
+}
+
+/**
+ * Start the game on a page: build it, fade the hint after a while, and draw every frame.
+ *
+ * Args:
+ *   win (Window): the page's window; `?fps` in its URL shows the frame rate.
+ *   doc (Document): the page, holding the controls index.html declares.
+ *
+ * Returns:
+ *   Loop: the running loop.
+ */
+export function start(win: Window, doc: Document): Loop {
+  const game = new Game({ win, doc, store: new BrowserStore(win.localStorage),
+    haptics: new Haptics(platformVibrate(win.navigator)), preserveDrawingBuffer: false });
+  win.setTimeout(() => game.hideHint(), HINT_MS);
+  const fps = new URLSearchParams(win.location.search).has("fps") ? doc.body.appendChild(doc.createElement("div")) : null;
+  if (fps) fps.style.cssText = "position:fixed;top:40px;left:12px;font:13px monospace;color:#fff;text-shadow:0 1px 2px #000;z-index:4";
+  const clock = new THREE.Clock();
+  let drawn = 0, counted = 0, since = win.performance.now();
+  const frame = (): void => {
+    const dt = Math.min(clock.getDelta(), MAX_STEP);
+    game.tick(dt);
+    game.render(dt);
+    drawn++;
+    counted++;
+    const now = win.performance.now();
+    if (fps && now - since >= 1000) {
+      fps.textContent = `${Math.round((counted * 1000) / (now - since))} fps`;
+      counted = 0; since = now;
+    }
+    win.requestAnimationFrame(frame);
+  };
+  frame();
+  return { game, frames: () => drawn, fps };
+}

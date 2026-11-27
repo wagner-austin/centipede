@@ -1,0 +1,181 @@
+/**
+ * The game put together: the renderer, the world, the centipede, the butterflies, the camera and the
+ * controls, with one tick of simulation and one render. main.ts runs it in a frame loop; tests make
+ * one and step it.
+ */
+import * as THREE from "three";
+import { OrbitCam } from "./camera.ts";
+import { Centipede } from "./centipede.ts";
+import { CollectionUI } from "./collection.ts";
+import {
+  HeldKeys, Stick, layoutActions, screenPush, wireButton, wireFullscreen, wireKeys, wireStick, worldWish, type Haptics,
+} from "./controls.ts";
+import { find } from "./dom.ts";
+import { Flock } from "./flock.ts";
+import { buildModel } from "./model.ts";
+import { CLEARANCE } from "./steering.ts";
+import type { CollectionStore } from "./store.ts";
+import { WORLD_HALF, WORLD_SIZE } from "./terrain.ts";
+import { buildWorld, type World } from "./world.ts";
+
+/** Left alone this long (seconds), the centipede wanders on its own; any control hands it straight back. */
+export const IDLE_TO_AUTO = 1.8;
+
+/** What a game is made from: the page it draws on and the services it uses there. */
+export interface GameDeps {
+  readonly win: Window;
+  readonly doc: Document;
+  /** Where the butterfly collection is kept. */
+  readonly store: CollectionStore;
+  readonly haptics: Haptics;
+  /** Keep each frame readable after it is drawn (for screenshots in tests). */
+  readonly preserveDrawingBuffer: boolean;
+}
+
+/** The two held buttons. */
+export interface Buttons { dash: boolean; rear: boolean }
+
+/** How far a coordinate must move to wrap round: a whole world the other way, or nothing. */
+export function wrapOffset(c: number): number {
+  if (c >= WORLD_HALF) return -WORLD_SIZE;
+  return c < -WORLD_HALF ? WORLD_SIZE : 0;
+}
+
+export class Game {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly world: World;
+  readonly bug: Centipede;
+  readonly flock: Flock;
+  readonly collection: CollectionUI;
+  readonly cam: OrbitCam;
+  readonly held = new HeldKeys();
+  readonly stick = new Stick();
+  readonly press: Buttons = { dash: false, rear: false };
+  private readonly hint: HTMLElement;
+  /** Seconds since the last control. */
+  idle = 0;
+  /** How many times the world has wrapped round. */
+  wraps = 0;
+  /** Draw the grass as if nothing pressed it (for comparing pictures). */
+  pressOff = false;
+  private readonly centreV = new THREE.Vector3();
+
+  /**
+   * Build everything and add the canvas to the page.
+   *
+   * Args:
+   *   deps (GameDeps): the page and services.
+   *
+   * Raises:
+   *   Error: ELEMENT_MISSING or ELEMENT_WRONG_KIND when the page lacks one of its controls.
+   */
+  constructor(deps: GameDeps) {
+    const { win, doc } = deps;
+    this.hint = find(doc, "#hint", HTMLElement);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: deps.preserveDrawingBuffer });
+    this.renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
+    this.renderer.setSize(win.innerWidth, win.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    doc.body.prepend(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(42, win.innerWidth / win.innerHeight, 0.03, 160);
+    this.world = buildWorld(this.scene, this.renderer, CLEARANCE);
+    // the ground round the start, made before the centipede stands on it (its body lies along -z from the origin)
+    this.world.chunks.fill(0, -4);
+    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks);
+    this.collection = new CollectionUI(find(doc, "#collection", HTMLElement), find(doc, "#toast", HTMLElement), deps.haptics);
+    this.flock = new Flock(this.scene, this.bug, this.world, deps.store, (sp, n, isNew) => {
+      this.hideHint();
+      this.collection.caught(sp, n, isNew);
+    });
+    this.collection.show(this.flock.counts);
+    this.cam = new OrbitCam(this.camera, this.renderer.domElement, () => this.hideHint());
+
+    wireKeys(win, this.held);
+    const stickEl = find(doc, "#stick", HTMLElement);
+    wireStick(stickEl, find(stickEl, ".stick", HTMLElement), this.stick, () => { this.hideHint(); deps.haptics.play("tick"); });
+    const dash = find(doc, "#dash", HTMLButtonElement), rear = find(doc, "#rear", HTMLButtonElement);
+    wireButton(dash, deps.haptics, () => { this.press.dash = true; }, () => { this.press.dash = false; });
+    wireButton(rear, deps.haptics, () => { this.press.rear = true; }, () => { this.press.rear = false; });
+    // equal radius round DASH, as slime arranges its side actions round HOP: angles clockwise from up
+    layoutActions(dash, [{ el: rear, degrees: 290 }]);
+    wireFullscreen(find(doc, "#fs-toggle", HTMLButtonElement), doc);
+    win.addEventListener("resize", () => this.resize(win.innerWidth, win.innerHeight));
+
+    this.bug.steer.auto = false;
+    this.bug.centre(this.cam.target);
+  }
+
+  /** Fade the help text out. */
+  hideHint(): void { this.hint.style.opacity = "0"; }
+
+  /** Fit the view to a new window size. */
+  resize(w: number, h: number): void {
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  /** Read the stick, keys and buttons into the steering's wish, once per frame. */
+  readControls(dt: number): void {
+    const push = screenPush(this.stick, this.held);
+    const dash = this.press.dash || this.held.has("shift"), rearing = this.press.rear || this.held.has(" ");
+    this.idle = push || dash || rearing || this.stick.active ? 0 : this.idle + dt;
+    const steer = this.bug.steer;
+    steer.auto = this.idle >= IDLE_TO_AUTO;
+    steer.drive = worldWish(push, this.cam.az);
+    steer.dash = dash;
+    steer.rearing = rearing;
+  }
+
+  /** Carry the centipede, the butterflies and the camera by (dx, dz). */
+  carry(dx: number, dz: number): void {
+    this.bug.shift(dx, dz);
+    this.flock.shift(dx, dz);
+    this.cam.target.x += dx; this.cam.target.z += dz;
+  }
+
+  /**
+   * The world wraps: when the head walks off one side it comes in at the other. Every chunk is the
+   * twin of the one WORLD_SIZE away, so moving all of it back by WORLD_SIZE changes nothing on screen.
+   */
+  wrapRound(): void {
+    const h = this.bug.trail.head;
+    const dx = wrapOffset(h.x), dz = wrapOffset(h.z);
+    if (dx === 0 && dz === 0) return;
+    this.carry(dx, dz);
+    this.world.chunks.shift(dx, dz);
+    this.wraps++;
+  }
+
+  /** One step of simulation. */
+  tick(dt: number): void {
+    this.readControls(dt);
+    this.bug.update(dt);
+    this.flock.update(dt);
+    this.wrapRound();
+    // keep the chunks round the body's middle, and build one queued piece of them
+    const c = this.bug.centre(this.centreV);
+    this.world.chunks.update(c.x, c.z);
+    this.world.chunks.work();
+  }
+
+  /** Draw a frame, the camera having eased for `dt` seconds. */
+  render(dt: number): void {
+    const cam = this.cam, target = cam.target;
+    cam.update(dt, this.bug.centre(this.centreV));
+    this.world.place(this.camera, target);
+    this.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
+    this.world.sun.target.position.copy(target);
+    const grass = this.world.chunks.grass;
+    grass.sway(this.bug.t);
+    grass.pressed(this.pressOff ? 0 : this.bug.pressers(grass.pressers));
+    this.renderer.render(this.scene, this.camera);
+  }
+}

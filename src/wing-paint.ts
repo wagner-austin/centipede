@@ -10,7 +10,7 @@ export const W = 256, H = 296;
 export const P = (u: number, v: number): [number, number] => [u * W, v * H];
 
 /** A point as (u, v). */
-export type UV = readonly [number, number];
+export interface UV extends ReadonlyArray<number> { readonly 0: number; readonly 1: number; readonly length: 2 }
 
 /** A closed outline through points[0], then quadratic curves through each following pair (control, end). */
 export function quadPath(points: readonly UV[]): Path2D {
@@ -52,10 +52,10 @@ export const OUTLINES = {
   },
 } as const satisfies Record<string, Outline>;
 
-export type OutlineName = keyof typeof OUTLINES;
-
 /** A vein: its tip (u, v) and the control point (bu, bv) it curves through from the root. */
-export type Vein = readonly [number, number, number, number];
+export interface Vein extends ReadonlyArray<number> {
+  readonly 0: number; readonly 1: number; readonly 2: number; readonly 3: number; readonly length: 4;
+}
 
 export const FORE_VEINS: readonly Vein[] = [[0.6, 0.08, 0.3, 0.25], [0.8, 0.07, 0.45, 0.22], [0.95, 0.2, 0.55, 0.28],
   [0.92, 0.33, 0.55, 0.36], [0.82, 0.44, 0.5, 0.42], [0.62, 0.5, 0.4, 0.47]];
