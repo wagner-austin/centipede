@@ -180,7 +180,8 @@ export class Steering {
     if (t >= this.check.t + 2) {
       const moved = Math.hypot(x - this.check.x, z - this.check.z);
       if (this.check.expected > 1 && moved < 0.25 * this.check.expected) {
-        this.escape = { until: t + 1.6, to: heading + Math.PI + (this.rng() - 0.5) * 1.2 };
+        // half a circle from the heading, give or take 0.6 either way
+        this.escape = { until: t + 1.6, to: Math.PI + heading + this.rng() * 1.2 - 0.6 };
         this.follow = null;
         this.escapes++;
       }

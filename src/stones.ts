@@ -299,13 +299,13 @@ export class StoneField {
     return stone;
   }
 
-  /** The height of the stones alone at (x, z), or -Infinity where there is none. */
+  /**
+   * The height of the stones alone at (x, z), or -Infinity where there is none. A stone's grids are
+   * empty off their own squares (sample answers NONE there), so every stone in the bucket is asked.
+   */
   stoneTop(x: number, z: number): number {
     let h = NONE;
-    for (const s of this.near(x, z)) {
-      if (Math.abs(x - s.x) > s.r + 0.05 || Math.abs(z - s.z) > s.r + 0.05) continue;
-      h = Math.max(h, sample(s.top, s.tox, s.toz, s.nT, TOP_RES, x, z));
-    }
+    for (const s of this.near(x, z)) h = Math.max(h, sample(s.top, s.tox, s.toz, s.nT, TOP_RES, x, z));
     return h > NONE ? h : -Infinity;
   }
 
@@ -315,19 +315,13 @@ export class StoneField {
   /** What the body rides on at (x, z): never lower than the surface, smoothed over stones. */
   body(x: number, z: number): number {
     let h = terrainHeight(x, z);
-    for (const s of this.near(x, z)) {
-      if (Math.abs(x - s.x) > s.half || Math.abs(z - s.z) > s.half) continue;
-      h = Math.max(h, sample(s.body, s.box, s.boz, s.nB, BODY_RES, x, z));
-    }
+    for (const s of this.near(x, z)) h = Math.max(h, sample(s.body, s.box, s.boz, s.nB, BODY_RES, x, z));
     return h;
   }
 
   /** The stone whose top is under (x, z), or null. */
   stoneAt(x: number, z: number): Stone | null {
-    for (const s of this.near(x, z)) {
-      if (Math.abs(x - s.x) > s.r + 0.05 || Math.abs(z - s.z) > s.r + 0.05) continue;
-      if (sample(s.top, s.tox, s.toz, s.nT, TOP_RES, x, z) > NONE) return s;
-    }
+    for (const s of this.near(x, z)) if (sample(s.top, s.tox, s.toz, s.nT, TOP_RES, x, z) > NONE) return s;
     return null;
   }
 }
