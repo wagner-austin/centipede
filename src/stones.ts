@@ -235,7 +235,8 @@ export class StoneField {
 
   private unindex(s: Stone): void {
     for (const key of this.bucketsOf(s)) {
-      const list = this.cells.get(key) ?? [];
+      const list = this.cells.get(key);
+      if (list === undefined || !list.includes(s)) throw new RangeError(`STONE_NOT_IN_FIELD: no stone at (${s.x}, ${s.z}) is in this field`);
       list.splice(list.indexOf(s), 1);
       if (list.length === 0) this.cells.delete(key);
     }
@@ -245,7 +246,12 @@ export class StoneField {
     return this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NO_STONES;
   }
 
-  /** Take a stone out of the field. */
+  /**
+   * Take a stone out of the field.
+   *
+   * Raises:
+   *   RangeError: STONE_NOT_IN_FIELD when the stone is not in it (never added, or removed already).
+   */
   remove(s: Stone): void {
     this.unindex(s);
     this.stones.splice(this.stones.indexOf(s), 1);
@@ -280,9 +286,10 @@ export class StoneField {
     const top = shape.top.map(v => (v > NONE ? v + y : NONE));
     const floored = new Float32Array(nB * nB);
     for (let j = 0; j < nB; j++) for (let i = 0; i < nB; i++) {
-      // never blur toward the "nothing here" value: soil height is the floor the ramp blends into
-      const k = j * nB + i, ramp = at(shape.ramped, k);
-      floored[k] = Math.max(ramp > NONE ? ramp + y : NONE, terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
+      // never blur toward the "nothing here" value: soil height is the floor the ramp blends into (a
+      // cell with no ramp, NONE, stays far below any soil when raised by the base height)
+      const k = j * nB + i;
+      floored[k] = Math.max(at(shape.ramped, k) + y, terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
     }
     const br = Math.round(BLUR / BODY_RES);
     const body = blur(blur(floored, nB, br), nB, br);
