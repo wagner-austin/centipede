@@ -16,6 +16,8 @@ export const MAX_DIST = 26;   // furthest pinch-out: the whole walk area with th
 const MIN_EL = 0.06, MAX_EL = 1.45;
 
 export class OrbitCam {
+  /** Remove input subscriptions and release any captured pointers. */
+  readonly dispose: () => void;
   private readonly camera: THREE.PerspectiveCamera;
   readonly target = new THREE.Vector3();
   az: number = START.az;
@@ -35,6 +37,8 @@ export class OrbitCam {
   constructor(camera: THREE.PerspectiveCamera, el: HTMLElement, onTouch: () => void) {
     this.camera = camera;
     this.onTouch = onTouch;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     const pointers = new Map<number, { x: number; y: number }>();
     const spread = (): number => {
       const [a, b] = [...pointers.values()];
@@ -45,7 +49,7 @@ export class OrbitCam {
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.onTouch();
-    });
+    }, options);
     el.addEventListener("pointermove", e => {
       const p = pointers.get(e.pointerId);
       if (!p) return;
@@ -57,20 +61,26 @@ export class OrbitCam {
       p.x = e.clientX; p.y = e.clientY;
       const after = spread();
       if (pointers.size === 2 && before > 0 && after > 0) this.dist = clamp(this.dist * before / after, MIN_DIST, MAX_DIST);
-    });
+    }, options);
     const up = (e: PointerEvent): void => { pointers.delete(e.pointerId); };
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("lostpointercapture", up);
-    releaseWhenInactive(el.ownerDocument, () => {
+    el.addEventListener("pointerup", up, options);
+    el.addEventListener("pointercancel", up, options);
+    el.addEventListener("lostpointercapture", up, options);
+    const release = (): void => {
       const ids = [...pointers.keys()];
       pointers.clear();
       for (const id of ids) if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
-    });
+    };
+    const unsubscribe = releaseWhenInactive(el.ownerDocument, release);
     el.addEventListener("wheel", e => {
       this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), MIN_DIST, MAX_DIST);
       e.preventDefault();
-    }, { passive: false });
+    }, { passive: false, signal: controller.signal });
+    this.dispose = (): void => {
+      controller.abort();
+      unsubscribe();
+      release();
+    };
   }
 
   /**
