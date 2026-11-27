@@ -117,7 +117,7 @@ export class Game {
         navigate: undefined, runCommand: undefined, mouseButton: undefined },
       (): void => { this.press[binding.id] = true; }, (): void => { this.press[binding.id] = false; },
       (name): void => { deps.haptics.vibratePattern(name); }, refuseExternalAction, refuseExternalAction, refuseExternalAction);
-      this.inputDisposers.push(wireSkillButtonToElement(find(doc, `#${binding.id}`, HTMLButtonElement), button));
+      this.inputDisposers.push(wireSkillButtonToElement(find(doc, `#${binding.id}`, HTMLButtonElement), button, (): void => { this.hideHint(); }));
     }
     wireFullscreenToggle(doc);
     win.addEventListener("resize", () => this.resize(win.innerWidth, win.innerHeight), { signal: this.events.signal });
