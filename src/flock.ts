@@ -9,7 +9,7 @@
  */
 import * as THREE from "three";
 import { Butterfly, type Host, type PlateClaims } from "./butterfly.js";
-import { SPECIES, type Species } from "./species.js";
+import { SPECIES, SpeciesId, type Species } from "./species.js";
 import { emptyCounts, type CollectionStore } from "./store.js";
 import type { Point2 } from "./trail.js";
 import { at, type Uniform } from "./util.js";
@@ -36,7 +36,7 @@ export class Flock implements PlateClaims {
   private readonly onCatch: OnCatch;
   private readonly store: CollectionStore;
   private readonly rng: Uniform;
-  readonly counts: Record<string, number>;
+  readonly counts: Record<SpeciesId, number>;
   readonly companions: Butterfly[];
   wild: Butterfly[] = [];
   readonly leaving: Butterfly[] = [];
@@ -58,18 +58,15 @@ export class Flock implements PlateClaims {
     this.onCatch = onCatch;
     this.store = store;
     this.rng = seededRandom(seed);
-    this.counts = { ...emptyCounts(), ...store.load() };
+    this.counts = store.load() ?? emptyCounts();
     // the monarch that has always kept it company
-    this.counts["monarch"] = Math.max(1, this.counts["monarch"] ?? 0);
+    this.counts[SpeciesId.Monarch] = Math.max(1, this.counts[SpeciesId.Monarch]);
     this.companions = [new Butterfly(scene, bug, world, at(SPECIES, 0), null, 23, this)];
     for (let k = 0; k < WILD; k++) this.spawn(true);
   }
 
   /** Every butterfly there is. */
   get all(): Butterfly[] { return [...this.companions, ...this.wild, ...this.leaving]; }
-
-  /** How many species have been caught at least once. */
-  found(): number { return SPECIES.filter(sp => (this.counts[sp.id] ?? 0) > 0).length; }
 
   plateTaken(k: number, me: Butterfly): boolean {
     return this.companions.some(b => b !== me && b.claimedPlate() === k);
@@ -80,10 +77,12 @@ export class Flock implements PlateClaims {
    * round the centipede are a mix rather than a crowd of the commonest.
    */
   pickSpecies(): Species {
-    const about = (id: string): number => this.wild.filter(b => b.species.id === id).length;
+    const about = (id: SpeciesId): number => this.wild.filter(b => b.species.id === id).length;
     const weights = SPECIES.map(sp => sp.weight / (1 + 2 * about(sp.id)));
-    let r = this.rng() * weights.reduce((a, w) => a + w, 0);
-    return SPECIES.find((_, k) => (r -= at(weights, k)) <= 0) ?? at(SPECIES, SPECIES.length - 1);
+    // the draw falls in one species' share; the last takes whatever rounding leaves past the others
+    let r = this.rng() * weights.reduce((a, w) => a + w, 0), k = 0;
+    while (k < SPECIES.length - 1 && (r -= at(weights, k)) > 0) k++;
+    return at(SPECIES, k);
   }
 
   /**
@@ -140,7 +139,7 @@ export class Flock implements PlateClaims {
     this.companions.push(b);
     this.caught++;
     const sp = b.species;
-    const n = (this.counts[sp.id] ?? 0) + 1;
+    const n = this.counts[sp.id] + 1;
     this.counts[sp.id] = n;
     this.store.save(this.counts);
     // too many riding along: the longest companion flies off on its way, out of reach of catching

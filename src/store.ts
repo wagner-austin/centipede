@@ -1,27 +1,30 @@
 /**
  * The butterfly collection kept between visits: how many of each species have been caught, saved as
- * JSON in this browser's localStorage. Decoding is strict: what was stored must be exactly what
- * encode writes (every species, each a whole number of catches), or it is refused by name.
+ * JSON in this browser's localStorage. A collection holds a count for every species, so reading one
+ * never needs a default. Decoding is strict: what was stored must be exactly what encode writes (every
+ * species, each a whole number of catches), or it is refused by name.
  */
-import { SPECIES } from "./species.js";
+import { SPECIES, SpeciesId } from "./species.js";
 
 export const STORE_KEY = "centipede.butterflies.v1";
-
-/** Catches by species id. */
-export interface Counts { readonly [id: string]: number }
 
 /** Somewhere the collection is kept. */
 export interface CollectionStore {
   /** The collection, or null when nothing was ever saved. */
-  load(): Counts | null;
-  save(counts: Counts): void;
+  load(): Record<SpeciesId, number> | null;
+  save(counts: Readonly<Record<SpeciesId, number>>): void;
 }
 
 /** No catches of anything. */
-export const emptyCounts = (): Record<string, number> => Object.fromEntries(SPECIES.map(sp => [sp.id, 0]));
+export const emptyCounts = (): Record<SpeciesId, number> => ({
+  [SpeciesId.Monarch]: 0, [SpeciesId.White]: 0, [SpeciesId.Painted]: 0, [SpeciesId.Admiral]: 0, [SpeciesId.Swallowtail]: 0,
+  [SpeciesId.Buckeye]: 0, [SpeciesId.Zebra]: 0, [SpeciesId.Morpho]: 0, [SpeciesId.Sulphur]: 0, [SpeciesId.Gulf]: 0,
+  [SpeciesId.Cloak]: 0, [SpeciesId.Malachite]: 0, [SpeciesId.Birdwing]: 0,
+});
 
-/** The collection as stored. */
-export const encodeCounts = (counts: Counts): string => JSON.stringify(Object.fromEntries(SPECIES.map(sp => [sp.id, counts[sp.id] ?? 0])));
+/** The collection as stored: every species' count, in the order SPECIES lists them. */
+export const encodeCounts = (counts: Readonly<Record<SpeciesId, number>>): string =>
+  JSON.stringify(Object.fromEntries(SPECIES.map(sp => [sp.id, counts[sp.id]])));
 
 /**
  * The collection from what was stored.
@@ -30,7 +33,7 @@ export const encodeCounts = (counts: Counts): string => JSON.stringify(Object.fr
  *   raw (string): what encodeCounts wrote.
  *
  * Returns:
- *   Record<string, number>: catches for every species.
+ *   Record<SpeciesId, number>: catches for every species.
  *
  * Raises:
  *   SyntaxError: when raw is not JSON.
@@ -38,7 +41,7 @@ export const encodeCounts = (counts: Counts): string => JSON.stringify(Object.fr
  *   TypeError: STORED_COUNT_INVALID when a species' count is missing or not a whole number of at least 0.
  *   TypeError: STORED_SPECIES_UNKNOWN when it names a species there is none of.
  */
-export function decodeCounts(raw: string): Record<string, number> {
+export function decodeCounts(raw: string): Record<SpeciesId, number> {
   const parsed: unknown = JSON.parse(raw);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new TypeError("STORED_COUNTS_NOT_OBJECT: the stored collection is not a JSON object");
@@ -64,19 +67,19 @@ export class BrowserStore implements CollectionStore {
 
   constructor(storage: Storage) { this.storage = storage; }
 
-  load(): Counts | null {
+  load(): Record<SpeciesId, number> | null {
     const raw = this.storage.getItem(STORE_KEY);
     return raw === null ? null : decodeCounts(raw);
   }
 
-  save(counts: Counts): void { this.storage.setItem(STORE_KEY, encodeCounts(counts)); }
+  save(counts: Readonly<Record<SpeciesId, number>>): void { this.storage.setItem(STORE_KEY, encodeCounts(counts)); }
 }
 
 /** The collection kept in memory for this page only: a test run's, which never touches the browser's. */
 export class MemoryStore implements CollectionStore {
   private raw: string | null = null;
 
-  load(): Counts | null { return this.raw === null ? null : decodeCounts(this.raw); }
+  load(): Record<SpeciesId, number> | null { return this.raw === null ? null : decodeCounts(this.raw); }
 
-  save(counts: Counts): void { this.raw = encodeCounts(counts); }
+  save(counts: Readonly<Record<SpeciesId, number>>): void { this.raw = encodeCounts(counts); }
 }

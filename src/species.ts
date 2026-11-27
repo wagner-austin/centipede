@@ -9,8 +9,15 @@ import {
 /** A dark border round the outer margin, with an optional dotted row of pale spots inside it. */
 export interface Margin { readonly color: string; readonly width: number; readonly spots: string | null }
 
+/** Every species there is, by the id the collection is kept under. */
+export enum SpeciesId {
+  Monarch = "monarch", White = "white", Painted = "painted", Admiral = "admiral", Swallowtail = "swallowtail",
+  Buckeye = "buckeye", Zebra = "zebra", Morpho = "morpho", Sulphur = "sulphur", Gulf = "gulf", Cloak = "cloak",
+  Malachite = "malachite", Birdwing = "birdwing",
+}
+
 export interface Species {
-  readonly id: string;
+  readonly id: SpeciesId;
   readonly name: string;
   readonly outline: keyof typeof OUTLINES;
   /** Its size relative to a monarch. */
@@ -33,7 +40,7 @@ function apex(g: CanvasRenderingContext2D, color: string, u0: number, v1: number
 
 export const SPECIES: readonly Species[] = [
   {
-    id: "monarch", name: "Monarch", outline: "round", size: 1, weight: 3, shiny: false,
+    id: SpeciesId.Monarch, name: "Monarch", outline: "round", size: 1, weight: 3, shiny: false,
     paint(g, isFore): void {
       fill(g, "#c8561a", "#e8801f");
       veins(g, isFore ? [0.02, 0.42] : [0.02, 0.5], isFore ? FORE_VEINS : HIND_VEINS, "#140c06", 3.2);
@@ -46,7 +53,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#140c06", width: 26, spots: "#f4efe2" },
   },
   {
-    id: "white", name: "Cabbage White", outline: "soft", size: 0.82, weight: 5, shiny: false,
+    id: SpeciesId.White, name: "Cabbage White", outline: "soft", size: 0.82, weight: 5, shiny: false,
     paint(g, isFore): void {
       fill(g, "#f4f1e6", "#ebe6d4");
       if (isFore) {
@@ -63,7 +70,7 @@ export const SPECIES: readonly Species[] = [
     margin: null,
   },
   {
-    id: "painted", name: "Painted Lady", outline: "round", size: 0.95, weight: 4, shiny: false,
+    id: SpeciesId.Painted, name: "Painted Lady", outline: "round", size: 0.95, weight: 4, shiny: false,
     paint(g, isFore): void {
       fill(g, "#d9733a", "#eda15e");
       if (isFore) {
@@ -79,7 +86,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#1a1210", width: 14, spots: null },
   },
   {
-    id: "admiral", name: "Red Admiral", outline: "round", size: 0.95, weight: 3, shiny: false,
+    id: SpeciesId.Admiral, name: "Red Admiral", outline: "round", size: 0.95, weight: 3, shiny: false,
     paint(g, isFore): void {
       fill(g, "#1c1614", "#2a201c");
       if (isFore) {
@@ -93,7 +100,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#120e0c", width: 8, spots: null },
   },
   {
-    id: "swallowtail", name: "Tiger Swallowtail", outline: "tailed", size: 1.25, weight: 2, shiny: false,
+    id: SpeciesId.Swallowtail, name: "Tiger Swallowtail", outline: "tailed", size: 1.25, weight: 2, shiny: false,
     paint(g, isFore): void {
       fill(g, "#f2cf3a", "#f6dc5a");
       g.fillStyle = "#16120c";
@@ -112,7 +119,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#16120c", width: 18, spots: "#f2cf3a" },
   },
   {
-    id: "buckeye", name: "Common Buckeye", outline: "round", size: 0.85, weight: 3, shiny: false,
+    id: SpeciesId.Buckeye, name: "Common Buckeye", outline: "round", size: 0.85, weight: 3, shiny: false,
     paint(g, isFore): void {
       fill(g, "#6e4e32", "#84603e");
       if (isFore) {
@@ -129,7 +136,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#3a2a1c", width: 8, spots: null },
   },
   {
-    id: "zebra", name: "Zebra Longwing", outline: "long", size: 1.05, weight: 1.5, shiny: false,
+    id: SpeciesId.Zebra, name: "Zebra Longwing", outline: "long", size: 1.05, weight: 1.5, shiny: false,
     paint(g, isFore): void {
       fill(g, "#141210", "#1c1a16");
       if (isFore) {
@@ -144,7 +151,7 @@ export const SPECIES: readonly Species[] = [
     margin: null,
   },
   {
-    id: "morpho", name: "Blue Morpho", outline: "round", size: 1.35, weight: 0.8, shiny: true,
+    id: SpeciesId.Morpho, name: "Blue Morpho", outline: "round", size: 1.35, weight: 0.8, shiny: true,
     paint(g, isFore): void {
       const grad = g.createRadialGradient(...P(0.1, 0.45), 8, ...P(0.35, 0.5), 220);
       grad.addColorStop(0, "#1a5ae8"); grad.addColorStop(0.55, "#2ea0ff"); grad.addColorStop(1, "#1446c0");
@@ -158,7 +165,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#0e0c14", width: 18, spots: "#e8eef8" },
   },
   {
-    id: "sulphur", name: "Clouded Sulphur", outline: "soft", size: 0.85, weight: 4, shiny: false,
+    id: SpeciesId.Sulphur, name: "Clouded Sulphur", outline: "soft", size: 0.85, weight: 4, shiny: false,
     paint(g, isFore): void {
       fill(g, "#f2dc4a", "#f6e878");
       if (isFore) dots(g, [[0.5, 0.3]], 7, "#2a2010");
@@ -168,7 +175,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#2a2010", width: 14, spots: "#f2dc4a" },
   },
   {
-    id: "gulf", name: "Gulf Fritillary", outline: "long", size: 1.0, weight: 3, shiny: false,
+    id: SpeciesId.Gulf, name: "Gulf Fritillary", outline: "long", size: 1.0, weight: 3, shiny: false,
     paint(g, isFore): void {
       fill(g, "#e85a14", "#f47a24");
       veins(g, isFore ? [0.02, 0.42] : [0.02, 0.5], isFore ? FORE_VEINS : HIND_VEINS.slice(0, 5), "rgba(40,16,6,0.7)", 1.6);
@@ -183,7 +190,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#1a0e08", width: 9, spots: null },
   },
   {
-    id: "cloak", name: "Mourning Cloak", outline: "round", size: 1.1, weight: 1.5, shiny: false,
+    id: SpeciesId.Cloak, name: "Mourning Cloak", outline: "round", size: 1.1, weight: 1.5, shiny: false,
     paint(g, isFore): void {
       fill(g, "#4a1e1c", "#5e2a24");
       if (isFore) dots(g, [[0.84, 0.08], [0.94, 0.16]], 6, "#f2e4b4");
@@ -191,7 +198,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#ecd894", width: 30, spots: "#3a5ae0" },
   },
   {
-    id: "malachite", name: "Malachite", outline: "round", size: 1.05, weight: 1.5, shiny: false,
+    id: SpeciesId.Malachite, name: "Malachite", outline: "round", size: 1.05, weight: 1.5, shiny: false,
     paint(g, isFore): void {
       fill(g, "#2a1c14", "#3a2618");
       g.fillStyle = "#7ee0a0";
@@ -208,7 +215,7 @@ export const SPECIES: readonly Species[] = [
     margin: { color: "#1c140e", width: 12, spots: null },
   },
   {
-    id: "birdwing", name: "Rajah Brooke's Birdwing", outline: "long", size: 1.5, weight: 0.6, shiny: true,
+    id: SpeciesId.Birdwing, name: "Rajah Brooke's Birdwing", outline: "long", size: 1.5, weight: 0.6, shiny: true,
     paint(g, isFore): void {
       fill(g, "#0c0e0c", "#141614");
       g.fillStyle = "#28e070";
@@ -220,18 +227,6 @@ export const SPECIES: readonly Species[] = [
     margin: null,
   },
 ];
-
-/**
- * The species with the given id.
- *
- * Raises:
- *   RangeError: UNKNOWN_SPECIES when no species has that id.
- */
-export function speciesById(id: string): Species {
-  const sp = SPECIES.find(s => s.id === id);
-  if (sp === undefined) throw new RangeError(`UNKNOWN_SPECIES: no butterfly species "${id}"`);
-  return sp;
-}
 
 /** How a species' commonness reads in the collection. */
 export enum Rarity { Common = "common", Uncommon = "uncommon", Rare = "rare" }

@@ -6,8 +6,8 @@
 import type { HapticService } from "./services/HapticService.js";
 import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find, make } from "./dom.js";
-import { SPECIES, rarity, type Species } from "./species.js";
-import type { Counts } from "./store.js";
+import { SPECIES, rarity, type Species, type SpeciesId } from "./species.js";
+import { emptyCounts } from "./store.js";
 import { at } from "./util.js";
 import { wingThumb } from "./wings.js";
 
@@ -22,7 +22,7 @@ export class CollectionUI {
   private readonly haptics: HapticService;
   /** Each species' wings as an image, made once. */
   private readonly thumbs: readonly string[];
-  private counts: Counts = {};
+  private counts: Readonly<Record<SpeciesId, number>> = emptyCounts();
   private toastTimer = 0;
 
   /**
@@ -57,9 +57,9 @@ export class CollectionUI {
   private thumb(sp: Species): string { return at(this.thumbs, SPECIES.indexOf(sp)); }
 
   /** Show a collection: the found count on the chip and a row per species in the panel. */
-  show(counts: Counts): void {
+  show(counts: Readonly<Record<SpeciesId, number>>): void {
     this.counts = counts;
-    const caught = (sp: Species): number => counts[sp.id] ?? 0;
+    const caught = (sp: Species): number => counts[sp.id];
     this.count.textContent = `${SPECIES.filter(sp => caught(sp) > 0).length}/${SPECIES.length}`;
     this.list.replaceChildren(...SPECIES.map(sp => {
       const n = caught(sp);
