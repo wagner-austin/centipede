@@ -692,6 +692,12 @@
           "sha256": "d35c6996303dde07a5abcee87717e31dbefc89ebf09a1948c256f30d209acaff"
         },
         {
+          "path": "tests/repo/chromium-launch.test.ts",
+          "source": "tests/repo/chromium-launch.test.ts",
+          "start": null,
+          "sha256": "003fb4c4169e2ad2fdf4eae521fe6e97613b7ee56be2eded537933d203a94a6c"
+        },
+        {
           "path": "tests/scripts/_lift-fixtures.ts",
           "source": "tests/scripts/_lift-fixtures.ts",
           "start": null,
