@@ -2,6 +2,7 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
 import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
+import { cameraPointer } from "./tests/boot/_camera-pointer-command.js";
 
 /**
  * Two test projects, one coverage report, and nothing excluded from it: the layout idle's config
@@ -32,7 +33,7 @@ export default defineConfig({
         test: {
           name: "node",
           include: ["tests/**/*.test.ts"],
-          exclude: ["tests/browser/**"],
+          exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
           environment: "node",
           sequence: { groupOrder: 0 },
         },
@@ -41,11 +42,12 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
-          include: ["tests/browser/**/*.test.ts"],
+          include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
           sequence: { groupOrder: 1 },
           fileParallelism: false,
           browser: {
             enabled: true,
+            commands: { cameraPointer },
             headless: true,
             provider: playwright({ launchOptions: { args: [...chromiumLaunchArgs(process.platform)] } }),
             instances: [{ browser: "chromium", viewport: { width: 412, height: 860 } }],
