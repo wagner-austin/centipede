@@ -134,10 +134,13 @@ describe("catching butterflies", () => {
       g.stick.update(0, -1);
       run(g, 3);
     }
-    expect(g.flock.caught).toBe(COMPANIONS + 1);
+    // every placed one is caught, and any others the walk came across on the way
+    expect(g.flock.caught).toBeGreaterThanOrEqual(COMPANIONS + 1);
     expect(g.flock.companions.length).toBe(COMPANIONS);
-    expect(g.flock.leaving.length + g.flock.caught - COMPANIONS).toBeGreaterThanOrEqual(1);
+    // the last catch let one go moments ago, too soon for it to be out of sight
+    expect(g.flock.leaving.length).toBeGreaterThanOrEqual(1);
     for (const b of g.flock.leaving) expect(b.leaving).toBe(true);
+    for (const b of g.flock.companions) expect(b.wild).toBe(false);
     // the collection carries over to a new game on the same store
     const kept = new MemoryStore();
     kept.save(g.flock.counts);
