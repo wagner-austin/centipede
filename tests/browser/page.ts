@@ -3,10 +3,10 @@
  * controls. The page is index.html itself, read as text, so a test runs against the markup and CSS
  * the phone gets.
  */
-import pageHtml from "../index.html?raw";
-import { Haptics, platformVibrate } from "../src/controls.ts";
-import { Game } from "../src/game.ts";
-import { MemoryStore, type CollectionStore } from "../src/store.ts";
+import pageHtml from "../../index.html?raw";
+import { Haptics, platformVibrate } from "../../src/controls.js";
+import { Game } from "../../src/game.js";
+import { MemoryStore, type CollectionStore } from "../../src/store.js";
 
 /** Replace this document's head styles and body with index.html's (its scripts left out). */
 export function mountPage(doc: Document): void {

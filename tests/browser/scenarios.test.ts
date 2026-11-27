@@ -5,14 +5,14 @@
  * runs and REAR creeps, and a butterfly the head walks into is caught, shown and kept.
  */
 import { describe, expect, test } from "vitest";
-import { Flight } from "../src/butterfly.ts";
-import { COMPANIONS } from "../src/flock.ts";
-import { IDLE_TO_AUTO, type Game } from "../src/game.ts";
-import { SPECIES } from "../src/species.ts";
-import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP } from "../src/steering.ts";
-import { MemoryStore } from "../src/store.ts";
-import { angleDiff, at } from "../src/util.ts";
-import { makeGame } from "./page.ts";
+import { Flight } from "../../src/butterfly.js";
+import { COMPANIONS } from "../../src/flock.js";
+import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
+import { SPECIES } from "../../src/species.js";
+import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP } from "../../src/steering.js";
+import { MemoryStore } from "../../src/store.js";
+import { angleDiff, at } from "../../src/util.js";
+import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
