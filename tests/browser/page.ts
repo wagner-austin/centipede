@@ -4,10 +4,18 @@
  * the phone gets.
  */
 import pageHtml from "../../index.html?raw";
+import { afterEach } from "vitest";
 import { HapticService } from "../../src/services/HapticService.js";
 import { buildHapticDeps } from "../../src/services/production-hooks.js";
 import { Game } from "../../src/game.js";
 import { BrowserStore, STORE_KEY, type CollectionStore } from "../../src/store.js";
+
+const games = new Set<Game>();
+
+afterEach((): void => {
+  for (const game of games) game.dispose();
+  games.clear();
+});
 
 /** Replace this document's head styles and body with index.html's (its scripts left out). */
 export function mountPage(doc: Document): void {
@@ -29,5 +37,7 @@ export function makeGame(store?: CollectionStore): Game {
     store = new BrowserStore(localStorage);
   }
   mountPage(document);
-  return new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true });
+  const game = new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true });
+  games.add(game);
+  return game;
 }

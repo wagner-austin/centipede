@@ -4,6 +4,8 @@ import { cdp, page, userEvent } from "vitest/browser";
 import { find } from "../../src/dom.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
+import { MAX_DIST, MIN_DIST } from "../../src/camera.js";
+import { refuseExternalAction } from "../../src/input.js";
 
 let game: Game;
 let touching = false;
@@ -19,8 +21,6 @@ afterEach(async (): Promise<void> => {
   touching = false;
   await userEvent.cleanup();
   window.dispatchEvent(new Event("blur"));
-  game.renderer.dispose();
-  game.renderer.forceContextLoss();
 });
 
 /** The tester iframe's origin, so trusted Chromium input uses the same coordinates as the DOM. */
@@ -92,7 +92,7 @@ test("movement keys still work after clicking an action button", async (): Promi
 test("camera stops dragging when pointer capture is lost", async (): Promise<void> => {
   await mouse("mousePressed", 430, 200);
   await mouse("mouseMoved", 450, 210);
-  game.renderer.domElement.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 1 }));
+  game.renderer.domElement.releasePointerCapture(1);
   const az = game.cam.az;
   await mouse("mouseMoved", 480, 220);
   expect(game.cam.az).toBe(az);
@@ -146,4 +146,88 @@ test("camera pinch keeps working with an extra finger and never spins", async ()
   await cdp().send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first, { ...second, x: second.x + 100 }, third] });
   expect(game.cam.dist).toBe(8.5);
   expect(game.cam.az).toBe(2.8);
+});
+
+test("browser shortcuts, unrelated keys and editable text leave movement idle", async (): Promise<void> => {
+  for (const modifier of ["Control", "Meta", "Alt"]) {
+    await userEvent.keyboard(`[${modifier}>]w[/${modifier}]`);
+    expect(game.held.held.size).toBe(0);
+  }
+  await userEvent.keyboard("q");
+  expect(game.held.held.size).toBe(0);
+  const editor = document.body.appendChild(document.createElement("div"));
+  editor.contentEditable = "true";
+  editor.focus();
+  await userEvent.keyboard("wasd");
+  expect(editor.textContent).toBe("wasd");
+  expect(game.held.held.size).toBe(0);
+  expect(refuseExternalAction).toThrow("CENTIPEDE_EXTERNAL_ACTION");
+});
+
+test("arrow keys and rear release on focus changes and page exit", async (): Promise<void> => {
+  game.renderer.domElement.tabIndex = 0;
+  game.renderer.domElement.focus();
+  await userEvent.keyboard("[ArrowUp>]");
+  expect(game.held.held.has("arrowup")).toBe(true);
+  find(document, "#dash", HTMLButtonElement).focus();
+  expect(game.held.held.size).toBe(0);
+  await userEvent.keyboard("[/ArrowUp]");
+  game.renderer.domElement.focus();
+  await userEvent.keyboard("[Space>]");
+  expect(game.held.held.has(" ")).toBe(true);
+  game.readControls(1 / 60);
+  expect(game.bug.steer.rearing).toBe(true);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(game.held.held.size).toBe(0);
+  await userEvent.keyboard("[/Space]");
+});
+
+test("camera limits zoom and elevation and can hold a fixed follow target", async (): Promise<void> => {
+  await userEvent.wheel(game.renderer.domElement, { delta: { y: 10000 } });
+  expect(game.cam.dist).toBe(MAX_DIST);
+  await userEvent.wheel(game.renderer.domElement, { delta: { y: -10000 } });
+  expect(game.cam.dist).toBe(MIN_DIST);
+  await mouse("mousePressed", 430, 200);
+  await mouse("mouseMoved", 430, 1000);
+  expect(game.cam.el).toBe(1.45);
+  await mouse("mouseMoved", 430, -1000);
+  expect(game.cam.el).toBe(0.06);
+  await mouse("mouseReleased", 430, 200);
+  game.cam.follow = false;
+  const target = game.cam.target.clone();
+  game.cam.update(1, target.clone().set(100, 100, 100));
+  expect(game.cam.target.equals(target)).toBe(true);
+});
+
+test("camera ignores right-button dragging and releases its real capture on blur", async (): Promise<void> => {
+  const origin = frameOrigin();
+  await cdp().send("Input.dispatchMouseEvent", { type: "mousePressed", x: origin.x + 430, y: origin.y + 200, button: "right", buttons: 2 });
+  await mouse("mouseMoved", 470, 220);
+  expect(game.cam.az).toBe(2.8);
+  await cdp().send("Input.dispatchMouseEvent", { type: "mouseReleased", x: origin.x + 470, y: origin.y + 220, button: "right", buttons: 0 });
+  await mouse("mousePressed", 430, 200);
+  await mouse("mouseMoved", 450, 200);
+  const az = game.cam.az;
+  window.dispatchEvent(new Event("blur"));
+  expect(game.renderer.domElement.hasPointerCapture(1)).toBe(false);
+  await mouse("mouseMoved", 470, 200);
+  expect(game.cam.az).toBe(az);
+});
+
+test("disposing a game releases held input and lets a new game receive native keys", async (): Promise<void> => {
+  const old = game;
+  await userEvent.click(old.renderer.domElement);
+  await userEvent.keyboard("[KeyW>]");
+  expect(old.held.held.has("w")).toBe(true);
+  old.dispose();
+  old.dispose();
+  expect(old.held.held.size).toBe(0);
+  expect(old.renderer.domElement.isConnected).toBe(false);
+  await userEvent.keyboard("[/KeyW]");
+  game = makeGame();
+  game.renderer.domElement.tabIndex = 0;
+  game.renderer.domElement.focus();
+  await userEvent.keyboard("[ArrowUp>][Space>]");
+  expect([...game.held.held].sort()).toEqual([" ", "arrowup"]);
+  expect(old.held.held.size).toBe(0);
 });
