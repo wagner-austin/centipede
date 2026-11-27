@@ -3,7 +3,7 @@
     {
       "name": "mcps",
       "remote": "https://github.com/wagner-austin/MCPs.git",
-      "revision": "0fde66c25cfc365dd88c0d8e74b66ba81bad0cc1",
+      "revision": "ff6f87f7cb25ca2b5becb3c269e2831d9b5c77ea",
       "entries": [
         {
           "path": "CODE_STANDARDS.md",
@@ -22,6 +22,12 @@
           "source": "eslint.base.js",
           "start": null,
           "sha256": "6e1e4d42c1df2c680b895da3e7710c083bd6d7d442695186267d07ac5a1815b0"
+        },
+        {
+          "path": "src/boot/fullscreen.ts",
+          "source": "fiesta/src/boot/fullscreen.ts",
+          "start": null,
+          "sha256": "b04659ca032789e2233e21610e9775128624dbfda17f27cdeaf4aeb7adb948b8"
         },
         {
           "path": "src/error-format.ts",
@@ -228,6 +234,72 @@
           "sha256": "6e9ede642250c5baf9a8553e0ff4a51da18fa7ec36f87005f5cb842235f9d823"
         },
         {
+          "path": "src/overlay/_test_hooks.ts",
+          "source": "fiesta/src/overlay/_test_hooks.ts",
+          "start": null,
+          "sha256": "c44905042bb78b044b3ba342d84ffd87e6636068e2c858a80937c338462e444a"
+        },
+        {
+          "path": "src/overlay/AnalogJoystick.ts",
+          "source": "fiesta/src/overlay/AnalogJoystick.ts",
+          "start": null,
+          "sha256": "446e158cad6c52505e1618caf9f75dc85f97461c3708575eca5105fe6ca4489d"
+        },
+        {
+          "path": "src/overlay/CursorState.ts",
+          "source": "fiesta/src/overlay/CursorState.ts",
+          "start": null,
+          "sha256": "12a743f7bd0d9dfc4da619dcd359b5c16dc55c6f407e9f64830ae7e94a053d95"
+        },
+        {
+          "path": "src/overlay/dom-wiring.ts",
+          "source": "fiesta/src/overlay/dom-wiring.ts",
+          "start": null,
+          "sha256": "2d6480eb57afcc17376d46c7a67b56e00878b602f412f8be98b3cab40edf5e5b"
+        },
+        {
+          "path": "src/overlay/input-lifecycle.ts",
+          "source": "fiesta/src/overlay/input-lifecycle.ts",
+          "start": null,
+          "sha256": "a3f02e6e477308453928792442d407058b45688fb67d3c6fab0002f114057f04"
+        },
+        {
+          "path": "src/overlay/Joystick.ts",
+          "source": "fiesta/src/overlay/Joystick.ts",
+          "start": null,
+          "sha256": "0f69d212fe89b2af46bef03786145570294eee1021f0ec2eaed8950312af2ae7"
+        },
+        {
+          "path": "src/overlay/SkillButton.ts",
+          "source": "fiesta/src/overlay/SkillButton.ts",
+          "start": null,
+          "sha256": "477f8b822664499a242e4da352f239a03ceae52db962a990b029b76eb7265aa8"
+        },
+        {
+          "path": "src/services/_test_hooks.ts",
+          "source": "fiesta/src/services/_test_hooks.ts",
+          "start": null,
+          "sha256": "32bc538c3a1daadc10a8dadb5c556724b4b88c84f7a2d5aac0bdfe7b740a8674"
+        },
+        {
+          "path": "src/services/HapticPatterns.ts",
+          "source": "fiesta/src/services/HapticPatterns.ts",
+          "start": null,
+          "sha256": "b369fe0ae9f09718e3d4666931c53ee48b28ae2cc619291e45479960316af19f"
+        },
+        {
+          "path": "src/services/HapticService.ts",
+          "source": "fiesta/src/services/HapticService.ts",
+          "start": null,
+          "sha256": "d874ec7f2de72ce14b0cde5d7dcfa4a0a3da51b3dd333c4a43ab6eef8f28d442"
+        },
+        {
+          "path": "src/services/production-hooks.ts",
+          "source": "fiesta/src/services/production-hooks.ts",
+          "start": null,
+          "sha256": "a3dec6da9011b270fbf688b75b188a957889780165fd2165d9a1eb2b5bb7f0f2"
+        },
+        {
           "path": "src/validation/dates.ts",
           "source": "mcp-shared/src/validation/dates.ts",
           "start": null,
@@ -292,6 +364,12 @@
           "source": "mcp-shared/tests/_closed-port.ts",
           "start": null,
           "sha256": "e53afc41755e86fce390e21d3a06253f1837db0142a622a102d9f28a5bba9d9f"
+        },
+        {
+          "path": "tests/boot/_camera-pointer-command.ts",
+          "source": "fiesta/tests/boot/_camera-pointer-command.ts",
+          "start": null,
+          "sha256": "d5e52d9556d14f40fb63da838cbf820d840317c1a01194123f3c70d286dabaa4"
         },
         {
           "path": "tests/error-format.test.ts",
@@ -564,6 +642,54 @@
           "sha256": "1f4d2fc434cbc64530dc386bd6b5e3c195c84bac6d14102e61f3c35345a1bacf"
         },
         {
+          "path": "tests/overlay/AnalogJoystick.test.ts",
+          "source": "fiesta/tests/overlay/AnalogJoystick.test.ts",
+          "start": null,
+          "sha256": "3a76f58451f67d31937733d13b88be5e817da8951378fd605decb80a6008648b"
+        },
+        {
+          "path": "tests/overlay/CursorState.test.ts",
+          "source": "fiesta/tests/overlay/CursorState.test.ts",
+          "start": null,
+          "sha256": "04b9340eff09148c5a6652175301b56eb4cd32b5b985380565f190a4a6fd9a98"
+        },
+        {
+          "path": "tests/overlay/input-lifecycle.browser.test.ts",
+          "source": "fiesta/tests/overlay/input-lifecycle.browser.test.ts",
+          "start": null,
+          "sha256": "c1d4fa1030b1efcf2fbbac183fb5b2664fa685e3e2efe7fd5c64dfa64e868fd3"
+        },
+        {
+          "path": "tests/overlay/Joystick.test.ts",
+          "source": "fiesta/tests/overlay/Joystick.test.ts",
+          "start": null,
+          "sha256": "ecd5842a10cd6cc6f2408c2384d950dbd2f8fb00c6a6036cb12dfed32a1947d4"
+        },
+        {
+          "path": "tests/overlay/SkillButton.test.ts",
+          "source": "fiesta/tests/overlay/SkillButton.test.ts",
+          "start": null,
+          "sha256": "62e33fa01011d2b7d54e02137ad924c5d67825b58bdd14b2be59dc574aabbd3d"
+        },
+        {
+          "path": "tests/production-hooks.browser.test.ts",
+          "source": "fiesta/tests/production-hooks.browser.test.ts",
+          "start": null,
+          "sha256": "1521844b32f248063adeff33c6df8849546af5ce3cb372dd30b475033b2778c5"
+        },
+        {
+          "path": "tests/services/HapticPatterns.test.ts",
+          "source": "fiesta/tests/services/HapticPatterns.test.ts",
+          "start": null,
+          "sha256": "b5b7b1227b93763d503d700fb52b9b1084a1cbf197cf8005455fb2e8f970c68d"
+        },
+        {
+          "path": "tests/services/HapticService.test.ts",
+          "source": "fiesta/tests/services/HapticService.test.ts",
+          "start": null,
+          "sha256": "61fbe7f9905f9db1388c85b3cb50c30758dd2c0fc149158b86e3f1b00a43c130"
+        },
+        {
           "path": "tests/validation/dates.test.ts",
           "source": "mcp-shared/tests/validation/dates.test.ts",
           "start": null,
@@ -623,6 +749,12 @@
           "source": "scripts/chromium-launch.ts",
           "start": null,
           "sha256": "27b69404a405f1f66cb9f08bb0b4bcee06fa91a7808f21fff90eb9edfa69c930"
+        },
+        {
+          "path": "src/client/held-keys.ts",
+          "source": "src/client/held-keys.ts",
+          "start": null,
+          "sha256": "86386f34a077f9dc41cd38c48f237ca20f159975ce534a152c0da7498467badf"
         },
         {
           "path": "src/world/hash.ts",
