@@ -1,0 +1,340 @@
+/**
+ * Small math and geometry helpers shared by the world, the model and the simulation.
+ */
+import * as THREE from "three";
+
+/** A value kept within [lo, hi]. */
+export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+/** The point a share t of the way from a to b. */
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+/** Hermite ease from 0 at a to 1 at b. */
+export const smoothstep = (a: number, b: number, v: number): number => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+/** The fractional part, in [0, 1). */
+export const fract = (v: number): number => v - Math.floor(v);
+/** The distance to the nearest whole number, in [-0.5, 0.5]. */
+export const wrapHalf = (v: number): number => v - Math.round(v);
+/** The signed angle from b to a, in (-pi, pi]. */
+export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/**
+ * The element at index i of an array or typed array.
+ *
+ * Args:
+ *   list (ArrayLike<T>): what to read.
+ *   i (number): the index.
+ *
+ * Returns:
+ *   T: the element.
+ *
+ * Raises:
+ *   RangeError: INDEX_OUT_OF_RANGE when i names no element.
+ */
+export function at<T>(list: ArrayLike<T>, i: number): T {
+  const v = list[i];
+  if (v === undefined) throw new RangeError(`INDEX_OUT_OF_RANGE: index ${i} of a list of ${list.length}`);
+  return v;
+}
+
+/** A deterministic generator of numbers in [0, 1), so the world is the same on every load. */
+export type Rng = () => number;
+
+/**
+ * The mulberry32 generator seeded with a 32-bit seed.
+ *
+ * Args:
+ *   seed (number): the seed; only its low 32 bits count.
+ *
+ * Returns:
+ *   Rng: the generator.
+ */
+export function mulberry32(seed: number): Rng {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Gradient noise over 3D space. */
+export type Noise3 = (x: number, y: number, z: number) => number;
+
+const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+const grad = (h: number, x: number, y: number, z: number): number => {
+  const k = h & 15;
+  const u = k < 8 ? x : y;
+  const v = k < 4 ? y : k === 12 || k === 14 ? x : z;
+  return ((k & 1) !== 0 ? -u : u) + ((k & 2) !== 0 ? -v : v);
+};
+
+/**
+ * Improved Perlin gradient noise in 3D, range within [-1, 1], zero at every lattice point.
+ *
+ * Args:
+ *   seed (number): seeds the permutation table.
+ *
+ * Returns:
+ *   Noise3: the noise function.
+ */
+export function makeNoise3(seed: number): Noise3 {
+  const rng = mulberry32(seed);
+  const base = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const t = at(base, i);
+    base[i] = at(base, j);
+    base[j] = t;
+  }
+  const p = new Uint8Array(512);
+  for (let i = 0; i < 512; i++) p[i] = at(base, i & 255);
+  return (x, y, z) => {
+    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
+    x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+    const u = fade(x), v = fade(y), w = fade(z);
+    const A = at(p, X) + Y, AA = at(p, A) + Z, AB = at(p, A + 1) + Z;
+    const B = at(p, X + 1) + Y, BA = at(p, B) + Z, BB = at(p, B + 1) + Z;
+    return lerp(
+      lerp(lerp(grad(at(p, AA), x, y, z), grad(at(p, BA), x - 1, y, z), u),
+        lerp(grad(at(p, AB), x, y - 1, z), grad(at(p, BB), x - 1, y - 1, z), u), v),
+      lerp(lerp(grad(at(p, AA + 1), x, y, z - 1), grad(at(p, BA + 1), x - 1, y, z - 1), u),
+        lerp(grad(at(p, AB + 1), x, y - 1, z - 1), grad(at(p, BB + 1), x - 1, y - 1, z - 1), u), v),
+      w);
+  };
+}
+
+/**
+ * A unit-length tapered cylinder standing on the origin along +y.
+ *
+ * Args:
+ *   r0 (number): the base radius.
+ *   r1 (number): the tip radius.
+ *   radial (number): segments round it.
+ *
+ * Returns:
+ *   THREE.CylinderGeometry: the geometry, its base at y = 0 and its tip at y = 1.
+ */
+export function boneGeometry(r0: number, r1: number, radial = 8): THREE.CylinderGeometry {
+  const g = new THREE.CylinderGeometry(r1, r0, 1, radial, 1, false);
+  g.translate(0, 0.5, 0);
+  return g;
+}
+
+/**
+ * A leg article of unit length along +y: swollen through its middle, tapering from r0 to r1 and
+ * necked in at both joints, so a leg reads as jointed segments rather than one rod.
+ *
+ * Args:
+ *   r0 (number): the radius at the base.
+ *   r1 (number): the radius at the tip.
+ *   bulge (number): how much the middle swells, as a share of the radius.
+ *   radial (number): segments round it.
+ *
+ * Returns:
+ *   THREE.LatheGeometry: the article, closed at both ends.
+ */
+export function articleGeometry(r0: number, r1: number, bulge = 0.15, radial = 8): THREE.LatheGeometry {
+  const pts = [new THREE.Vector2(1e-3, 0)];
+  const n = 12;
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const neck = 0.8 + 0.2 * smoothstep(0, 0.1, t) * smoothstep(1, 0.88, t);
+    const r = lerp(r0, r1, t) * (1 + bulge * Math.pow(Math.sin(Math.PI * t), 0.8)) * neck;
+    pts.push(new THREE.Vector2(Math.max(r, 1e-3), t));
+  }
+  pts.push(new THREE.Vector2(1e-3, 1));
+  return new THREE.LatheGeometry(pts, radial);
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+
+/**
+ * Place instance idx of a boneGeometry mesh so it spans a to b.
+ *
+ * Args:
+ *   mesh (THREE.InstancedMesh): the mesh.
+ *   idx (number): the instance.
+ *   a (THREE.Vector3): where the bone starts.
+ *   b (THREE.Vector3): where it ends; at a, it stands straight up with no length.
+ *   thick (number): the scale across it.
+ */
+export function setBone(mesh: THREE.InstancedMesh, idx: number, a: THREE.Vector3, b: THREE.Vector3, thick = 1): void {
+  _dir.subVectors(b, a);
+  const len = _dir.length();
+  if (len < 1e-6) _dir.set(0, 1, 0); else _dir.divideScalar(len);
+  _q.setFromUnitVectors(UP, _dir);
+  _s.set(thick, Math.max(len, 1e-4), thick);
+  _m.compose(a, _q, _s);
+  mesh.setMatrixAt(idx, _m);
+}
+
+/**
+ * Place instance idx of a mesh at p, unrotated, at a uniform scale.
+ *
+ * Args:
+ *   mesh (THREE.InstancedMesh): the mesh.
+ *   idx (number): the instance.
+ *   p (THREE.Vector3): where.
+ *   scale (number): how big.
+ */
+export function setPoint(mesh: THREE.InstancedMesh, idx: number, p: THREE.Vector3, scale: number): void {
+  _s.set(scale, scale, scale);
+  _q.identity();
+  _m.compose(p, _q, _s);
+  mesh.setMatrixAt(idx, _m);
+}
+
+/** The shape of a sclerite (see plateGeometry). */
+export interface PlateShape {
+  readonly n: number;       // superellipse exponent of the footprint
+  readonly rim: number;     // thickness at the margin
+  readonly dome: number;    // rise of the top over the margin
+  readonly under: number;   // depth of the underside
+  readonly shear: number;   // tilts the top forward along z
+  readonly arch: number;    // bends the plate down toward its left and right margins
+}
+
+/**
+ * A sclerite: a gently domed shell over a rounded-rectangle footprint, thin at the rim, like a real
+ * tergite rather than a cushion. Fits the unit cube, with planar UVs from above.
+ *
+ * Args:
+ *   shape (PlateShape): its proportions.
+ *
+ * Returns:
+ *   THREE.SphereGeometry: the reshaped sphere, its normals recomputed.
+ */
+export function plateGeometry(shape: PlateShape): THREE.SphereGeometry {
+  const { n, rim, dome, under, shear, arch } = shape;
+  const g = new THREE.SphereGeometry(1, 40, 24);
+  const pos = g.getAttribute("position");
+  const uv = g.getAttribute("uv");
+  const top = rim + dome;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const rho = Math.min(1, Math.hypot(x, z));
+    const th = Math.atan2(z, x);
+    const c = Math.cos(th), s = Math.sin(th);
+    const k = Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), -1 / n);
+    const X = rho * c * k, Z = rho * s * k;
+    const lip = rim * Math.pow(Math.abs(y), 0.35);
+    let Y = y >= 0 ? (lip + dome * (1 - rho * rho)) / top : -(lip + under * (1 - rho * rho)) / top;
+    Y += -Z * shear - arch * X * X;
+    pos.setXYZ(i, X, Y, Z);
+    uv.setXY(i, X * 0.5 + 0.5, Z * 0.5 + 0.5);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A tube along a curve whose radius tapers from r0 to r1, with an optional colour per ring.
+ *
+ * Args:
+ *   points (THREE.Vector3[]): the curve's control points.
+ *   r0 (number): the radius at the start.
+ *   r1 (number): the radius at the end.
+ *   tubular (number): rings along it.
+ *   radial (number): segments round it.
+ *   colorAt ((t: number) => THREE.Color) | null: the colour at share t along it, or none.
+ *
+ * Returns:
+ *   THREE.TubeGeometry: the tube, with a color attribute when colorAt is given.
+ */
+export function taperedTube(points: THREE.Vector3[], r0: number, r1: number, tubular = 24, radial = 8,
+  colorAt: ((t: number) => THREE.Color) | null = null): THREE.TubeGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const g = new THREE.TubeGeometry(curve, tubular, 1, radial, false);
+  const pos = g.getAttribute("position");
+  const ring = radial + 1;
+  const colors = new Float32Array(colorAt ? pos.count * 3 : 0);
+  const c = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i <= tubular; i++) {
+    const t = i / tubular;
+    curve.getPointAt(t, c);
+    const r = lerp(r0, r1, Math.pow(t, 0.8));
+    const col = colorAt?.(t);
+    for (let j = 0; j < ring; j++) {
+      const k = i * ring + j;
+      v.set(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c);
+      pos.setXYZ(k, v.x, v.y, v.z);
+      if (col) colors.set([col.r, col.g, col.b], k * 3);
+    }
+  }
+  if (colorAt) g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A string hash (FNV-1a) of the parts joined by colons, so a place in the world can seed its own
+ * generator.
+ *
+ * Args:
+ *   parts ((string | number)[]): what names the place.
+ *
+ * Returns:
+ *   number: an unsigned 32-bit seed.
+ */
+export function hashSeed(...parts: (string | number)[]): number {
+  let h = 2166136261;
+  for (const ch of parts.join(":")) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/** One geometry placed by a matrix, tinted by color where it has no vertex colours. */
+export interface Placed {
+  readonly geo: THREE.BufferGeometry;
+  readonly matrix: THREE.Matrix4;
+  readonly color?: THREE.Color;
+}
+
+/**
+ * Many placed geometries as one, unindexed, so one draw call renders it all. Positions and normals
+ * are transformed; a part without vertex colours takes its color (or white), one without uvs zeros.
+ *
+ * Args:
+ *   parts (readonly Placed[]): the geometries; each must carry position and normal.
+ *
+ * Returns:
+ *   THREE.BufferGeometry: position, normal, color and uv, with a bounding sphere.
+ */
+export function mergePlaced(parts: readonly Placed[]): THREE.BufferGeometry {
+  let count = 0;
+  for (const p of parts) count += p.geo.index ? p.geo.index.count : p.geo.getAttribute("position").count;
+  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+  const v = new THREE.Vector3(), n = new THREE.Matrix3();
+  let o = 0;
+  for (const { geo, matrix, color } of parts) {
+    const P = geo.getAttribute("position"), N = geo.getAttribute("normal");
+    const C = geo.hasAttribute("color") ? geo.getAttribute("color") : null;
+    const U = geo.hasAttribute("uv") ? geo.getAttribute("uv") : null;
+    const idx = geo.index, m = idx ? idx.count : P.count;
+    n.getNormalMatrix(matrix);
+    for (let k = 0; k < m; k++, o++) {
+      const i = idx ? idx.getX(k) : k;
+      v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(matrix);
+      pos[o * 3] = v.x; pos[o * 3 + 1] = v.y; pos[o * 3 + 2] = v.z;
+      v.set(N.getX(i), N.getY(i), N.getZ(i)).applyMatrix3(n).normalize();
+      nrm[o * 3] = v.x; nrm[o * 3 + 1] = v.y; nrm[o * 3 + 2] = v.z;
+      if (C) { col[o * 3] = C.getX(i); col[o * 3 + 1] = C.getY(i); col[o * 3 + 2] = C.getZ(i); }
+      else { col[o * 3] = color ? color.r : 1; col[o * 3 + 1] = color ? color.g : 1; col[o * 3 + 2] = color ? color.b : 1; }
+      if (U) { uv[o * 2] = U.getX(i); uv[o * 2 + 1] = U.getY(i); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  g.computeBoundingSphere();
+  return g;
+}

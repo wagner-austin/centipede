@@ -1,0 +1,79 @@
+/**
+ * The invariants a walk keeps, measured once a frame into the statistics: every number finite, no
+ * knee over a neighbouring plate, feet on the surface and out of rocks, no leg inside the ground, the
+ * body clear of boulders and its belly above the surface, and the head off its own body.
+ */
+import * as THREE from "three";
+import type { Body } from "./body.ts";
+import { BODY, SEGMENTS, segWidth } from "./dimensions.ts";
+import type { Leg } from "./gait.ts";
+import { rockTopAt } from "./rocks.ts";
+import type { BugStats } from "./stats.ts";
+import type { Stone } from "./stones.ts";
+
+const _v = new THREE.Vector3();
+
+/** The belly's sample points in a segment's frame, scaled by its half-width w. */
+const bellyPoints = (w: number): readonly [number, number, number][] => {
+  const belly = BODY.sterniteY - BODY.sterniteHalfThick * 0.6;
+  return [[0, belly, 0], [0, belly, 0.15], [0, belly, -0.15], [0.65 * w, belly + 0.015, 0], [-0.65 * w, belly + 0.015, 0]];
+};
+
+/**
+ * Measure one frame.
+ *
+ * Args:
+ *   stats (BugStats): updated.
+ *   body (Body): the trunk and the world under it.
+ *   legs (readonly Leg[]): the legs.
+ *   lastStone (Stone | null): the stone the head was on last frame.
+ *
+ * Returns:
+ *   Stone | null: the stone the head is on now.
+ */
+export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastStone: Stone | null): Stone | null {
+  const s = stats, tr = body.trail, g = body.ground;
+  s.frames++;
+  if (!Number.isFinite(tr.head.x + tr.head.z + tr.heading)) s.nonFinite++;
+  for (const leg of legs) {
+    if (!Number.isFinite(leg.foot.x + leg.foot.y + leg.foot.z + leg.knee.x)) s.nonFinite++;
+    // a knee lying over a neighbouring segment's back plate means the leg crossed the body
+    for (const j of [leg.i - 1, leg.i + 1]) {
+      if (j < 0 || j >= SEGMENTS) continue;
+      const p = body.seg(j), dx = leg.knee.x - p.x, dz = leg.knee.z - p.z;
+      const lx = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw), lz = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
+      if (Math.abs(lx) < segWidth(j) * 0.95 && Math.abs(lz) < 0.2) s.kneeOverPlate++;
+    }
+    if (leg.aerial) s.aerialFrames++;
+    else s.minFootGround = Math.min(s.minFootGround, leg.foot.y - g.surface(leg.foot.x, leg.foot.z));
+    for (const r of body.rocks) {
+      s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);
+      if (leg.knee.y < rockTopAt(r, leg.knee.x, leg.knee.z)) s.kneeInRock++;
+    }
+    // femur and tibia sampled along their length: none of it may be inside soil or stone
+    const inside = [0.35, 0.7, 1].some(f =>
+      _v.lerpVectors(leg.hip, leg.knee, f).y < g.surface(_v.x, _v.z) - 0.005
+      || _v.lerpVectors(leg.knee, leg.ankle, f).y < g.surface(_v.x, _v.z) - 0.005);
+    if (inside) s.legInSurface++;
+  }
+  for (const p of body.segPoses) for (const r of body.rocks) {
+    s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28);
+  }
+  // the belly (sternites) and the sides of the plates must stay above soil and stone
+  let depth = 0;
+  for (let i = 0; i < SEGMENTS; i++) {
+    for (const [lx, ly, lz] of bellyPoints(segWidth(i))) {
+      _v.set(lx, ly, lz).applyMatrix4(body.segMat(i));
+      depth = Math.max(depth, g.surface(_v.x, _v.z) - _v.y);
+    }
+  }
+  s.maxBellyDepth = Math.max(s.maxBellyDepth, depth);
+  if (depth > 0.01) s.bellyClip++;
+  const stone = g.stoneAt(tr.head.x, tr.head.z);
+  if (stone) {
+    s.headOnStone++;
+    if (stone !== lastStone) s.stonesClimbed++;
+  }
+  for (const p of body.segPoses.slice(6)) s.minSelf = Math.min(s.minSelf, Math.hypot(p.x - tr.head.x, p.z - tr.head.z));
+  return stone;
+}
