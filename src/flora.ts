@@ -278,12 +278,17 @@ for ( int i = 0; i < ${GRASS_PRESSERS}; i ++ ) {
   float dist = length( d );
   float infl = 1.0 - smoothstep( p.w * 0.35, p.w, dist );
   infl *= 1.0 - smoothstep( bladeH * 0.7, bladeH * 1.1, p.y - bladeRoot.y );
-  push += d / max( dist, 1e-3 ) * infl;
+  // Inside the contact's core the force tends smoothly to zero at the root.
+  // A unit direction here would flip as a foot crosses the blade.
+  push += d / max( dist, p.w * 0.35 ) * infl;
   press = max( press, infl );
 }
 if ( press > 0.001 ) {
-  vec2 dn = normalize( push + normalize( bladeLean + vec2( 1e-4 ) ) * 0.3 * press + vec2( 1e-5 ) );
-  float bend = press * 1.25, s = sin( bend ), c = cos( bend );
+  vec2 force = push + normalize( bladeLean + vec2( 1e-4 ) ) * 0.3 * press;
+  float strength = length( force );
+  vec2 dn = force / max( strength, 1e-3 );
+  // Opposing contacts cancel the bend itself, not just its direction.
+  float bend = min( strength, 1.0 ) * 1.25, s = sin( bend ), c = cos( bend );
   vec2 off = bladeWorld.xz - bladeRoot.xz;
   float along = dot( off, dn ), up = bladeWorld.y - bladeRoot.y;
   vec2 across = off - dn * along;

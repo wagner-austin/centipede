@@ -12,7 +12,7 @@ import { TERRAIN_GLSL, glslFloat, wrapK } from "./terrain.js";
 import type { Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
-export const FOG_DENSITY = 0.024;      // haze: about 20% at 20 m, 75% at 50 m where the chunks start to end
+export const FOG_DENSITY = 0.012;      // light haze: about 6% at 20 m and 30% at 50 m
 const SOIL_TILE = 8;                   // metres per repeat of the soil texture (250 across the world)
 const GROUND_SPAN = 260;               // the ground mesh, re-centred under the camera's target
 const GROUND_CELLS = 312;              // so a cell is 1/30 of a chunk, and re-centring never shifts the grid
