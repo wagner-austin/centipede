@@ -1,29 +1,57 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
+
 /**
- * Every test runs in a real headless Chromium: the game draws with WebGL, paints canvases and listens
- * to pointer events, none of which Node has. A machine without a GPU gets no software WebGL from
- * Chromium on its own any more, so these flags ask for SwiftShader explicitly (as
- * ~/PROJECTS/MCPs/coloring-book does), which is what lets the renderer's pixels be read back.
- * Coverage is over every source file, at 100 percent of statements, branches, functions and lines.
+ * Two test projects, one coverage report, and nothing excluded from it: the layout idle's config
+ * explains, for the same reasons.
+ *
+ * - ``node``: everything that needs no real browser: the lifted guard, validators, generators and lift
+ *   tooling, and the game's pure logic. They read files and run git, which Node has and a page has not.
+ * - ``browser``: the game itself, which draws with WebGL, paints canvases, lays out the page and takes
+ *   real pointer and key events, run in headless Chromium through Playwright on the machine's GPU with
+ *   the flags slime's lifted ``scripts/chromium-launch.ts`` holds for the platform. It runs after the
+ *   node project and one file at a time, so a frame-timed scenario never shares the cores with a wave
+ *   of coverage workers.
+ *
+ * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``.
  */
 export default defineConfig({
   test: {
-    include: ["tests/**/*.test.ts"],
     testTimeout: 120_000,
     hookTimeout: 120_000,
-    browser: {
-      enabled: true,
-      headless: true,
-      provider: playwright({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } }),
-      instances: [{ browser: "chromium", viewport: { width: 412, height: 860 } }],
-    },
     coverage: {
       provider: "v8",
-      include: ["src/**/*.ts"],
-      exclude: [],
+      include: ["src/**/*.ts", "scripts/**/*.ts"],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          include: ["tests/**/*.test.ts"],
+          exclude: ["tests/browser/**"],
+          environment: "node",
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "browser",
+          include: ["tests/browser/**/*.test.ts"],
+          sequence: { groupOrder: 1 },
+          fileParallelism: false,
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright({ launchOptions: { args: [...chromiumLaunchArgs(process.platform)] } }),
+            instances: [{ browser: "chromium", viewport: { width: 412, height: 860 } }],
+          },
+        },
+      },
+    ],
   },
 });
