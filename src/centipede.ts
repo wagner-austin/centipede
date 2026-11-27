@@ -19,6 +19,7 @@ import type { Stone, StoneField } from "./stones.js";
 import { newPose, poseMatrix, type Pose } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { at, lerp, smoothstep } from "./util.js";
+import { seededRandom } from "./world/random.js";
 
 export class Centipede {
   private readonly m: Model;
@@ -51,7 +52,7 @@ export class Centipede {
   constructor(model: Model, ground: StoneField, rocks: readonly Obstacle[]) {
     this.m = model;
     this.body = new Body(ground, rocks);
-    this.steer = new Steering(rocks);
+    this.steer = new Steering(rocks, seededRandom(99));
     this.gait = new Gait(this.body);
   }
 

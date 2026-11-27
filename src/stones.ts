@@ -37,14 +37,18 @@ export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number,
     const bx = at(tris, t + 3), by = at(tris, t + 4), bz = at(tris, t + 5);
     const cx = at(tris, t + 6), cy = at(tris, t + 7), cz = at(tris, t + 8);
     const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-    if (Math.abs(det) < 1e-12) continue;
+    // seen exactly edge-on from above it has no footprint (and its weights would divide by 0); one
+    // standing nearly on edge still covers the centres along its thin footprint, at its own heights
+    if (det === 0) continue;
+    // the cell centres inside the triangle's box: from the first at or past its near side to one
+    // past the last at or before its far side, clipped to the grid
     const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - ox) / res - 0.5));
-    const i1 = Math.min(n - 1, Math.floor((Math.max(ax, bx, cx) - ox) / res - 0.5));
+    const iEnd = Math.min(n, Math.floor((Math.max(ax, bx, cx) - ox) / res + 0.5));
     const j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - oz) / res - 0.5));
-    const j1 = Math.min(n - 1, Math.floor((Math.max(az, bz, cz) - oz) / res - 0.5));
-    for (let j = j0; j <= j1; j++) {
+    const jEnd = Math.min(n, Math.floor((Math.max(az, bz, cz) - oz) / res + 0.5));
+    for (let j = j0; j < jEnd; j++) {
       const pz = oz + (j + 0.5) * res;
-      for (let i = i0; i <= i1; i++) {
+      for (let i = i0; i < iEnd; i++) {
         const px = ox + (i + 0.5) * res;
         const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det;
         const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det;
@@ -60,18 +64,14 @@ export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number,
 
 /** A square max filter of half-width r cells over an n x n grid, as two separable passes. */
 export function dilate(src: Float32Array, n: number, r: number): Float32Array {
-  const tmp = new Float32Array(n * n), out = new Float32Array(n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  // the highest of the cells within r of `centre` along one line, cell(m) reading its m-th cell
+  const most = (centre: number, cell: (m: number) => number): number => {
     let m = NONE;
-    for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) m = Math.max(m, at(src, j * n + k));
-    tmp[j * n + i] = m;
-  }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    let m = NONE;
-    for (let k = Math.max(0, j - r); k <= Math.min(n - 1, j + r); k++) m = Math.max(m, at(tmp, k * n + i));
-    out[j * n + i] = m;
-  }
-  return out;
+    for (let k = Math.max(0, centre - r); k <= Math.min(n - 1, centre + r); k++) m = Math.max(m, cell(k));
+    return m;
+  };
+  const rows = Float32Array.from({ length: n * n }, (_, k) => most(k % n, i => at(src, k - k % n + i)));
+  return Float32Array.from({ length: n * n }, (_, k) => most(Math.floor(k / n), j => at(rows, j * n + k % n)));
 }
 
 /**

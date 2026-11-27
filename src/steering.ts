@@ -12,7 +12,6 @@ import type { Obstacle } from "./rocks.js";
 import type { Point2 } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
-import { seededRandom } from "./world/random.js";
 
 export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint
 const LOOK = 2.2;                // how far ahead obstacles start to matter
@@ -34,7 +33,8 @@ export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }
 export interface Drive { readonly heading: number; readonly mag: number }
 
 interface Escape { readonly until: number; readonly to: number }
-interface Follow { readonly rock: Obstacle; readonly until: number; edge: number }
+/** A rock being run along, until when, and how far the head was from its centre last frame. */
+interface Follow { readonly rock: Obstacle; readonly until: number; dist: number }
 interface Check { t: number; x: number; z: number; expected: number }
 
 /**
@@ -52,7 +52,7 @@ export function slide(h: number, nx: number, nz: number): number {
 export class Steering {
   private readonly rocks: readonly Obstacle[];
   private readonly noise: Noise3 = makeNoise3(3);
-  private readonly rng: Uniform = seededRandom(99);
+  private readonly rng: Uniform;
   state = Pace.Walk;
   private timer = 6;
   /** The intended speed. */
@@ -79,7 +79,15 @@ export class Steering {
   escapes = 0;
   private lastSign = 1;
 
-  constructor(rocks: readonly Obstacle[]) { this.rocks = rocks; }
+  /**
+   * Steering among the given rocks.
+   *
+   * Args:
+   *   rocks (readonly Obstacle[]): what the head must keep clear of.
+   *   rng (Uniform): the autopilot's draws in [0, 1), each a chance taken when the draw is under it:
+   *     pause or dash, follow a rock or not, how long, and which way to turn round.
+   */
+  constructor(rocks: readonly Obstacle[], rng: Uniform) { this.rocks = rocks; this.rng = rng; }
 
   /** Move the wedge check's reference point with the world when it wraps round. */
   shift(dx: number, dz: number): void { this.check.x += dx; this.check.z += dz; }
@@ -117,8 +125,8 @@ export class Steering {
     }
     // reared up it can still creep forward, slowly and never at a dash, the front held high
     if (this.rearing) target = Math.min(target, BASE_SPEED * REAR_CREEP);
-    const accel = target > this.v ? 6.5 : 9;
-    this.v += clamp(target - this.v, -accel * dt, accel * dt);
+    // speeding up by at most 6.5 a second each second, slowing by at most 9
+    this.v += clamp(target - this.v, -9 * dt, 6.5 * dt);
     this.check.expected += this.v * dt;
     return this.v;
   }
@@ -128,12 +136,13 @@ export class Steering {
     const hx = Math.sin(heading), hz = Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
     const dx = cx - x, dz = cz - z;
     const d = Math.hypot(dx, dz);
-    const edge = d - radius;
-    if (edge > LOOK || d < 1e-6) return 0;
+    // one centred exactly on the head lies in no direction to steer from
+    if (d === 0) return 0;
     const ahead = (dx * hx + dz * hz) / d;
     if (ahead < -0.15) return 0;
     const side = Math.sign(dx * rx + dz * rz) || 1;
-    const urgency = Math.pow(1 - Math.max(edge, 0) / LOOK, 2) * (0.35 + 0.65 * ahead);
+    // full weight from the ring in, fading to nothing LOOK beyond it
+    const urgency = Math.pow(clamp(1 - (d - radius) / LOOK, 0, 1), 2) * (0.35 + 0.65 * ahead);
     return -side * urgency * 4 * weight;
   }
 
@@ -194,13 +203,16 @@ export class Steering {
 
     // Edge following: on meeting a rock it sometimes decides to run along it for a while, holding a
     // set distance outside its clearance ring; otherwise it just steers clear.
-    if (this.follow && (t > this.follow.until || this.follow.edge > 1.2)) this.follow = null;
+    // it lets go once its time is up or it has drifted 1.2 out from the ring, and takes up a rock
+    // whose ring it comes within half a unit of
+    const f = this.follow;
+    if (f && (t > f.until || f.dist > f.rock.r + CLEARANCE + 1.2)) this.follow = null;
     if (!this.follow) {
       for (const r of this.rocks) {
-        const edge = Math.hypot(r.x - x, r.z - z) - r.r - CLEARANCE;
-        if (edge < 0.5 && r !== this.lastFollowed) {
+        const dist = Math.hypot(r.x - x, r.z - z);
+        if (dist < r.r + CLEARANCE + 0.5 && r !== this.lastFollowed) {
           this.lastFollowed = r;
-          if (this.rng() < 0.45) this.follow = { rock: r, until: t + 2 + this.rng() * 4, edge };
+          if (this.rng() < 0.45) this.follow = { rock: r, until: t + 2 + this.rng() * 4, dist };
           break;
         }
       }
@@ -210,7 +222,7 @@ export class Steering {
       const r = follow.rock;
       const dx = x - r.x, dz = z - r.z, d = Math.hypot(dx, dz);
       const edge = d - r.r - CLEARANCE;
-      follow.edge = edge;
+      follow.dist = d;
       const nx = dx / d, nz = dz / d;
       let tx = -nz, tz = nx;
       if (tx * hx + tz * hz < 0) { tx = -tx; tz = -tz; }
@@ -254,7 +266,8 @@ export class Steering {
     }
     for (const p of body.slice(5)) {
       const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz);
-      if (d >= SELF_CLEAR || d < 1e-9) continue;
+      // a head exactly on a spine has no direction to be pushed out along
+      if (d >= SELF_CLEAR || d === 0) continue;
       this.selfContacts++;
       const nx = dx / d, nz = dz / d;
       pos.x = p.x + nx * SELF_CLEAR; pos.z = p.z + nz * SELF_CLEAR;
