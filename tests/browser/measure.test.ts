@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import type { Game } from "../../src/game.js";
 import type { Leg } from "../../src/gait.js";
 import { measure } from "../../src/measure.js";
+import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import { newStats, type BugStats } from "../../src/stats.js";
 import { at } from "../../src/util.js";
 import { makeGame } from "./page.js";
@@ -27,7 +28,7 @@ const legsOf = (g: Game): Leg[] => g.bug.gait.legs.map(l => ({
   ...l, foot: l.foot.clone(), lift: l.lift.clone(), knee: l.knee.clone(), hip: l.hip.clone(), ankle: l.ankle.clone(),
 }));
 
-const counts = (s: BugStats): number[] => [s.nonFinite, s.kneeOverPlate, s.legInSurface, s.bellyClip];
+const counts = (s: BugStats): number[] => [s.nonFinite, s.kneeOverPlate, s.legInSurface, s.bellyClip, s.kneeInRock];
 
 describe("measure", () => {
   test("a centipede standing as it walked counts one frame and nothing wrong", () => {
@@ -35,7 +36,7 @@ describe("measure", () => {
     const s = newStats();
     measure(s, g.bug.body, legsOf(g), null);
     expect(s.frames).toBe(1);
-    expect(counts(s)).toStrictEqual([0, 0, 0, 0]);
+    expect(counts(s)).toStrictEqual([0, 0, 0, 0, 0]);
   });
 
   test("a foot that is not a number is counted not finite", () => {
@@ -43,7 +44,24 @@ describe("measure", () => {
     const legs = legsOf(g), s = newStats();
     at(legs, 7).foot.x = Number.NaN;
     measure(s, g.bug.body, legs, null);
-    expect(counts(s)).toStrictEqual([1, 0, 0, 0]);
+    expect(counts(s)).toStrictEqual([1, 0, 0, 0, 0]);
+  });
+
+  test("a knee under a rock's top is counted inside the rock, and one resting on the top is not", () => {
+    const g = walked();
+    const legs = legsOf(g), leg = at(legs, 12);
+    // a flat-topped rock 0.3 high centred under the knee, its envelope 0.3 in every bin, its top 0.1 over the knee
+    const rock: Obstacle = { kind: "rock", x: leg.knee.x, z: leg.knee.z, y: leg.knee.y - 0.2, r: 0.25, env: new Float32Array(8).fill(0.3) };
+    g.world.rocks.push(rock);
+    const s = newStats();
+    measure(s, g.bug.body, legs, null);
+    expect(s.kneeInRock).toBe(1);
+    // the envelope holds 0.3 as a 32-bit float, so the top is the rock's base plus that value exactly
+    leg.knee.y = rock.y + at(rock.env, 0);
+    expect(rockTopAt(rock, leg.knee.x, leg.knee.z)).toBe(leg.knee.y);
+    const resting = newStats();
+    measure(resting, g.bug.body, legs, null);
+    expect(resting.kneeInRock).toBe(0);
   });
 
   test("a head off at infinity is counted not finite", () => {
@@ -60,7 +78,7 @@ describe("measure", () => {
     const leg = at(legs, 10);
     leg.knee.y = g.world.ground.surface(leg.knee.x, leg.knee.z) - 0.5;
     measure(s, g.bug.body, legs, null);
-    expect(counts(s)).toStrictEqual([0, 0, 1, 0]);
+    expect(counts(s)).toStrictEqual([0, 0, 1, 0, 0]);
   });
 
   test("a knee lying on the next segment's back plate is counted as crossing the body", () => {
