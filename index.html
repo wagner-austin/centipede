@@ -45,6 +45,8 @@
     letter-spacing: 0.04em; z-index: 2; }
   .overlay-button.primary { --overlay-bg: rgba(137, 89, 36, 0.84); font-size: calc(var(--u) * 19); }
   .overlay-button.side { --overlay-bg: rgba(49, 65, 42, 0.78); }
+  #dash { right: calc(3% + var(--u) * 28 + env(safe-area-inset-right)); bottom: calc(var(--u) * 100 + env(safe-area-inset-bottom)); width: calc(var(--u) * 100); height: calc(var(--u) * 100); }
+  #rear { right: calc(3% + var(--u) * 148 + env(safe-area-inset-right)); bottom: calc(var(--u) * 155 + env(safe-area-inset-bottom)); width: calc(var(--u) * 66); height: calc(var(--u) * 66); }
   .overlay-button.is-active { transform: scale(0.94); background-color: rgba(110, 129, 65, 0.95); }
   button:focus-visible { outline: 2px solid #f0d393; outline-offset: 4px; }
   .key-hint { display: none; position: absolute; bottom: 18%; font-size: 9px; letter-spacing: 0.08em; opacity: 0.65; }
