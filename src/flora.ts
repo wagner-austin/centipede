@@ -1,177 +1,115 @@
 /**
  * Plants on the forest floor: tree seedlings and grass tufts, both lifted from the slime game.
  *
- * SEEDLINGS come from slime's tree generator (itself the operator's Luau TreeGen): a Box-Muller trunk
- * height truncated to its range, so most are middling and a tall one is an event; a trunk leaning by
- * a wobble that grows with height, so it bends rather than shearing at the base; branches rolled per
- * eligible row, each running out from the trunk and rising; and the umbral dome canopy, a top dome
- * plus two underside bowls, every leaf placed by blue-noise rejection against a spatial hash. Slime
- * builds blocks; this builds a smooth stem, twigs and real leaves, so the cardinal branch directions
- * are turned by a per-tree angle and jittered, and each twig ends in a small leaf cluster.
+ * SEEDLINGS are grown by slime's tree generator itself (world/tree-gen.ts and world/tree-canopy.ts,
+ * lifted whole and pinned in lift-lock.json; itself the operator's Luau TreeGen), told a sapling's
+ * numbers (SEEDLING): a Box-Muller trunk height truncated to its range, a trunk leaning by a wobble
+ * that grows with height, branches rolled per eligible row, and the umbral dome canopy, every leaf
+ * placed by blue-noise rejection. The generator describes a tree as blocks; this file only draws
+ * them, reading the blocks back as a smooth stem through the trunk's rows, a twig along each branch
+ * and a real leaf at each canopy block.
  *
- * GRASS uses slime's blade: a five-triangle strip, one unit tall and one wide, tapering to a point
- * and curving forward with height squared, placed by instance matrix and swayed in the vertex shader
+ * GRASS uses slime's blade (client/grass-blade.ts, lifted whole): a five-triangle strip, one unit tall
+ * and one wide, tapering to a point and curving forward with height squared, placed by instance matrix
+ * and swayed in the vertex shader
  * by a wind that grows with height squared and travels across the ground as a wave.
  */
 import * as THREE from "three";
 import { canvasTexture, paint } from "./canvas.js";
+import { bladeGeometry } from "./client/grass-blade.js";
 import { glslFloat, wrapK } from "./terrain.js";
 import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.js";
-import { gaussian, rngFor, type Rng } from "./world/random.js";
-
-interface XZ { readonly x: number; readonly z: number }
-interface XYZ { readonly x: number; readonly y: number; readonly z: number }
+import { BlockMaterial, rgbOfHex, type Block, type Rgb } from "./world/prop-blocks.js";
+import { rngFor } from "./world/random.js";
+import { generateTree, type TreeLook } from "./world/tree-gen.js";
+import { CanopyKind, TreeVariantId, type TreeShape } from "./world/tree-shapes.js";
 
 /**
- * The blue-noise grid leaves are placed against: a cell the size of the least distance wanted, so a
- * candidate is compared only with the nine cells around it.
+ * A seedling's shape, in blocks: slime's broadleaf generator told a sapling's numbers. Short and
+ * slender, a single column (no nine-block base, no five-block cross), leaning, branching from under
+ * half way up, crowned by the Luau's umbral dome at a radius of two or three blocks (tree-gen.ts floors
+ * a draw between the minimum and maximum radius, so the maximum itself is never reached).
  */
-export class LeafGrid {
-  private readonly d: number;
-  private readonly cells = new Map<string, XZ[]>();
-
-  constructor(minDist: number) { this.d = minDist; }
-
-  /** Whether (x, z) is at least the least distance from every point added. */
-  accepts(x: number, z: number): boolean {
-    const ix = Math.floor(x / this.d), iz = Math.floor(z / this.d), least = this.d * this.d;
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-      for (const p of this.cells.get(`${ix + dx}:${iz + dz}`) ?? []) {
-        if ((x - p.x) ** 2 + (z - p.z) ** 2 < least) return false;
-      }
-    }
-    return true;
-  }
-
-  add(x: number, z: number): void {
-    const key = `${Math.floor(x / this.d)}:${Math.floor(z / this.d)}`;
-    const cell = this.cells.get(key);
-    if (cell) cell.push({ x, z }); else this.cells.set(key, [{ x, z }]);
-  }
-}
-
-/** A seedling's shape, in blocks, read by the same generator slime grows its broadleaf from. */
-export interface SeedlingShape {
-  readonly minTrunkHeight: number; readonly maxTrunkHeight: number;
-  readonly trunkThickness: number; readonly trunkVariation: number; readonly trunkLean: number;
-  readonly branchChance: number; readonly branchStartHeight: number;
-  readonly minBranchLength: number; readonly maxBranchLength: number;
-  readonly minCanopyRadius: number; readonly maxCanopyRadius: number;
-}
-
-export const SEEDLING: SeedlingShape = {
+export const SEEDLING: TreeShape = {
+  variant: TreeVariantId.Broadleaf,
   minTrunkHeight: 6, maxTrunkHeight: 12,
-  trunkThickness: 0.5, trunkVariation: 0.08, trunkLean: 1.3,
+  trunkThickness: 0.5, trunkVariation: 0.08, trunkLean: 1.3, trunkBleach: 0,
+  wideBaseTo: 0, crossTo: 0,
   branchChance: 0.5, branchStartHeight: 0.45, minBranchLength: 2, maxBranchLength: 4,
-  minCanopyRadius: 2, maxCanopyRadius: 3,
+  canopy: CanopyKind.Dome, minCanopyRadius: 2, maxCanopyRadius: 4,
 };
 
-/** One leaf's placement. */
+/**
+ * The colours a seedling's blocks are grown in. Only the accent is read back, to tell its lighter
+ * leaves apart: the stem is drawn in its own woody-to-green gradient and each leaf in its own shade.
+ */
+export const SEEDLING_LOOK: TreeLook = { trunk: "#6b4a2e", leaves: "#5f8f34", leavesAccent: "#8db04a" };
+
+/** One leaf of a seedling: where its canopy block sits, how big it is, and whether it is a lighter one. */
 export interface LeafSpot {
-  readonly x: number; readonly y: number; readonly z: number;
+  readonly at: THREE.Vector3;
   readonly size: number;
   readonly accent: boolean;
-  /** The twig tip or crown it grows from. */
-  readonly from: XYZ;
 }
 
-interface LayerRule {
-  readonly radiusJitter: readonly [number, number];
-  readonly heightJitter: number;
-  readonly spacing: number;
-  readonly height: (cy: number, x: number, z: number, ratio: number) => number;
-}
-
-/**
- * One disc of leaves: walk a square of cells, keep those inside a radius re-jittered per cell so the
- * outline is ragged, and offer each jittered centre to the blue-noise grid.
- */
-function leafLayer(out: LeafSpot[], rng: Rng, blockM: number, centre: XYZ, radius: number, rule: LayerRule): void {
-  const span = Math.max(1, radius);
-  const grid = new LeafGrid(rule.spacing * blockM);
-  for (let x = -radius; x <= radius; x++) for (let z = -radius; z <= radius; z++) {
-    const d = Math.sqrt(x * x + z * z);
-    if (d > radius + rng.nextNumberRange(rule.radiusJitter[0], rule.radiusJitter[1])) continue;
-    const xw = centre.x + x * blockM + rng.nextNumberRange(-0.6, 0.6) * blockM;
-    const zw = centre.z + z * blockM + rng.nextNumberRange(-0.6, 0.6) * blockM;
-    if (!grid.accepts(xw, zw)) continue;
-    grid.add(xw, zw);
-    const y = rule.height(centre.y, x, z, d / span) + rng.nextNumberRange(-rule.heightJitter, rule.heightJitter) * blockM;
-    out.push({ x: xw, y, z: zw, size: blockM * rng.nextNumberRange(1.1, 1.35), accent: rng.nextNumber() > 0.8, from: centre });
-  }
-}
-
-/** A grown seedling, in world units. */
+/** A seedling read back from the blocks it was grown as, in world units. */
 export interface Seedling {
+  /** Up from the foot through the middle of each trunk row to the crown. */
   readonly stem: THREE.Vector3[];
   readonly thickness: number;
-  readonly twigs: { readonly pts: THREE.Vector3[]; readonly thickness: number; readonly row: number }[];
+  /** Each branch, from the trunk row it grows from out through each of its blocks. */
+  readonly twigs: THREE.Vector3[][];
   readonly leaves: LeafSpot[];
+  /** The crown: where the stem ends. */
   readonly top: THREE.Vector3;
-  readonly height: number;
 }
 
 /**
- * Grow one seedling: a stem polyline, twig polylines and leaf placements.
+ * Read a grown tree's blocks back as a stem, twigs and leaves.
+ *
+ * tree-gen.ts lists a tree's blocks trunk first, bottom up (the collidable wood: one core per row for
+ * a shape with no base and no cross), then each branch in row order (the rest of the wood), then the
+ * canopy (the leaves). A branch's first block sits level with the core of the row it grows from and
+ * one block out from it, to the nearest whole block, which no later block of a branch does (the second
+ * is two out, and the rest a row or more higher), so that is where each twig starts.
  *
  * Args:
- *   rng (Rng): draws everything about it.
- *   base (THREE.Vector3): the foot of its stem.
- *   blockM (number): metres per block of the shape.
- *   shape (SeedlingShape): its proportions.
+ *   blocks (readonly Block[]): the tree, as generateTree returns it for a single-column shape.
+ *   blockM (number): a block's side.
+ *   accent (Rgb): the lighter leaves' colour.
  *
  * Returns:
- *   Seedling: the seedling.
+ *   Seedling: the stem, twigs and leaves.
+ *
+ * Raises:
+ *   Error: SEEDLING_NO_TRUNK when the blocks hold no trunk row; INDEX_OUT_OF_RANGE when a branch
+ *     block comes before any branch has started, which tree-gen.ts never lists.
  */
-export function growSeedling(rng: Rng, base: THREE.Vector3, blockM: number, shape: SeedlingShape = SEEDLING): Seedling {
-  const mean = (shape.minTrunkHeight + shape.maxTrunkHeight) * 0.5;
-  const spread = Math.max(1, (shape.maxTrunkHeight - shape.minTrunkHeight) / 6);
-  const height = Math.max(1, Math.floor(Math.min(shape.maxTrunkHeight, Math.max(shape.minTrunkHeight, gaussian(rng, mean, spread))) + 0.5));
-  const thickness = blockM * (shape.trunkThickness + rng.nextNumberRange(-shape.trunkVariation, shape.trunkVariation));
-  const wobbleX = rng.nextNumberRange(-blockM * shape.trunkLean, blockM * shape.trunkLean);
-  const wobbleZ = rng.nextNumberRange(-blockM * shape.trunkLean, blockM * shape.trunkLean);
-  // the lean grows with a power of the height (slime's is linear), so the stem curves
-  const stemAt = (i: number): THREE.Vector3 => {
-    const lean = Math.pow(i / height, 1.6);
-    return new THREE.Vector3(base.x + wobbleX * lean, base.y + i * blockM, base.z + wobbleZ * lean);
-  };
-  const stem: THREE.Vector3[] = [];
-  for (let i = 0; i <= height; i++) stem.push(stemAt(i));
-
-  const twigs: Seedling["twigs"] = [], leaves: LeafSpot[] = [];
-  const turn = rng.nextNumber() * Math.PI * 2;
-  for (let i = Math.floor(height * shape.branchStartHeight); i <= height - 2; i++) {
-    if (rng.nextNumber() >= shape.branchChance) continue;
-    const direction = rng.nextInteger(1, 4);
-    const length = Math.max(1, rng.nextInteger(shape.minBranchLength, shape.maxBranchLength));
-    const a = turn + (direction - 1) * Math.PI / 2 + rng.nextNumberRange(-0.45, 0.45);
-    const ox = Math.sin(a), oz = Math.cos(a);
-    const root = stemAt(i);
-    const pts = [root.clone()];
-    for (let j = 0; j < length; j++) {
-      const step = j + 1;
-      // slime's branch rises a block every second block; here the same climb is a smooth curve
-      const rise = (step / 2 + step * 0.25) * blockM * Math.pow(step / length, 0.35);
-      pts.push(new THREE.Vector3(root.x + ox * step * blockM * 0.8, root.y + rise, root.z + oz * step * blockM * 0.8));
-    }
-    twigs.push({ pts, thickness: Math.max(thickness * 0.45, blockM * 0.16), row: i });
-    leafLayer(leaves, rng, blockM, at(pts, pts.length - 1), 1, { radiusJitter: [-0.2, 0.3], heightJitter: 0.3, spacing: 1.4,
-      height: c => c + blockM * 0.2 });
+export function readSeedling(blocks: readonly Block[], blockM: number, accent: Rgb): Seedling {
+  const cores = blocks.filter(b => b.material === BlockMaterial.Wood && b.collidable);
+  const crown = cores[cores.length - 1];
+  if (crown === undefined) throw new Error("SEEDLING_NO_TRUNK: a seedling's blocks hold no trunk row");
+  const foot = at(cores, 0);
+  const top = new THREE.Vector3(crown.position.x, crown.position.y + blockM / 2, crown.position.z);
+  const stem = [
+    new THREE.Vector3(foot.position.x, foot.position.y - blockM / 2, foot.position.z),
+    ...cores.map(c => new THREE.Vector3(c.position.x, c.position.y, c.position.z)),
+    top,
+  ];
+  const twigs: THREE.Vector3[][] = [];
+  for (const b of blocks) {
+    if (b.material !== BlockMaterial.Wood || b.collidable) continue;
+    const here = new THREE.Vector3(b.position.x, b.position.y, b.position.z);
+    const root = cores.find(c => c.position.y === b.position.y
+      && Math.round(Math.hypot(b.position.x - c.position.x, b.position.z - c.position.z) / blockM) === 1);
+    if (root) twigs.push([new THREE.Vector3(root.position.x, root.position.y, root.position.z), here]);
+    else at(twigs, twigs.length - 1).push(here);
   }
-
-  // the umbral canopy: a domed, slightly tilted top layer, then two narrower, lower bowls
-  const top = stemAt(height);
-  const radius = Math.floor(rng.nextNumberRange(shape.minCanopyRadius, shape.maxCanopyRadius + 0.999));
-  const domeH = blockM * 0.5, slopeX = rng.nextNumberRange(-0.03, 0.03) * blockM, slopeZ = rng.nextNumberRange(-0.03, 0.03) * blockM;
-  const span = Math.max(1, radius);
-  leafLayer(leaves, rng, blockM, top, radius, { radiusJitter: [-0.2, 0.2], heightJitter: 0.15, spacing: 1.5,
-    height: (cy, x, z, ratio) => cy + domeH * (1 - ratio ** 2) + (x * slopeX + z * slopeZ) / span });
-  for (let layer = 1; layer <= 2; layer++) {
-    const r = Math.max(1, radius - Math.floor((layer / 2) * (radius * 0.6)));
-    const c = { x: top.x, y: top.y - blockM * layer * 0.6, z: top.z };
-    leafLayer(leaves, rng, blockM, c, r, { radiusJitter: [-0.25, 0.15], heightJitter: 0.3, spacing: 1.7, height: cy => cy });
-  }
-  return { stem, thickness, twigs, leaves, top, height };
+  const leaves = blocks.filter(b => b.material === BlockMaterial.SmoothPlastic).map((b): LeafSpot => ({
+    at: new THREE.Vector3(b.position.x, b.position.y, b.position.z), size: b.size.x,
+    accent: b.colour.r === accent.r && b.colour.g === accent.g && b.colour.b === accent.b,
+  }));
+  return { stem, thickness: foot.size.x, twigs, leaves, top };
 }
 
 /** An obovate leaf with a shallowly lobed margin, petiole at the bottom, a little insect damage. */
@@ -229,11 +167,53 @@ function leafGeometry(): THREE.PlaneGeometry {
   return g;
 }
 
+/** One leaf as drawn: the unit leaf's placement (petiole, heading, tilt, length) and its shade. */
+export interface PlacedLeaf {
+  readonly matrix: THREE.Matrix4;
+  readonly color: THREE.Color;
+}
+
+/**
+ * A seedling's leaves, posed. Each canopy leaf grows from its block and points out from the crown,
+ * tipped down more the further out it is; each twig ends in a leaf carrying on the way its last block
+ * went, as a shoot's tip does. Every leaf's heading is jittered within 0.45 either way, its tilt within
+ * 0.2 and its roll within 0.25, from three draws taken in that order.
+ *
+ * Args:
+ *   g (Seedling): the seedling, as readSeedling reads it.
+ *   blockM (number): a block's side, which sizes the twig-tip leaves.
+ *   jitter (Uniform): draws each leaf's three jitters.
+ *
+ * Returns:
+ *   PlacedLeaf[]: the canopy's leaves in order, then one per twig in order.
+ *
+ * Raises:
+ *   RangeError: INDEX_OUT_OF_RANGE for a twig of fewer than two points, which readSeedling never reads.
+ */
+export function seedlingLeaves(g: Seedling, blockM: number, jitter: Uniform): PlacedLeaf[] {
+  const e = new THREE.Euler(0, 0, 0, "YXZ");
+  const leaf = (at: THREE.Vector3, out: number, tilt: number, len: number, light: boolean): PlacedLeaf => {
+    const heading = out + (jitter() - 0.5) * 0.9;
+    e.set(tilt + (jitter() - 0.5) * 0.4, heading, (jitter() - 0.5) * 0.5);
+    return {
+      matrix: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(len, len, len)),
+      color: new THREE.Color().setHSL(light ? 0.24 : 0.27, light ? 0.45 : 0.35, light ? 0.62 : 0.5, THREE.SRGBColorSpace),
+    };
+  };
+  const leaves = g.leaves.map(L => leaf(L.at, Math.atan2(L.at.x - g.top.x, L.at.z - g.top.z),
+    0.15 + Math.hypot(L.at.x - g.top.x, L.at.z - g.top.z) * 0.6, L.size * 2.7, L.accent));
+  for (const t of g.twigs) {
+    const tip = at(t, t.length - 1), before = at(t, t.length - 2);
+    leaves.push(leaf(tip, Math.atan2(tip.x - before.x, tip.z - before.z), 0.3, blockM * 2.4, false));
+  }
+  return leaves;
+}
+
 /** One seedling model, in its own frame with its base at the origin. */
 export interface SeedlingModel {
   /** The stem and twigs as one vertex-coloured geometry. */
   readonly wood: THREE.BufferGeometry;
-  readonly leaves: readonly { readonly matrix: THREE.Matrix4; readonly color: THREE.Color }[];
+  readonly leaves: readonly PlacedLeaf[];
   /** The crown's height. */
   readonly top: number;
 }
@@ -258,52 +238,25 @@ export interface SeedlingSet {
  */
 export function seedlingModels(count: number, seed = 4242): SeedlingSet {
   const rng = rngFor(seed);
-  const blockM = 0.17;
+  const blockM = 0.17, accent = rgbOfHex(SEEDLING_LOOK.leavesAccent);
   const twigColor = new THREE.Color(0x5e7a34);
   const leafTex = canvasTexture(leafCanvas(rng.nextNumber), true, 1);
   const woodMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const leafMaterial = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.62 });
   const identity = new THREE.Matrix4();
-  const q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, "YXZ");
   const models: SeedlingModel[] = [];
   for (let n = 0; n < count; n++) {
-    const g = growSeedling(rng, new THREE.Vector3(0, -0.03, 0), blockM);
-    // woody and brown at the foot, green and thin toward the tip
+    const tree = generateTree(rng, { x: 0, y: -0.03, z: 0 }, { blockSizeM: blockM, scale: 1, look: SEEDLING_LOOK, shape: SEEDLING });
+    const g = readSeedling(tree.blocks, blockM, accent);
+    // woody and brown at the foot, green and thin toward the tip; twigs a third of the stem's girth
     const parts: Placed[] = [{ geo: taperedTube(g.stem, g.thickness * 0.5, g.thickness * 0.2, 28, 8,
       t => new THREE.Color().setRGB(0.42, 0.29 + 0.18 * t, 0.18 + 0.02 * t, THREE.SRGBColorSpace)), matrix: identity }];
     for (const t of g.twigs) {
-      parts.push({ geo: taperedTube(t.pts, t.thickness * 0.5, t.thickness * 0.25, 12, 6), matrix: identity, color: twigColor });
+      parts.push({ geo: taperedTube(t, g.thickness * 0.3, g.thickness * 0.12, 12, 6), matrix: identity, color: twigColor });
     }
-    const wood = mergePlaced(parts);
-    const leaves = g.leaves.map(L => {
-      // each leaf points out from the crown, tipped down more the further it is from what it grows on
-      const out = Math.atan2(L.x - g.top.x, L.z - g.top.z) + (rng.nextNumber() - 0.5) * 0.9;
-      const dist = Math.hypot(L.x - L.from.x, L.z - L.from.z);
-      e.set(0.15 + dist * 0.6 + (rng.nextNumber() - 0.5) * 0.4, out, (rng.nextNumber() - 0.5) * 0.5);
-      q.setFromEuler(e);
-      const len = L.size * 2.7;
-      return {
-        matrix: new THREE.Matrix4().compose(new THREE.Vector3(L.x, L.y, L.z), q, new THREE.Vector3(len, len, len)),
-        color: new THREE.Color().setHSL(L.accent ? 0.24 : 0.27, L.accent ? 0.45 : 0.35, L.accent ? 0.62 : 0.5, THREE.SRGBColorSpace),
-      };
-    });
-    models.push({ wood, leaves, top: g.top.y });
+    models.push({ wood: mergePlaced(parts), leaves: seedlingLeaves(g, blockM, rng.nextNumber), top: g.top.y });
   }
   return { models, woodMaterial, leafMaterial, leafGeometry: leafGeometry() };
-}
-
-/** slime's blade: rows of [half-width, height], root to tip, curving forward along +z with height squared. */
-function bladeGeometry(): THREE.BufferGeometry {
-  const rows = [[0.5, 0], [0.4, 0.4], [0.25, 0.75], [0, 1]] as const;
-  const positions: number[] = [];
-  for (const [hw, h] of rows) {
-    const lean = 0.18 * h * h;
-    if (hw === 0) positions.push(0, h, lean); else positions.push(-hw, h, lean, hw, h, lean);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
-  return g;
 }
 
 /**
