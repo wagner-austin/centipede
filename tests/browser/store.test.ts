@@ -3,7 +3,7 @@
  * real localStorage. Round trips and refusals are checked as properties over generated collections as
  * well as at the named edge cases.
  */
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SPECIES, SpeciesId } from "../../src/species.js";
 import { BrowserStore, STORE_KEY, decodeCounts, emptyCounts, encodeCounts } from "../../src/store.js";
 import { at } from "../../src/util.js";
@@ -90,6 +90,7 @@ describe("encodeCounts and decodeCounts", () => {
 
 describe("BrowserStore over the browser's localStorage", () => {
   beforeEach(() => { localStorage.removeItem(STORE_KEY); });
+  afterEach(() => { localStorage.removeItem(STORE_KEY); });
 
   test("has nothing before anything is saved", () => {
     expect(new BrowserStore(localStorage).load()).toBeNull();
