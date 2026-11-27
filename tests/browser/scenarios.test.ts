@@ -8,17 +8,19 @@ import { describe, expect, test } from "vitest";
 import { Flight } from "../../src/butterfly.js";
 import { COMPANIONS } from "../../src/flock.js";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
-import { SPECIES } from "../../src/species.js";
+import { SPECIES, type SpeciesId } from "../../src/species.js";
 import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP } from "../../src/steering.js";
-import { MemoryStore } from "../../src/store.js";
+import { BrowserStore, STORE_KEY } from "../../src/store.js";
 import { angleDiff, at } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
+/** The collection kept in the browser's real localStorage, emptied first. */
+const freshStore = (): BrowserStore => { localStorage.removeItem(STORE_KEY); return new BrowserStore(localStorage); };
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
 
 /** Put the first wild butterfly at rest `gap` ahead of the head and `side` to its right, and face the camera along the heading. */
-function placeAhead(g: Game, gap: number, side: number): string {
+function placeAhead(g: Game, gap: number, side: number): SpeciesId {
   const tr = g.bug.trail, h = tr.head, fx = Math.sin(tr.heading), fz = Math.cos(tr.heading);
   const b = at(g.flock.wild, 0);
   const x = h.x + fx * gap - fz * side, z = h.z + fz * gap + fx * side;
@@ -85,6 +87,12 @@ describe("the player driving", () => {
     g.press.rear = true;
     run(g, 2);
     expect(g.bug.steer.v).toBeLessThanOrEqual(BASE_SPEED * REAR_CREEP + 1e-9);
+    // the raised front's legs are held up off the ground, and come back down when it lowers
+    expect(g.bug.gait.legs.some(l => l.aerial)).toBe(true);
+    g.press.rear = false;
+    run(g, 2);
+    expect(g.bug.gait.legs.some(l => l.aerial)).toBe(false);
+    expect(g.bug.stats.aerialFrames).toBeGreaterThan(0);
     expect(g.bug.stats.legInSurface).toBe(0);
   });
 
@@ -110,7 +118,7 @@ describe("the player driving", () => {
 
 describe("catching butterflies", () => {
   test("walking into a resting butterfly catches it: it rides along, is counted, saved and announced", () => {
-    const store = new MemoryStore();
+    const store = freshStore();
     const g = makeGame(store);
     run(g, 0.5);
     const id = placeAhead(g, 5, 0.3);
@@ -142,9 +150,9 @@ describe("catching butterflies", () => {
     for (const b of g.flock.leaving) expect(b.leaving).toBe(true);
     for (const b of g.flock.companions) expect(b.wild).toBe(false);
     // the collection carries over to a new game on the same store
-    const kept = new MemoryStore();
+    const kept = freshStore();
     kept.save(g.flock.counts);
-    const again = makeGame(kept);
+    const again = makeGame(new BrowserStore(localStorage));
     expect(again.flock.counts).toEqual(g.flock.counts);
   });
 });

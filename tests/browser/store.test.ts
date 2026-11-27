@@ -1,0 +1,109 @@
+/**
+ * The butterfly collection as it is kept: encoded to JSON, decoded strictly, and saved in Chromium's
+ * real localStorage. Round trips and refusals are checked as properties over generated collections as
+ * well as at the named edge cases.
+ */
+import { beforeEach, describe, expect, test } from "vitest";
+import { SPECIES, SpeciesId } from "../../src/species.js";
+import { BrowserStore, STORE_KEY, decodeCounts, emptyCounts, encodeCounts } from "../../src/store.js";
+import { at } from "../../src/util.js";
+import { seededRandom } from "../../src/world/random.js";
+
+const DRAWS = 300;
+const ids = SPECIES.map(sp => sp.id);
+
+/** A collection of whole catch counts, some species often at none, drawn from a seeded generator. */
+function drawCounts(next: () => number): Record<SpeciesId, number> {
+  const c = emptyCounts();
+  for (const id of ids) c[id] = next() < 0.3 ? 0 : Math.floor(next() * 10_000);
+  return c;
+}
+
+/** What encodeCounts would write for these counts, as a plain object to edit. */
+const asObject = (counts: Readonly<Record<SpeciesId, number>>): Record<string, unknown> => {
+  const o: Record<string, unknown> = {};
+  for (const id of ids) o[id] = counts[id];
+  return o;
+};
+
+describe("encodeCounts and decodeCounts", () => {
+  test("decode of encode gives back every generated collection", () => {
+    const next = seededRandom(7);
+    for (let k = 0; k < DRAWS; k++) {
+      const c = drawCounts(next);
+      expect(decodeCounts(encodeCounts(c))).toStrictEqual(c);
+    }
+  });
+
+  test("encode writes every species, in the species' order", () => {
+    const written = encodeCounts({ ...emptyCounts(), [SpeciesId.Monarch]: 3 });
+    expect(written).toBe(`{${ids.map(id => `"${id}":${id === SpeciesId.Monarch ? 3 : 0}`).join(",")}}`);
+    expect(decodeCounts(written)).toStrictEqual({ ...emptyCounts(), [SpeciesId.Monarch]: 3 });
+  });
+
+  test("an empty collection is every species at none, and every species there is has a SPECIES entry", () => {
+    const empty = emptyCounts();
+    expect(Object.keys(empty).sort()).toStrictEqual([...ids].sort());
+    expect([...ids].sort()).toStrictEqual(Object.values(SpeciesId).sort());
+    expect(Object.values(empty).every(n => n === 0)).toBe(true);
+  });
+
+  test("decode refuses what is not JSON", () => {
+    expect(() => decodeCounts("{monarch: 1")).toThrow(SyntaxError);
+  });
+
+  test.each([["null"], ["[]"], ["3"], ['"monarch"'], ["true"]])("decode refuses %s, which is not an object", raw => {
+    expect(() => decodeCounts(raw)).toThrow(/^STORED_COUNTS_NOT_OBJECT: /);
+  });
+
+  test.each([
+    ["missing", undefined, "undefined"],
+    ["fractional", 1.5, "1.5"],
+    ["negative", -1, "-1"],
+    ["a string", "4", '"4"'],
+    ["null", null, "null"],
+  ])("decode refuses a species' count that is %s", (_, value, shown) => {
+    const o = asObject(emptyCounts());
+    o[at(ids, 2)] = value;
+    expect(() => decodeCounts(JSON.stringify(o))).toThrow(`STORED_COUNT_INVALID: the stored count for "${at(ids, 2)}" is ${shown}`);
+  });
+
+  test("decode refuses a species there is none of, naming each", () => {
+    const o = { ...asObject(emptyCounts()), dodo: 1, griffin: 2 };
+    expect(() => decodeCounts(JSON.stringify(o))).toThrow("STORED_SPECIES_UNKNOWN: the stored collection names dodo, griffin");
+  });
+
+  test("decode refuses every generated collection with one species broken, dropped or one extra named", () => {
+    const next = seededRandom(11);
+    for (let k = 0; k < DRAWS; k++) {
+      const o = asObject(drawCounts(next));
+      const id = at(ids, Math.floor(next() * ids.length));
+      const how = Math.floor(next() * 4);
+      if (how === 0) o[id] = -1 - Math.floor(next() * 50);
+      else if (how === 1) o[id] = Math.floor(next() * 50) + 0.25;
+      else if (how === 2) Reflect.deleteProperty(o, id);
+      else o[`${id}-x`] = 1;
+      expect(() => decodeCounts(JSON.stringify(o))).toThrow(/^STORED_(COUNT_INVALID|SPECIES_UNKNOWN): /);
+    }
+  });
+});
+
+describe("BrowserStore over the browser's localStorage", () => {
+  beforeEach(() => { localStorage.removeItem(STORE_KEY); });
+
+  test("has nothing before anything is saved", () => {
+    expect(new BrowserStore(localStorage).load()).toBeNull();
+  });
+
+  test("keeps what one store saved for another made later on the same storage", () => {
+    const c = { ...emptyCounts(), monarch: 2, [at(ids, 4)]: 9 };
+    new BrowserStore(localStorage).save(c);
+    expect(localStorage.getItem(STORE_KEY)).toBe(encodeCounts(c));
+    expect(new BrowserStore(localStorage).load()).toStrictEqual(c);
+  });
+
+  test("refuses by name a stored collection that is not what it writes", () => {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ monarch: 1 }));
+    expect(() => new BrowserStore(localStorage).load()).toThrow(/^STORED_COUNT_INVALID: /);
+  });
+});
