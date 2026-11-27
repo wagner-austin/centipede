@@ -1,27 +1,34 @@
 /**
  * Where the feet are put down, on real games' centipedes in Chromium: a new centipede stands with every
- * foot within the reach a step lands at, so its first frame forces no step; beside a boulder whose edge
- * would put a foot in under its hip the foot lands a little along the body instead, and when no spot
- * along it is far enough out, at the farthest out of them; and walks begun at different moments never
- * leave a leg in the ground.
+ * foot within the reach a step lands at, so its first frame forces no step, and a body with nowhere to
+ * stand is refused; beside a tall boulder whose edge would put a foot in under its hip, where the leg
+ * drawn on it goes into the boulder, the foot lands at the first spot along the body where the drawn
+ * leg is clear; with no such spot the foot is not set down but swings again, held up, until the way is
+ * clear; and walks begun at different moments never leave a leg in the ground.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { Body } from "../../src/body.js";
 import { TEMPO } from "../../src/centipede.js";
-import { segS } from "../../src/dimensions.js";
-import { duty, stride, type Leg } from "../../src/gait.js";
+import { LEG, legScale, segS } from "../../src/dimensions.js";
+import { Gait, duty, stride, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
-import type { Obstacle } from "../../src/rocks.js";
+import { buildModel } from "../../src/model.js";
+import { rockTopAt, type Obstacle } from "../../src/rocks.js";
+import { writeLegs } from "../../src/skeleton.js";
+import { newStats } from "../../src/stats.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
 /** Run for this many of the centipede's own seconds, TEMPO of which pass in each second of the wall clock. */
 const live = (g: Game, own: number): void => { for (let k = 0; k < Math.round(own / TEMPO / DT); k++) g.tick(DT); };
-// the rules the gait states: a step lands within 0.96 of its reach, and no nearer in than 0.3 where the
-// ground allows; a planted foot past 0.995 is forced to step; a foot keeps 0.035 off a boulder's footprint
-const LAND = 0.96, CRAMP = 0.3, STRAIN = 0.995, BERTH = 0.035;
-// where a cramped landing is tried instead, in strides along the body: ahead first, then behind
+// the rules the gait states: a step lands within 0.96 of its reach, a planted foot past 0.995 is forced
+// to step, a foothold folds its leg no tighter than a tenth of the way from fully folded to straight,
+// a foot keeps 0.035 off a boulder's footprint, and a foot finding no foothold swings again over half a swing
+const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, BERTH = 0.035, RESWING = 0.5;
+// where a foot is set down instead of its own spot, in strides along the body: ahead first, then behind
 const SHIFTS = [0, -0.25, 0.25, -0.5, 0.5];
+const _v = new THREE.Vector3();
 
 function legAt(g: Game, i: number, side: number): Leg {
   const leg = g.bug.gait.legs.find(l => l.i === i && l.side === side);
@@ -29,24 +36,46 @@ function legAt(g: Game, i: number, side: number): Leg {
   return leg;
 }
 
-/** A boulder of radius r centred `edge + r + BERTH` out from the hip toward `toward`, so its kept-off edge is `edge` from the hip. */
-function boulderBeside(g: Game, leg: Leg, toward: THREE.Vector3, edge: number, r: number): Obstacle {
+/** A flat-topped boulder `height` tall and of radius r, centred so its kept-off edge is `edge` from the hip toward `toward`. */
+function boulderBeside(g: Game, leg: Leg, toward: THREE.Vector3, edge: number, r: number, height: number): Obstacle {
   const dx = toward.x - leg.hip.x, dz = toward.z - leg.hip.z, d = Math.hypot(dx, dz), out = edge + BERTH + r;
   const x = leg.hip.x + (dx / d) * out, z = leg.hip.z + (dz / d) * out;
-  const rock: Obstacle = { kind: "rock", x, z, y: g.world.ground.surface(x, z), r, env: new Float32Array(8) };
+  const rock: Obstacle = { kind: "rock", x, z, y: g.world.ground.surface(x, z), r, env: new Float32Array(8).fill(height) };
   g.world.rocks.push(rock);
+  g.bug.body.findNearRocks();
   return rock;
 }
 
-/** Each spot tried, worked here from the neutral foothold and the boulder: pushed straight out to its kept-off edge. */
+/** Each spot tried, worked here from the neutral foothold: pushed straight out to the boulder's kept-off edge and stood on the ground. */
 function triedSpots(g: Game, leg: Leg, rock: Obstacle): THREE.Vector3[] {
   const S = stride(0), D = duty(0), s = segS(leg.i) - S * D * (0.5 + 0.14);
   return SHIFTS.map(shift => {
     const p = g.bug.gait.neutralFoot(leg.i, leg.side, s + shift * S, new THREE.Vector3());
     const dx = p.x - rock.x, dz = p.z - rock.z, d = Math.hypot(dx, dz), min = rock.r + BERTH;
-    if (d < min) p.set(rock.x + (dx / d) * min, p.y, rock.z + (dz / d) * min);
+    if (d < min) p.set(rock.x + (dx / d) * min, 0, rock.z + (dz / d) * min);
+    p.y = g.world.ground.surface(p.x, p.z) + 0.004;
     return p;
   });
+}
+
+/**
+ * Whether a foot at `foot` is no foothold for the leg as the real writeLegs draws it there: past the
+ * strain reach, folded within a tenth of the way from fully folded (femur minus tibia) to straight, or
+ * with femur or tibia in the ground or a boulder anywhere measure.ts samples it (a third, two thirds
+ * and the whole way along each), judged here against the surface and each boulder's top. The foot is
+ * put back afterwards.
+ */
+function unfit(g: Game, leg: Leg, foot: THREE.Vector3): boolean {
+  const was = leg.foot.clone();
+  leg.foot.copy(foot);
+  writeLegs(buildModel(new THREE.Scene()), g.bug.body, g.bug.gait.legs, newStats());
+  leg.foot.copy(was);
+  const ls = legScale(leg.i), a = LEG.femur * ls, b = LEG.tibia * ls;
+  const fold = (leg.hip.distanceTo(leg.ankle) - Math.abs(a - b)) / (a + b - Math.abs(a - b));
+  const under = (p: THREE.Vector3): boolean => p.y < g.world.ground.surface(p.x, p.z) - 0.005
+    || g.world.rocks.some(r => p.y < rockTopAt(r, p.x, p.z));
+  return g.bug.gait.reach(leg, foot) > STRAIN || fold < FOLD
+    || [0.35, 0.7, 1].some(f => under(_v.lerpVectors(leg.hip, leg.knee, f)) || under(_v.lerpVectors(leg.knee, leg.ankle, f)));
 }
 
 describe("a new centipede", () => {
@@ -58,54 +87,76 @@ describe("a new centipede", () => {
     expect(g.bug.stats.forcedSteps).toBe(0);
     for (const leg of g.bug.gait.legs) expect(g.bug.gait.reach(leg, leg.foot)).toBeLessThan(STRAIN);
   });
+
+  test("is refused where the body lies inside a boulder too wide for any foot to reach past", () => {
+    const g = makeGame();
+    const rock: Obstacle = { kind: "rock", x: 0, z: -2, y: 0, r: 20, env: new Float32Array(8).fill(1) };
+    expect(() => new Gait(new Body(g.world.ground, [rock]))).toThrow(/^NO_FOOTHOLD_AT_START: leg 0 on side -1 /);
+  });
 });
 
-describe("beside a boulder", () => {
-  test("whose edge would put a foot in under its hip, the foot lands at the first spot along the body far enough out", () => {
+describe("beside a tall boulder", () => {
+  test("whose edge would put a foot in under its hip, the foot lands at the first spot along the body where the leg drawn on it is clear", () => {
     const g = makeGame();
     g.bug.update(1e-6);
-    const leg = legAt(g, 8, 1), S = stride(0), D = duty(0);
-    const open = g.bug.gait.landingSpot(leg, 0, S, D, new THREE.Vector3());
-    expect(g.bug.gait.reach(leg, open)).toBeGreaterThanOrEqual(CRAMP);
-    const rock = boulderBeside(g, leg, open, 0.1, 1);
-    const tried = triedSpots(g, leg, rock), shares = tried.map(p => g.bug.gait.reach(leg, p));
-    // its own spot is pushed in under the hip, and some spot along the body clears the floor
-    expect(shares[0]).toBeLessThan(CRAMP);
-    const first = shares.findIndex(sh => sh >= CRAMP);
+    const leg = legAt(g, 8, 1), S = stride(0), D = duty(0), open = new THREE.Vector3();
+    expect(g.bug.gait.landingSpot(leg, 0, S, D, open)).toBe(true);
+    expect(unfit(g, leg, open)).toBe(false);
+    const rock = boulderBeside(g, leg, open, 0.15, 1, 0.3);
+    const tried = triedSpots(g, leg, rock), clear = tried.map(p => !unfit(g, leg, p));
+    // its own spot, pushed in under the hip, is no foothold for the drawn leg; a spot along the body is
+    expect(clear[0]).toBe(false);
+    const first = clear.indexOf(true), want = tried[first];
     expect(first).toBeGreaterThan(0);
-    const got = g.bug.gait.landingSpot(leg, 0, S, D, new THREE.Vector3());
-    const want = tried[first];
-    if (want === undefined) throw new Error("no spot clears the floor");
+    if (want === undefined) throw new Error("no clear spot");
+    const got = new THREE.Vector3();
+    expect(g.bug.gait.landingSpot(leg, 0, S, D, got)).toBe(true);
     expect(got.x).toBeCloseTo(want.x, 9);
     expect(got.z).toBeCloseTo(want.z, 9);
     expect(got.y).toBeCloseTo(g.world.ground.surface(got.x, got.z) + 0.004, 9);
+    expect(unfit(g, leg, got)).toBe(false);
     expect(Math.hypot(got.x - rock.x, got.z - rock.z)).toBeGreaterThanOrEqual(rock.r + BERTH - 1e-9);
-    expect(g.bug.gait.reach(leg, got)).toBeLessThanOrEqual(LAND + 1e-9);
   });
 
-  test("so wide no spot along the body is far enough out, the foot lands at the farthest out of them", () => {
+  test("so wide no spot along the body is clear, the foot is not set down but swings again, held up, until the way is clear", () => {
     const g = makeGame();
     g.bug.update(1e-6);
-    const leg = legAt(g, 8, 1), S = stride(0), D = duty(0);
-    const open = g.bug.gait.landingSpot(leg, 0, S, D, new THREE.Vector3());
-    const rock = boulderBeside(g, leg, open, 0.05, 6);
-    const tried = triedSpots(g, leg, rock), shares = tried.map(p => g.bug.gait.reach(leg, p));
-    for (const sh of shares) expect(sh).toBeLessThan(CRAMP);
-    const far = shares.indexOf(Math.max(...shares));
-    // the farthest is not the first or the last tried, so neither stands in for it
-    expect(far).toBeGreaterThan(0);
-    expect(far).toBeLessThan(SHIFTS.length - 1);
-    const got = g.bug.gait.landingSpot(leg, 0, S, D, new THREE.Vector3()), want = tried[far];
-    if (want === undefined) throw new Error("no farthest spot");
-    expect(got.x).toBeCloseTo(want.x, 9);
-    expect(got.z).toBeCloseTo(want.z, 9);
+    const leg = legAt(g, 8, 1), S = stride(0), D = duty(0), open = new THREE.Vector3();
+    g.bug.gait.landingSpot(leg, 0, S, D, open);
+    const rock = boulderBeside(g, leg, open, 0.02, 6, 1.2);
+    for (const p of triedSpots(g, leg, rock)) expect(unfit(g, leg, p)).toBe(true);
+    // with none clear the spot given is its own, for the raised foot to keep heading toward
+    const own = new THREE.Vector3();
+    expect(g.bug.gait.landingSpot(leg, 0, S, D, own)).toBe(false);
+    const ownTried = triedSpots(g, leg, rock)[0];
+    if (ownTried === undefined) throw new Error("no own spot");
+    expect(own.x).toBeCloseTo(ownTried.x, 9);
+    expect(own.z).toBeCloseTo(ownTried.z, 9);
+    // a swing that has just ended there
+    leg.planted = false;
+    leg.lift.copy(leg.foot);
+    leg.swingStart = leg.p - 0.2;
+    leg.swingEnd = leg.p;
+    const stats = newStats();
+    g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
+    expect(leg.planted).toBe(false);
+    expect(stats.missedFootholds).toBe(1);
+    expect(leg.swingStart).toBe(leg.p);
+    expect(leg.swingEnd - leg.p).toBeCloseTo(RESWING * (1 - D), 12);
+    // the boulder gone, the next swing to end sets the foot down where the drawn leg is clear
+    g.world.rocks.splice(g.world.rocks.indexOf(rock), 1);
+    g.bug.body.findNearRocks();
+    for (let k = 0; k < 60 && !leg.planted; k++) g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
+    expect(leg.planted).toBe(true);
+    expect(stats.missedFootholds).toBe(1);
+    expect(unfit(g, leg, leg.foot)).toBe(false);
   });
 });
 
 describe("the autopilot", () => {
   // begun at different moments the walk takes different paths past different rocks; the first of these,
   // the default, set a foot down in under its hip beside a hugged boulder 133 of its seconds in, its
-  // knee forced 0.16 into the stone beyond, before landings kept clear of the hip
+  // knee forced 0.16 into the stone beyond, before landings were judged by the leg drawn on them
   test.each([0, -2.9])("begun %f s later walks four minutes of its own with no leg in the ground", idle => {
     const g = makeGame();
     g.idle = idle;
