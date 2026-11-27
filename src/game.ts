@@ -66,6 +66,9 @@ export class Game {
   /** Draw the grass as if nothing pressed it (for comparing pictures). */
   pressOff = false;
   private readonly centreV = new THREE.Vector3();
+  private readonly events = new AbortController();
+  private readonly inputDisposers: (() => void)[] = [];
+  private disposed = false;
 
   /**
    * Build everything and add the canvas to the page.
@@ -102,10 +105,10 @@ export class Game {
     this.collection.show(this.flock.counts);
     this.cam = new OrbitCam(this.camera, this.renderer.domElement, () => this.hideHint());
 
-    wireKeys(win, this.held);
+    this.inputDisposers.push(wireKeys(win, this.held));
     const stickEl = find(doc, "#stick", HTMLElement);
-    wireJoystickToElements(stickEl, find(stickEl, ".stick", HTMLElement), stickEl.clientWidth / 2, this.stick);
-    stickEl.addEventListener("pointerdown", (): void => { this.hideHint(); deps.haptics.vibratePattern(HapticPatternName.Pop); });
+    this.inputDisposers.push(wireJoystickToElements(stickEl, find(stickEl, ".stick", HTMLElement), stickEl.clientWidth / 2, this.stick));
+    stickEl.addEventListener("pointerdown", (): void => { this.hideHint(); deps.haptics.vibratePattern(HapticPatternName.Pop); }, { signal: this.events.signal });
     const bindings: readonly { id: keyof Buttons; key: string; code: string }[] = [
       { id: "dash", key: "Shift", code: "ShiftLeft" }, { id: "rear", key: " ", code: "Space" },
     ];
@@ -114,10 +117,10 @@ export class Game {
         navigate: undefined, runCommand: undefined, mouseButton: undefined },
       (): void => { this.press[binding.id] = true; }, (): void => { this.press[binding.id] = false; },
       (name): void => { deps.haptics.vibratePattern(name); }, refuseExternalAction, refuseExternalAction, refuseExternalAction);
-      wireSkillButtonToElement(find(doc, `#${binding.id}`, HTMLButtonElement), button);
+      this.inputDisposers.push(wireSkillButtonToElement(find(doc, `#${binding.id}`, HTMLButtonElement), button));
     }
     wireFullscreenToggle(doc);
-    win.addEventListener("resize", () => this.resize(win.innerWidth, win.innerHeight));
+    win.addEventListener("resize", () => this.resize(win.innerWidth, win.innerHeight), { signal: this.events.signal });
 
     this.bug.steer.auto = false;
     this.bug.centre(this.cam.target);
@@ -125,6 +128,18 @@ export class Game {
 
   /** Fade the help text out. */
   hideHint(): void { this.hint.style.opacity = "0"; }
+
+  /** Release this game's input, window subscriptions and renderer when its page is replaced. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.events.abort();
+    for (const dispose of this.inputDisposers.splice(0)) dispose();
+    this.cam.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
 
   /** Fit the view to a new window size. */
   resize(w: number, h: number): void {
