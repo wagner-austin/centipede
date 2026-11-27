@@ -259,6 +259,25 @@ test("camera limits zoom and elevation and can hold a fixed follow target", asyn
   expect(game.cam.target.equals(target)).toBe(true);
 });
 
+test("following, the camera closes its gap as quickly as the centipede lives, and the grass sways to the wall clock", (): void => {
+  // eased at 2.2 a second at the pace the centipede was tuned at, and tripled with it: a hundredth of a
+  // second closes 0.066 of a 10 m gap, whatever the camera's height
+  game.cam.follow = true;
+  const from = game.cam.target.clone();
+  game.cam.update(0.01, from.clone().setX(from.x + 10));
+  expect(game.cam.target.x - from.x).toBeCloseTo(10 * 2.2 * 3 * 0.01, 9);
+  // a step long enough to close more than the whole gap (half a second is 3.3 of it) lands on the goal, never past it
+  const goal = game.cam.target.clone().setX(game.cam.target.x + 10);
+  game.cam.update(0.5, goal);
+  expect(game.cam.target.x).toBeCloseTo(goal.x, 9);
+  // the wind's clock is the game's own seconds, not the centipede's three times quicker ones
+  game.tick(0.02);
+  game.render(0.02);
+  const uTime = game.world.chunks.grass.uniforms.uTime.value;
+  expect(uTime).toBe(game.t);
+  expect(uTime).not.toBe(game.bug.t);
+});
+
 test("camera ignores right-button dragging and releases its real capture on blur", async (): Promise<void> => {
   const origin = frameOrigin();
   await cdp().send("Input.dispatchMouseEvent", { type: "mousePressed", x: origin.x + 430, y: origin.y + 200, button: "right", buttons: 2 });

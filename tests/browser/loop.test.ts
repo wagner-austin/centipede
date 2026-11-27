@@ -27,8 +27,10 @@ describe("the frame loop", () => {
     const drawn = loop.frames();
     expect(drawn).toBeGreaterThanOrEqual(12);
     expect(loop.game.bug.stats.frames).toBe(drawn);
-    expect(loop.game.bug.t).toBeGreaterThan(0);
-    expect(loop.game.bug.t).toBeLessThanOrEqual(drawn * MAX_STEP + 1e-9);
+    expect(loop.game.t).toBeGreaterThan(0);
+    expect(loop.game.t).toBeLessThanOrEqual(drawn * MAX_STEP + 1e-9);
+    // the centipede lives three of its own seconds to each one of the wall clock (the operator's "triple everything")
+    expect(loop.game.bug.t).toBeCloseTo(3 * loop.game.t, 9);
     expect(loop.game.renderer.info.render.frame).toBeGreaterThanOrEqual(drawn);
     loop.stop();
     await frames(5);

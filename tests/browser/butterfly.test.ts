@@ -81,13 +81,18 @@ describe("left to themselves", () => {
   test("the companion lands, hops plate to plate and takes off again, and wild ones come down to rest", () => {
     const g = makeGame();
     g.idle = 10;
-    run(g, 60);
-    const c = at(g.flock.companions, 0).stats;
+    // the companion it starts with, followed by name, and every butterfly the flock holds at any frame:
+    // in a minute the walk meets, catches and leaves behind many, so who is in the flock at the end is
+    // not who did the landing, hopping and resting
+    const first = at(g.flock.companions, 0);
+    const held = new Set<Butterfly>();
+    for (let k = 0; k < Math.round(60 / DT); k++) { g.tick(DT); for (const b of g.flock.all) held.add(b); }
+    const c = first.stats;
     expect(c.landings).toBeGreaterThanOrEqual(1);
     expect(c.hops).toBeGreaterThanOrEqual(1);
     expect(c.takeoffs).toBeGreaterThanOrEqual(1);
-    expect(g.flock.all.reduce((n, b) => n + b.stats.rests, 0)).toBeGreaterThanOrEqual(1);
-    for (const b of g.flock.all) expect(b.stats.nonFinite).toBe(0);
+    expect([...held].reduce((n, b) => n + b.stats.rests, 0)).toBeGreaterThanOrEqual(1);
+    for (const b of held) expect(b.stats.nonFinite).toBe(0);
   });
 });
 

@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { Flight } from "../../src/butterfly.js";
+import { TEMPO } from "../../src/centipede.js";
 import { COMPANIONS } from "../../src/flock.js";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
@@ -18,6 +19,8 @@ const DT = 1 / 60;
 /** The collection kept in the browser's real localStorage, emptied first. */
 const freshStore = (): BrowserStore => { localStorage.removeItem(STORE_KEY); return new BrowserStore(localStorage); };
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
+/** Run for this many of the centipede's own seconds, TEMPO of which pass in each second of the wall clock. */
+const live = (g: Game, own: number): void => { run(g, own / TEMPO); };
 
 /** Put the first wild butterfly at rest `gap` ahead of the head and `side` to its right, and face the camera along the heading. */
 function placeAhead(g: Game, gap: number, side: number): SpeciesId {
@@ -36,10 +39,14 @@ function placeAhead(g: Game, gap: number, side: number): SpeciesId {
 describe("the autopilot left alone", () => {
   test("walks two minutes keeping every invariant of the gait, the body and the butterflies", () => {
     const g = makeGame();
-    run(g, 120);
+    // the autopilot takes over IDLE_TO_AUTO of its own seconds in, as on the walk these bounds were
+    // measured on: the idle wait is wall-clock time, which at TEMPO would start it later in its own time
+    g.idle = IDLE_TO_AUTO - IDLE_TO_AUTO / TEMPO;
+    live(g, 120);
     const s = g.bug.stats;
     expect(g.bug.steer.auto).toBe(true);
-    expect(s.frames).toBe(7200);
+    // two minutes of its own at three to each wall second is 40 s of frames at 60 a second, each measured once
+    expect(s.frames).toBe(2400);
     expect(s.nonFinite).toBe(0);
     expect(s.legInSurface).toBe(0);
     expect(s.stretchOver).toBe(0);
@@ -67,7 +74,7 @@ describe("the player driving", () => {
     g.cam.az = 2.8;
     const h0 = { ...g.bug.trail.head };
     g.stick.updatePosition(0, -1);
-    run(g, 6);
+    live(g, 6);
     const h = g.bug.trail.head;
     // away from a camera at azimuth az is the direction -(sin az, cos az)
     const away = { x: -Math.sin(2.8), z: -Math.cos(2.8) }, moved = Math.hypot(h.x - h0.x, h.z - h0.z);
@@ -81,16 +88,16 @@ describe("the player driving", () => {
     const g = makeGame();
     g.stick.updatePosition(0, -1);
     g.press.dash = true;
-    run(g, 3);
+    live(g, 3);
     expect(g.bug.steer.state).toBe(Pace.Dash);
     expect(g.bug.steer.v).toBeCloseTo(DRIVEN_DASH, 2);
     g.press.rear = true;
-    run(g, 2);
+    live(g, 2);
     expect(g.bug.steer.v).toBeLessThanOrEqual(BASE_SPEED * REAR_CREEP + 1e-9);
     // the raised front's legs are held up off the ground, and come back down when it lowers
     expect(g.bug.gait.legs.some(l => l.aerial)).toBe(true);
     g.press.rear = false;
-    run(g, 2);
+    live(g, 2);
     expect(g.bug.gait.legs.some(l => l.aerial)).toBe(false);
     expect(g.bug.stats.aerialFrames).toBeGreaterThan(0);
     expect(g.bug.stats.legInSurface).toBe(0);
@@ -123,7 +130,7 @@ describe("catching butterflies", () => {
     run(g, 0.5);
     const id = placeAhead(g, 5, 0.3);
     g.stick.updatePosition(0, -1);
-    run(g, 4);
+    live(g, 4);
     expect(g.flock.caught).toBe(1);
     expect(g.flock.companions.map(b => b.species.id)).toContain(id);
     expect(store.load()?.[id]).toBeGreaterThanOrEqual(1);
@@ -140,7 +147,7 @@ describe("catching butterflies", () => {
     for (let k = 0; k < COMPANIONS + 1; k++) {
       placeAhead(g, 4, 0);
       g.stick.updatePosition(0, -1);
-      run(g, 3);
+      live(g, 3);
     }
     // every placed one is caught, and any others the walk came across on the way
     expect(g.flock.caught).toBeGreaterThanOrEqual(COMPANIONS + 1);
