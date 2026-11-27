@@ -64,7 +64,7 @@ describe("the player driving", () => {
     const g = makeGame();
     g.cam.az = 2.8;
     const h0 = { ...g.bug.trail.head };
-    g.stick.update(0, -1);
+    g.stick.updatePosition(0, -1);
     run(g, 6);
     const h = g.bug.trail.head;
     // away from a camera at azimuth az is the direction -(sin az, cos az)
@@ -77,7 +77,7 @@ describe("the player driving", () => {
 
   test("DASH runs at the driven dash speed and REAR slows it to a creep", () => {
     const g = makeGame();
-    g.stick.update(0, -1);
+    g.stick.updatePosition(0, -1);
     g.press.dash = true;
     run(g, 3);
     expect(g.bug.steer.state).toBe(Pace.Dash);
@@ -114,7 +114,7 @@ describe("catching butterflies", () => {
     const g = makeGame(store);
     run(g, 0.5);
     const id = placeAhead(g, 5, 0.3);
-    g.stick.update(0, -1);
+    g.stick.updatePosition(0, -1);
     run(g, 4);
     expect(g.flock.caught).toBe(1);
     expect(g.flock.companions.map(b => b.species.id)).toContain(id);
@@ -131,7 +131,7 @@ describe("catching butterflies", () => {
     run(g, 0.5);
     for (let k = 0; k < COMPANIONS + 1; k++) {
       placeAhead(g, 4, 0);
-      g.stick.update(0, -1);
+      g.stick.updatePosition(0, -1);
       run(g, 3);
     }
     // every placed one is caught, and any others the walk came across on the way

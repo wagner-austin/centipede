@@ -4,7 +4,8 @@
  * the phone gets.
  */
 import pageHtml from "../../index.html?raw";
-import { Haptics, platformVibrate } from "../../src/controls.js";
+import { HapticService } from "../../src/services/HapticService.js";
+import { buildHapticDeps } from "../../src/services/production-hooks.js";
 import { Game } from "../../src/game.js";
 import { MemoryStore, type CollectionStore } from "../../src/store.js";
 
@@ -24,5 +25,5 @@ export function mountPage(doc: Document): void {
 /** A game on a fresh copy of the page, keeping its collection in memory. */
 export function makeGame(store: CollectionStore = new MemoryStore()): Game {
   mountPage(document);
-  return new Game({ win: window, doc: document, store, haptics: new Haptics(platformVibrate(navigator)), preserveDrawingBuffer: true });
+  return new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true });
 }

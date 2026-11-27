@@ -1,37 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { HeldKeys, Stick, screenPush, worldWish } from "../src/controls.ts";
+import { HeldKeys } from "../src/client/held-keys.js";
+import { AnalogJoystick } from "../src/overlay/AnalogJoystick.js";
+import { screenPush, worldWish } from "../src/input.js";
 
 describe("movement", () => {
   it("treats alternative keys as one direction, so opposing directions cancel", () => {
     const held = new HeldKeys();
     for (const key of ["w", "ArrowUp", "s"]) held.down(key);
-    expect(screenPush(new Stick(), held)).toBeNull();
+    expect(screenPush(new AnalogJoystick(), held)).toBeNull();
     held.releaseAll();
     for (const key of ["a", "ArrowLeft", "d"]) held.down(key);
-    expect(screenPush(new Stick(), held)).toBeNull();
+    expect(screenPush(new AnalogJoystick(), held)).toBeNull();
   });
 
   it("keeps one press per key depression and releases every latch", () => {
     const held = new HeldKeys();
     held.down("W"); held.down("w");
-    expect(held.has("W")).toBe(true);
+    expect(held.held.has("w")).toBe(true);
     expect(held.consumePress("w")).toBe(true);
     expect(held.consumePress("W")).toBe(false);
     held.up("W");
-    expect(held.has("w")).toBe(false);
+    expect(held.held.has("w")).toBe(false);
     held.down("w"); held.releaseAll();
     expect(held.consumePress("w")).toBe(false);
-    expect(held.has("w")).toBe(false);
+    expect(held.held.has("w")).toBe(false);
   });
 
   it("has a dead zone and a bounded analogue push for every generated direction", () => {
-    const stick = new Stick();
-    stick.update(0.1, 0);
+    const stick = new AnalogJoystick();
+    stick.updatePosition(0.1, 0);
     expect(stick.magnitude()).toBe(0);
     for (let angle = -180; angle <= 180; angle += 15) {
       for (const radius of [0.18, 0.59, 1, 4]) {
         const radians = angle * Math.PI / 180;
-        stick.update(Math.cos(radians) * radius, Math.sin(radians) * radius);
+        stick.updatePosition(Math.cos(radians) * radius, Math.sin(radians) * radius);
         expect(Math.hypot(stick.x, stick.y)).toBeCloseTo(Math.min(radius, 1), 12);
         expect(stick.magnitude()).toBeCloseTo((Math.min(radius, 1) - 0.18) / 0.82, 12);
         expect(stick.active).toBe(true);
@@ -42,9 +44,9 @@ describe("movement", () => {
   });
 
   it("uses keyboard at full push and preserves analogue magnitude otherwise", () => {
-    const held = new HeldKeys(), stick = new Stick();
+    const held = new HeldKeys(), stick = new AnalogJoystick();
     expect(screenPush(stick, held)).toBeNull();
-    stick.update(0.59, 0);
+    stick.updatePosition(0.59, 0);
     const analogue = screenPush(stick, held);
     if (analogue === null) throw new Error("TEST_PUSH_MISSING");
     expect([analogue.x, analogue.y]).toEqual([0.59, 0]);
