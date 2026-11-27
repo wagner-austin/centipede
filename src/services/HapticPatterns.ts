@@ -45,17 +45,3 @@ export const HAPTIC_PATTERNS: Readonly<
   [HapticPatternName.Loot]: 35,
   [HapticPatternName.GameOver]: [100, 50, 100, 50, 300],
 };
-
-/**
- * Resolve a recipe name to its concrete pattern value.
- *
- * Args:
- *   name: Recipe name from :class:`HapticPatternName`.
- *
- * Returns:
- *   The named pattern value: a single pulse duration in
- *   milliseconds, or an alternating ON/OFF schedule.
- */
-export function patternFor(name: HapticPatternName): number | readonly number[] {
-  return HAPTIC_PATTERNS[name];
-}

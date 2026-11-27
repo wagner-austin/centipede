@@ -22,13 +22,12 @@
  *     short tap-feedback from longer named recipes so a button
  *     mash does not chain into one continuous buzz.
  *   - Intensity 1/2/3 scales single-number patterns: 1=raw,
- *     2=1.5× capped at 150ms, 3=array-of-two when an array can
- *     be sent OR 2× single-pulse fallback.
+ *     2=1.5× capped at 150ms, 3=two pulses separated by 25ms.
  */
 
 import {
   type HapticPatternName,
-  patternFor,
+  HAPTIC_PATTERNS,
 } from "./HapticPatterns.js";
 import type { HapticDeps } from "./_test_hooks.js";
 
@@ -177,7 +176,7 @@ export class HapticService {
    *   The vibrate outcome (see :class:`HapticOutcome`).
    */
   vibratePattern(name: HapticPatternName): HapticOutcome {
-    return this.vibrate(patternFor(name));
+    return this.vibrate(HAPTIC_PATTERNS[name]);
   }
 
   /**
