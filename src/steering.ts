@@ -213,10 +213,13 @@ export class Steering {
       const nx = dx / d, nz = dz / d;
       let tx = -nz, tz = nx;
       if (tx * hx + tz * hz < 0) { tx = -tx; tz = -tz; }
-      // tangent, leaned in or out to hold the edge 0.18 outside the ring
+      // tangent, leaned in or out to hold the edge 0.18 outside the ring; on top of that, the turn
+      // that circling at this distance takes (v / d, toward the rock: right, which is (cos, -sin), when
+      // the rock lies that side), or the lean alone could only hold the circle by sitting wide of it
       const lean = clamp((edge - 0.18) * 2.5, -0.7, 0.7);
       const want = Math.atan2(tx - nx * lean, tz - nz * lean);
-      turn = 0.35 * turn + 3 * angleDiff(want, heading);
+      const rockSide = -nx * Math.cos(heading) + nz * Math.sin(heading) > 0 ? 1 : -1;
+      turn = 0.35 * turn + 3 * angleDiff(want, heading) + rockSide * this.v / d;
     }
 
     for (const r of this.rocks) if (follow?.rock !== r) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 1);
