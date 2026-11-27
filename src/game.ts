@@ -106,7 +106,10 @@ export class Game {
     const stickEl = find(doc, "#stick", HTMLElement);
     wireJoystickToElements(stickEl, find(stickEl, ".stick", HTMLElement), stickEl.clientWidth / 2, this.stick);
     stickEl.addEventListener("pointerdown", (): void => { this.hideHint(); deps.haptics.vibratePattern(HapticPatternName.Pop); });
-    for (const binding of [{ id: "dash", key: "Shift", code: "ShiftLeft" }, { id: "rear", key: " ", code: "Space" }] as const) {
+    const bindings: readonly { id: keyof Buttons; key: string; code: string }[] = [
+      { id: "dash", key: "Shift", code: "ShiftLeft" }, { id: "rear", key: " ", code: "Space" },
+    ];
+    for (const binding of bindings) {
       const button = new SkillButton({ ...binding, haptic: HapticPatternName.Pop, heldModifiers: [],
         navigate: undefined, runCommand: undefined, mouseButton: undefined },
       (): void => { this.press[binding.id] = true; }, (): void => { this.press[binding.id] = false; },

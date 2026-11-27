@@ -2,7 +2,7 @@
 import type { HeldKeys } from "./client/held-keys.js";
 import type { AnalogJoystick } from "./overlay/AnalogJoystick.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
-import type { Drive } from "./steering.ts";
+import type { Drive } from "./steering.js";
 
 /** Reject remote-desktop actions if a local-game overlay binding requests one. */
 export function refuseExternalAction(): never {
