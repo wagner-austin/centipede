@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { clamp } from "./util.ts";
-import { releaseWhenInactive } from "./input-lifecycle.ts";
+import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 
 /**
  * Behind and above the tail, a little to one side: on a portrait phone the body runs up the screen,

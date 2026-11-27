@@ -3,7 +3,8 @@
  * does not leap the centipede ahead, and an optional measured frame rate on screen.
  */
 import * as THREE from "three";
-import { platformVibrate, Haptics } from "./controls.js";
+import { HapticService } from "./services/HapticService.js";
+import { buildHapticDeps } from "./services/production-hooks.js";
 import { Game } from "./game.js";
 import { BrowserStore } from "./store.js";
 
@@ -30,7 +31,7 @@ export interface Loop {
  */
 export function start(win: Window, doc: Document): Loop {
   const game = new Game({ win, doc, store: new BrowserStore(win.localStorage),
-    haptics: new Haptics(platformVibrate(win.navigator)), preserveDrawingBuffer: false });
+    haptics: new HapticService(buildHapticDeps(win.navigator)), preserveDrawingBuffer: false });
   win.setTimeout(() => game.hideHint(), HINT_MS);
   const fps = new URLSearchParams(win.location.search).has("fps") ? doc.body.appendChild(doc.createElement("div")) : null;
   if (fps) fps.style.cssText = "position:fixed;top:40px;left:12px;font:13px monospace;color:#fff;text-shadow:0 1px 2px #000;z-index:4";

@@ -3,7 +3,8 @@
  * panel listing every species (painted once found, a dark silhouette until then) with how many of
  * each were caught, and a toast for each catch.
  */
-import type { Haptics } from "./controls.js";
+import type { HapticService } from "./services/HapticService.js";
+import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find, make } from "./dom.js";
 import { SPECIES, rarity, type Species } from "./species.js";
 import type { Counts } from "./store.js";
@@ -18,7 +19,7 @@ export class CollectionUI {
   private readonly count: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly haptics: Haptics;
+  private readonly haptics: HapticService;
   /** Each species' wings as an image, made once. */
   private readonly thumbs: readonly string[];
   private counts: Counts = {};
@@ -28,9 +29,9 @@ export class CollectionUI {
    * Args:
    *   root (HTMLElement): the #collection element, holding .coll-chip, .coll-count, .coll-panel, .coll-list and .coll-close.
    *   toast (HTMLElement): where catches are announced.
-   *   haptics (Haptics): plays a catch's buzz.
+   *   haptics (HapticService): plays a catch's buzz.
    */
-  constructor(root: HTMLElement, toast: HTMLElement, haptics: Haptics) {
+  constructor(root: HTMLElement, toast: HTMLElement, haptics: HapticService) {
     this.toastEl = toast;
     this.haptics = haptics;
     this.chip = find(root, ".coll-chip", HTMLButtonElement);
@@ -82,7 +83,7 @@ export class CollectionUI {
    */
   caught(sp: Species, n: number, isNew: boolean): void {
     this.show(this.counts);
-    this.haptics.play(isNew ? "pop" : "loot");
+    this.haptics.vibratePattern(isNew ? HapticPatternName.Pop : HapticPatternName.Loot);
     const img = make("img", "", "");
     img.src = this.thumb(sp);
     img.alt = "";

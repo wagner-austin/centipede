@@ -7,9 +7,14 @@ import * as THREE from "three";
 import { OrbitCam } from "./camera.js";
 import { Centipede } from "./centipede.js";
 import { CollectionUI } from "./collection.js";
-import {
-  HeldKeys, Stick, layoutActions, screenPush, wireButton, wireFullscreen, wireKeys, wireStick, worldWish, type Haptics,
-} from "./controls.js";
+import { HeldKeys } from "./client/held-keys.js";
+import { screenPush, wireKeys, worldWish, refuseExternalAction } from "./input.js";
+import { AnalogJoystick } from "./overlay/AnalogJoystick.js";
+import { SkillButton } from "./overlay/SkillButton.js";
+import { wireJoystickToElements, wireSkillButtonToElement } from "./overlay/dom-wiring.js";
+import { wireFullscreenToggle } from "./boot/fullscreen.js";
+import type { HapticService } from "./services/HapticService.js";
+import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find } from "./dom.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
@@ -27,7 +32,7 @@ export interface GameDeps {
   readonly doc: Document;
   /** Where the butterfly collection is kept. */
   readonly store: CollectionStore;
-  readonly haptics: Haptics;
+  readonly haptics: HapticService;
   /** Keep each frame readable after it is drawn (for screenshots in tests). */
   readonly preserveDrawingBuffer: boolean;
 }
@@ -51,7 +56,7 @@ export class Game {
   readonly collection: CollectionUI;
   readonly cam: OrbitCam;
   readonly held = new HeldKeys();
-  readonly stick = new Stick();
+  readonly stick = new AnalogJoystick();
   readonly press: Buttons = { dash: false, rear: false };
   private readonly hint: HTMLElement;
   /** Seconds since the last control. */
@@ -99,13 +104,16 @@ export class Game {
 
     wireKeys(win, this.held);
     const stickEl = find(doc, "#stick", HTMLElement);
-    wireStick(stickEl, find(stickEl, ".stick", HTMLElement), this.stick, () => { this.hideHint(); deps.haptics.play("tick"); });
-    const dash = find(doc, "#dash", HTMLButtonElement), rear = find(doc, "#rear", HTMLButtonElement);
-    wireButton(dash, deps.haptics, () => { this.press.dash = true; }, () => { this.press.dash = false; });
-    wireButton(rear, deps.haptics, () => { this.press.rear = true; }, () => { this.press.rear = false; });
-    // equal radius round DASH, as slime arranges its side actions round HOP: angles clockwise from up
-    layoutActions(dash, [{ el: rear, degrees: 290 }]);
-    wireFullscreen(find(doc, "#fs-toggle", HTMLButtonElement), doc);
+    wireJoystickToElements(stickEl, find(stickEl, ".stick", HTMLElement), stickEl.clientWidth / 2, this.stick);
+    stickEl.addEventListener("pointerdown", (): void => { this.hideHint(); deps.haptics.vibratePattern(HapticPatternName.Pop); });
+    for (const binding of [{ id: "dash", key: "Shift", code: "ShiftLeft" }, { id: "rear", key: " ", code: "Space" }] as const) {
+      const button = new SkillButton({ ...binding, haptic: HapticPatternName.Pop, heldModifiers: [],
+        navigate: undefined, runCommand: undefined, mouseButton: undefined },
+      (): void => { this.press[binding.id] = true; }, (): void => { this.press[binding.id] = false; },
+      (name): void => { deps.haptics.vibratePattern(name); }, refuseExternalAction, refuseExternalAction, refuseExternalAction);
+      wireSkillButtonToElement(find(doc, `#${binding.id}`, HTMLButtonElement), button);
+    }
+    wireFullscreenToggle(doc);
     win.addEventListener("resize", () => this.resize(win.innerWidth, win.innerHeight));
 
     this.bug.steer.auto = false;
@@ -125,7 +133,7 @@ export class Game {
   /** Read the stick, keys and buttons into the steering's wish, once per frame. */
   readControls(dt: number): void {
     const push = screenPush(this.stick, this.held);
-    const dash = this.press.dash || this.held.has("shift"), rearing = this.press.rear || this.held.has(" ");
+    const dash = this.press.dash || this.held.held.has("shift"), rearing = this.press.rear || this.held.held.has(" ");
     this.idle = push || dash || rearing || this.stick.active ? 0 : this.idle + dt;
     const steer = this.bug.steer;
     steer.auto = this.idle >= IDLE_TO_AUTO;
