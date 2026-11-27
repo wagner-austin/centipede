@@ -4,6 +4,18 @@ import { AnalogJoystick } from "../src/overlay/AnalogJoystick.js";
 import { screenPush, worldWish } from "../src/input.js";
 
 describe("movement", () => {
+  it("samples a quick tap once and a held key continuously without replaying a released press", () => {
+    const held = new HeldKeys();
+    held.down(" ");
+    held.up(" ");
+    expect(held.heldOrTapped(" ")).toBe(true);
+    expect(held.heldOrTapped(" ")).toBe(false);
+    held.down("W");
+    expect(held.heldOrTapped("w")).toBe(true);
+    expect(held.heldOrTapped("W")).toBe(true);
+    held.up("w");
+    expect(held.heldOrTapped("W")).toBe(false);
+  });
   it("treats alternative keys as one direction, so opposing directions cancel", () => {
     const held = new HeldKeys();
     for (const key of ["w", "ArrowUp", "s"]) held.down(key);
