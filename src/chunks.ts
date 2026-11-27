@@ -19,7 +19,9 @@ import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet,
 import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.ts";
 import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.ts";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.ts";
-import { at, clamp, hashSeed, makeNoise3, mergePlaced, mulberry32, type Placed, type Rng } from "./util.ts";
+import { at, clamp, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.ts";
+import { fnv1a32 } from "./world/hash.js";
+import { seededRandom } from "./world/random.js";
 
 export const CHUNK = 25;
 const PER_SIDE = WORLD_SIZE / CHUNK;
@@ -50,7 +52,7 @@ interface PlannedStone { readonly u: number; readonly v: number; readonly r: num
 
 /** What a chunk holds, in the chunk's own frame (u, v from its corner). */
 export interface ChunkPlan {
-  readonly rng: Rng;
+  readonly rng: Uniform;
   readonly ox: number;
   readonly oz: number;
   readonly obstacles: readonly (PlannedRock | PlannedStem)[];
@@ -115,7 +117,7 @@ export class ChunkField {
     this.rocks = rocks;
     this.gap = 2 * clearance + 0.25;
     this.edgeInset = this.gap / 2;
-    const rng = mulberry32(20261126), noise = makeNoise3(7);
+    const rng = seededRandom(20261126), noise = makeNoise3(7);
     this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0,
       bumpMap: bumpTex, bumpScale: 1.2 });
     // boulders at unit size, scaled where placed; their height envelope scales with them
@@ -152,7 +154,7 @@ export class ChunkField {
    *   ChunkPlan: its obstacles, stones, seedlings and tufts, and the generator left to draw the rest.
    */
   plan(ci: number, cj: number): ChunkPlan {
-    const rng = mulberry32(hashSeed("chunk", wrapIndex(ci), wrapIndex(cj)));
+    const rng = seededRandom(fnv1a32(`chunk:${wrapIndex(ci)}:${wrapIndex(cj)}`));
     const ox = ci * CHUNK, oz = cj * CHUNK;
     // the chunk's corner in the world's own coordinates, for the few rules tied to the starting place
     const wox = wrapCoord(ox), woz = wrapCoord(oz);

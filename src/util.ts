@@ -2,6 +2,7 @@
  * Small math and geometry helpers shared by the world, the model and the simulation.
  */
 import * as THREE from "three";
+import { seededRandom } from "./world/random.js";
 
 /** A value kept within [lo, hi]. */
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -38,27 +39,11 @@ export function at<T>(list: ArrayLike<T>, i: number): T {
   return v;
 }
 
-/** A deterministic generator of numbers in [0, 1), so the world is the same on every load. */
-export interface Rng { (): number }
-
 /**
- * The mulberry32 generator seeded with a 32-bit seed.
- *
- * Args:
- *   seed (number): the seed; only its low 32 bits count.
- *
- * Returns:
- *   Rng: the generator.
+ * Draws of uniform numbers in [0, 1): the shape of slime's seededRandom (src/world/random.ts, lifted),
+ * which every generator here is made from, so the world is the same on every load.
  */
-export function mulberry32(seed: number): Rng {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export interface Uniform { (): number }
 
 /** Gradient noise over 3D space. */
 export interface Noise3 { (x: number, y: number, z: number): number }
@@ -81,7 +66,7 @@ const grad = (h: number, x: number, y: number, z: number): number => {
  *   Noise3: the noise function.
  */
 export function makeNoise3(seed: number): Noise3 {
-  const rng = mulberry32(seed);
+  const rng = seededRandom(seed);
   const base = Array.from({ length: 256 }, (_, i) => i);
   for (let i = 255; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -271,22 +256,6 @@ export function taperedTube(points: THREE.Vector3[], r0: number, r1: number, tub
   if (colorAt) g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   g.computeVertexNormals();
   return g;
-}
-
-/**
- * A string hash (FNV-1a) of the parts joined by colons, so a place in the world can seed its own
- * generator.
- *
- * Args:
- *   parts ((string | number)[]): what names the place.
- *
- * Returns:
- *   number: an unsigned 32-bit seed.
- */
-export function hashSeed(...parts: (string | number)[]): number {
-  let h = 2166136261;
-  for (const ch of parts.join(":")) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return h >>> 0;
 }
 
 /** One geometry placed by a matrix, tinted by color where it has no vertex colours. */

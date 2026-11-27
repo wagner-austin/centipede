@@ -15,7 +15,8 @@ import * as THREE from "three";
 import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.ts";
 import type { Species } from "./species.ts";
 import type { Pose } from "./trail.ts";
-import { at, clamp, lerp, mulberry32, type Rng } from "./util.ts";
+import { at, clamp, lerp, type Uniform } from "./util.ts";
+import { seededRandom } from "./world/random.js";
 import { buildButterfly } from "./wings.ts";
 import type { World } from "./world.ts";
 
@@ -75,7 +76,7 @@ export class Butterfly {
   private readonly world: World;
   readonly species: Species;
   private readonly claims: PlateClaims;
-  private readonly rng: Rng;
+  private readonly rng: Uniform;
   private readonly root: THREE.Group;
   private readonly hinges: readonly THREE.Group[];
   private readonly scene: THREE.Scene;
@@ -133,7 +134,7 @@ export class Butterfly {
     this.world = world;
     this.species = species;
     this.claims = claims;
-    this.rng = mulberry32(seed);
+    this.rng = seededRandom(seed);
     const { root, hinges } = buildButterfly(species);
     this.root = root; this.hinges = hinges;
     this.scene = scene;

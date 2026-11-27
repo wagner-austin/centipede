@@ -12,7 +12,8 @@ import { Butterfly, type Host, type PlateClaims } from "./butterfly.ts";
 import { SPECIES, type Species } from "./species.ts";
 import { emptyCounts, type CollectionStore } from "./store.ts";
 import type { Point2 } from "./trail.ts";
-import { at, mulberry32, type Rng } from "./util.ts";
+import { at, type Uniform } from "./util.ts";
+import { seededRandom } from "./world/random.js";
 import type { World } from "./world.ts";
 
 export const WILD = 6;                     // wild butterflies kept about
@@ -34,7 +35,7 @@ export class Flock implements PlateClaims {
   private readonly world: World;
   private readonly onCatch: OnCatch;
   private readonly store: CollectionStore;
-  private readonly rng: Rng;
+  private readonly rng: Uniform;
   readonly counts: Record<string, number>;
   readonly companions: Butterfly[];
   wild: Butterfly[] = [];
@@ -56,7 +57,7 @@ export class Flock implements PlateClaims {
     this.scene = scene; this.bug = bug; this.world = world;
     this.onCatch = onCatch;
     this.store = store;
-    this.rng = mulberry32(seed);
+    this.rng = seededRandom(seed);
     this.counts = { ...emptyCounts(), ...store.load() };
     // the monarch that has always kept it company
     this.counts["monarch"] = Math.max(1, this.counts["monarch"] ?? 0);

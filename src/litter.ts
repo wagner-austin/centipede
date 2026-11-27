@@ -3,13 +3,13 @@
  */
 import * as THREE from "three";
 import { paint } from "./canvas.ts";
-import type { Rng } from "./util.ts";
+import type { Uniform } from "./util.ts";
 
 /** Multipliers on the leaf's warm brown: rust, chestnut, ochre, dark umber, tan. */
 export const LITTER_TINTS = [[1, 0.8, 0.62], [0.9, 0.66, 0.5], [1, 0.92, 0.66], [0.62, 0.48, 0.38], [0.95, 0.85, 0.7]] as const;
 
 /** A fallen leaf: a pale warm gradient with blotches of decay, a midrib and veins. */
-export function litterCanvas(rng: Rng): HTMLCanvasElement {
+export function litterCanvas(rng: Uniform): HTMLCanvasElement {
   const w = 256, h = 384, { canvas, g } = paint(w, h);
   const outline = (): void => {
     g.beginPath();

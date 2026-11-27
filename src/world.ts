@@ -9,7 +9,8 @@ import { CHUNK, ChunkField } from "./chunks.ts";
 import type { Obstacle } from "./rocks.ts";
 import type { StoneField } from "./stones.ts";
 import { TERRAIN_GLSL, glslFloat, wrapK } from "./terrain.ts";
-import { mulberry32, type Rng } from "./util.ts";
+import type { Uniform } from "./util.ts";
+import { seededRandom } from "./world/random.js";
 
 export const FOG_DENSITY = 0.024;      // haze: about 20% at 20 m, 75% at 50 m where the chunks start to end
 const SOIL_TILE = 8;                   // metres per repeat of the soil texture (250 across the world)
@@ -17,7 +18,7 @@ const GROUND_SPAN = 260;               // the ground mesh, re-centred under the 
 const GROUND_CELLS = 312;              // so a cell is 1/30 of a chunk, and re-centring never shifts the grid
 
 /** The soil: a warm brown tile of damp and dry blotches, crumbs and rootlets, drawn so it repeats seamlessly. */
-function soilCanvas(rng: Rng): HTMLCanvasElement {
+function soilCanvas(rng: Uniform): HTMLCanvasElement {
   const size = 1024, { canvas, g } = paint(size, size);
   g.fillStyle = "#6a5137";
   g.fillRect(0, 0, size, size);
@@ -106,7 +107,7 @@ export interface World {
  *   World: the world.
  */
 export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number): World {
-  const rng = mulberry32(20261126);
+  const rng = seededRandom(20261126);
 
   // sky gradient, used as the reflection environment
   const skyTop = new THREE.Color(0x9fb7cf), skyHorizon = new THREE.Color(0xd9c7a6), skyLow = new THREE.Color(0x4a3a2a);

@@ -4,7 +4,7 @@
  * over; a stone is flatter and rounder, like a water-worn pebble.
  */
 import * as THREE from "three";
-import { at, clamp, smoothstep, type Noise3, type Rng } from "./util.ts";
+import { at, clamp, smoothstep, type Noise3, type Uniform } from "./util.ts";
 
 /** Something standing on the ground that the centipede steers round: a boulder or a seedling's stem. */
 export interface Obstacle {
@@ -32,7 +32,7 @@ export interface RockShape {
  *
  * Args:
  *   noise (Noise3): the displacement and colour noise.
- *   rng (Rng): draws its proportions and turn.
+ *   rng (Uniform): draws its proportions and turn.
  *   radius (number): its size.
  *   detail (number): the icosahedron's subdivision.
  *   shape (RockShape): its height and whether it is worn.
@@ -40,7 +40,7 @@ export interface RockShape {
  * Returns:
  *   THREE.IcosahedronGeometry: the rock, indexed and uv-mapped when worn.
  */
-export function rockGeometry(noise: Noise3, rng: Rng, radius: number, detail: number,
+export function rockGeometry(noise: Noise3, rng: Uniform,radius: number, detail: number,
   shape: RockShape = {}): THREE.IcosahedronGeometry {
   const worn = shape.worn === true;
   const g = new THREE.IcosahedronGeometry(1, detail);

@@ -16,15 +16,8 @@
 import * as THREE from "three";
 import { paint } from "./canvas.ts";
 import { glslFloat, wrapK } from "./terrain.ts";
-import { at, mergePlaced, mulberry32, taperedTube, type Placed, type Rng } from "./util.ts";
-
-/** A normal sample; the clamp keeps log(0) out of a zero draw. */
-export function gaussian(rng: Rng, mean: number, sd: number): number {
-  const u1 = Math.max(rng(), 1e-7), u2 = rng();
-  return mean + Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2) * sd;
-}
-const range = (rng: Rng, a: number, b: number): number => a + (b - a) * rng();
-const integer = (rng: Rng, a: number, b: number): number => a + Math.floor(rng() * (b - a + 1));
+import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.ts";
+import { gaussian, rngFor, type Rng } from "./world/random.js";
 
 interface XZ { readonly x: number; readonly z: number }
 interface XYZ { readonly x: number; readonly y: number; readonly z: number }
@@ -98,13 +91,13 @@ function leafLayer(out: LeafSpot[], rng: Rng, blockM: number, centre: XYZ, radiu
   const grid = new LeafGrid(rule.spacing * blockM);
   for (let x = -radius; x <= radius; x++) for (let z = -radius; z <= radius; z++) {
     const d = Math.sqrt(x * x + z * z);
-    if (d > radius + range(rng, rule.radiusJitter[0], rule.radiusJitter[1])) continue;
-    const xw = centre.x + x * blockM + range(rng, -0.6, 0.6) * blockM;
-    const zw = centre.z + z * blockM + range(rng, -0.6, 0.6) * blockM;
+    if (d > radius + rng.nextNumberRange(rule.radiusJitter[0], rule.radiusJitter[1])) continue;
+    const xw = centre.x + x * blockM + rng.nextNumberRange(-0.6, 0.6) * blockM;
+    const zw = centre.z + z * blockM + rng.nextNumberRange(-0.6, 0.6) * blockM;
     if (!grid.accepts(xw, zw)) continue;
     grid.add(xw, zw);
-    const y = rule.height(centre.y, x, z, d / span) + range(rng, -rule.heightJitter, rule.heightJitter) * blockM;
-    out.push({ x: xw, y, z: zw, size: blockM * range(rng, 1.1, 1.35), accent: rng() > 0.8, from: centre });
+    const y = rule.height(centre.y, x, z, d / span) + rng.nextNumberRange(-rule.heightJitter, rule.heightJitter) * blockM;
+    out.push({ x: xw, y, z: zw, size: blockM * rng.nextNumberRange(1.1, 1.35), accent: rng.nextNumber() > 0.8, from: centre });
   }
 }
 
@@ -134,9 +127,9 @@ export function growSeedling(rng: Rng, base: THREE.Vector3, blockM: number, shap
   const mean = (shape.minTrunkHeight + shape.maxTrunkHeight) * 0.5;
   const spread = Math.max(1, (shape.maxTrunkHeight - shape.minTrunkHeight) / 6);
   const height = Math.max(1, Math.floor(Math.min(shape.maxTrunkHeight, Math.max(shape.minTrunkHeight, gaussian(rng, mean, spread))) + 0.5));
-  const thickness = blockM * (shape.trunkThickness + range(rng, -shape.trunkVariation, shape.trunkVariation));
-  const wobbleX = range(rng, -blockM * shape.trunkLean, blockM * shape.trunkLean);
-  const wobbleZ = range(rng, -blockM * shape.trunkLean, blockM * shape.trunkLean);
+  const thickness = blockM * (shape.trunkThickness + rng.nextNumberRange(-shape.trunkVariation, shape.trunkVariation));
+  const wobbleX = rng.nextNumberRange(-blockM * shape.trunkLean, blockM * shape.trunkLean);
+  const wobbleZ = rng.nextNumberRange(-blockM * shape.trunkLean, blockM * shape.trunkLean);
   // the lean grows with a power of the height (slime's is linear), so the stem curves
   const stemAt = (i: number): THREE.Vector3 => {
     const lean = Math.pow(i / height, 1.6);
@@ -146,12 +139,12 @@ export function growSeedling(rng: Rng, base: THREE.Vector3, blockM: number, shap
   for (let i = 0; i <= height; i++) stem.push(stemAt(i));
 
   const twigs: Seedling["twigs"] = [], leaves: LeafSpot[] = [];
-  const turn = rng() * Math.PI * 2;
+  const turn = rng.nextNumber() * Math.PI * 2;
   for (let i = Math.floor(height * shape.branchStartHeight); i <= height - 2; i++) {
-    if (rng() >= shape.branchChance) continue;
-    const direction = integer(rng, 1, 4);
-    const length = Math.max(1, integer(rng, shape.minBranchLength, shape.maxBranchLength));
-    const a = turn + (direction - 1) * Math.PI / 2 + range(rng, -0.45, 0.45);
+    if (rng.nextNumber() >= shape.branchChance) continue;
+    const direction = rng.nextInteger(1, 4);
+    const length = Math.max(1, rng.nextInteger(shape.minBranchLength, shape.maxBranchLength));
+    const a = turn + (direction - 1) * Math.PI / 2 + rng.nextNumberRange(-0.45, 0.45);
     const ox = Math.sin(a), oz = Math.cos(a);
     const root = stemAt(i);
     const pts = [root.clone()];
@@ -168,8 +161,8 @@ export function growSeedling(rng: Rng, base: THREE.Vector3, blockM: number, shap
 
   // the umbral canopy: a domed, slightly tilted top layer, then two narrower, lower bowls
   const top = stemAt(height);
-  const radius = Math.floor(range(rng, shape.minCanopyRadius, shape.maxCanopyRadius + 0.999));
-  const domeH = blockM * 0.5, slopeX = range(rng, -0.03, 0.03) * blockM, slopeZ = range(rng, -0.03, 0.03) * blockM;
+  const radius = Math.floor(rng.nextNumberRange(shape.minCanopyRadius, shape.maxCanopyRadius + 0.999));
+  const domeH = blockM * 0.5, slopeX = rng.nextNumberRange(-0.03, 0.03) * blockM, slopeZ = rng.nextNumberRange(-0.03, 0.03) * blockM;
   const span = Math.max(1, radius);
   leafLayer(leaves, rng, blockM, top, radius, { radiusJitter: [-0.2, 0.2], heightJitter: 0.15, spacing: 1.5,
     height: (cy, x, z, ratio) => cy + domeH * (1 - ratio ** 2) + (x * slopeX + z * slopeZ) / span });
@@ -182,7 +175,7 @@ export function growSeedling(rng: Rng, base: THREE.Vector3, blockM: number, shap
 }
 
 /** An obovate leaf with a shallowly lobed margin, petiole at the bottom, a little insect damage. */
-function leafCanvas(rng: Rng): HTMLCanvasElement {
+function leafCanvas(rng: Uniform): HTMLCanvasElement {
   const w = 192, h = 320, { canvas, g } = paint(w, h);
   const outline = (): void => {
     g.beginPath();
@@ -264,10 +257,10 @@ export interface SeedlingSet {
  *   SeedlingSet: the models and what they are drawn with.
  */
 export function seedlingModels(count: number, seed = 4242): SeedlingSet {
-  const rng = mulberry32(seed);
+  const rng = rngFor(seed);
   const blockM = 0.17;
   const twigColor = new THREE.Color(0x5e7a34);
-  const leafTex = new THREE.CanvasTexture(leafCanvas(rng));
+  const leafTex = new THREE.CanvasTexture(leafCanvas(rng.nextNumber));
   leafTex.colorSpace = THREE.SRGBColorSpace;
   const woodMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const leafMaterial = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.62 });
@@ -285,9 +278,9 @@ export function seedlingModels(count: number, seed = 4242): SeedlingSet {
     const wood = mergePlaced(parts);
     const leaves = g.leaves.map(L => {
       // each leaf points out from the crown, tipped down more the further it is from what it grows on
-      const out = Math.atan2(L.x - g.top.x, L.z - g.top.z) + (rng() - 0.5) * 0.9;
+      const out = Math.atan2(L.x - g.top.x, L.z - g.top.z) + (rng.nextNumber() - 0.5) * 0.9;
       const dist = Math.hypot(L.x - L.from.x, L.z - L.from.z);
-      e.set(0.15 + dist * 0.6 + (rng() - 0.5) * 0.4, out, (rng() - 0.5) * 0.5);
+      e.set(0.15 + dist * 0.6 + (rng.nextNumber() - 0.5) * 0.4, out, (rng.nextNumber() - 0.5) * 0.5);
       q.setFromEuler(e);
       const len = L.size * 2.7;
       return {
@@ -407,13 +400,13 @@ export interface Tuft { readonly x: number; readonly z: number; readonly r: numb
  * Args:
  *   grass (Grass): the shared material and blade.
  *   tufts (readonly Tuft[]): the tufts, in the mesh's own frame.
- *   rng (Rng): draws each blade.
+ *   rng (Uniform): draws each blade.
  *   height ((x: number, z: number) => number): the soil's height in the mesh's frame.
  *
  * Returns:
  *   THREE.InstancedMesh: one instance per blade, its bounds padded for the sway.
  */
-export function grassMesh(grass: Grass, tufts: readonly Tuft[], rng: Rng, height: (x: number, z: number) => number): THREE.InstancedMesh {
+export function grassMesh(grass: Grass, tufts: readonly Tuft[], rng: Uniform, height: (x: number, z: number) => number): THREE.InstancedMesh {
   const count = tufts.reduce((n, t) => n + t.n, 0);
   const mesh = new THREE.InstancedMesh(grass.geometry, grass.material, Math.max(count, 1));
   mesh.count = count;

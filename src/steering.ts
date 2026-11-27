@@ -10,7 +10,8 @@
  */
 import type { Obstacle } from "./rocks.ts";
 import type { Point2 } from "./trail.ts";
-import { angleDiff, clamp, makeNoise3, mulberry32, type Noise3, type Rng } from "./util.ts";
+import { angleDiff, clamp, makeNoise3, type Noise3, type Uniform } from "./util.ts";
+import { seededRandom } from "./world/random.js";
 
 export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint
 const LOOK = 2.2;                // how far ahead obstacles start to matter
@@ -50,7 +51,7 @@ export function slide(h: number, nx: number, nz: number): number {
 export class Steering {
   private readonly rocks: readonly Obstacle[];
   private readonly noise: Noise3 = makeNoise3(3);
-  private readonly rng: Rng = mulberry32(99);
+  private readonly rng: Uniform = seededRandom(99);
   state = Pace.Walk;
   private timer = 6;
   /** The intended speed. */

@@ -7,7 +7,8 @@
 import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.ts";
 import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING } from "./dimensions.ts";
-import { articleGeometry, boneGeometry, mulberry32, plateGeometry, smoothstep, taperedTube } from "./util.ts";
+import { articleGeometry, boneGeometry, plateGeometry, smoothstep, taperedTube } from "./util.ts";
+import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
 const AMBER = 0xa8784a;
@@ -19,7 +20,7 @@ const AMBER = 0xa8784a;
  * the back). Without marks it is the bump map's grain alone.
  */
 function plateCanvas(seed: number, marks: boolean): HTMLCanvasElement {
-  const rng = mulberry32(seed);
+  const rng = seededRandom(seed);
   const n = 256, { canvas, g } = paint(n, n);
   g.fillStyle = SLATE; g.fillRect(0, 0, n, n);
   // a blue sheen down the middle, darkening to the sides
@@ -66,7 +67,7 @@ function plateCanvas(seed: number, marks: boolean): HTMLCanvasElement {
  * the pale leg bases sit, and the fold between segments (one segment per tile, v = 0.5 at the joint).
  */
 function membraneCanvas(seed: number): HTMLCanvasElement {
-  const rng = mulberry32(seed);
+  const rng = seededRandom(seed);
   const w = 128, h = 256, { canvas, g } = paint(w, h);
   g.fillStyle = "#4a5466"; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 80; i++) {
