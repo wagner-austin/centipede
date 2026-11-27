@@ -1,0 +1,31 @@
+{
+  "name": "centipede",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A house centipede to walk about a forest floor on a phone, catching butterflies: three.js, strict TypeScript, tested in a real Chromium.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests scripts --max-warnings=0",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@types/three": "0.160.0",
+    "@typescript-eslint/eslint-plugin": "^8.65.0",
+    "@typescript-eslint/parser": "^8.65.0",
+    "@vitest/browser": "5.0.5",
+    "@vitest/browser-playwright": "5.0.5",
+    "@vitest/coverage-v8": "5.0.5",
+    "eslint": "^10.8.0",
+    "playwright": "1.61.0",
+    "playwright-core": "1.61.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.4",
+    "vitest": "5.0.5"
+  }
+}
