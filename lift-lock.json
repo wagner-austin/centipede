@@ -742,13 +742,19 @@
     {
       "name": "slime",
       "remote": "https://github.com/wagner-austin/slime.git",
-      "revision": "1f75345b8dde564c3c9e87ba67bb6dce7736ef95",
+      "revision": "4690d33a975726a287a727f335d0c9cbf2d562ca",
       "entries": [
         {
           "path": "scripts/chromium-launch.ts",
           "source": "scripts/chromium-launch.ts",
           "start": null,
           "sha256": "27b69404a405f1f66cb9f08bb0b4bcee06fa91a7808f21fff90eb9edfa69c930"
+        },
+        {
+          "path": "src/client/grass-blade.ts",
+          "source": "src/client/grass-blade.ts",
+          "start": null,
+          "sha256": "8a59942b8ce4f34b14ab18962b4ada63aa9f8671789a9b58218ed6506069af81"
         },
         {
           "path": "src/client/held-keys.ts",
@@ -763,10 +769,40 @@
           "sha256": "54f8b52c033c3252523fe5b181a058808775af6b19f034580a0d2575d59f5d60"
         },
         {
+          "path": "src/world/prop-blocks.ts",
+          "source": "src/world/prop-blocks.ts",
+          "start": null,
+          "sha256": "9f927783a32ecc22e38d52f6477ffb7d3c12bf36ee288598982cad84d7311db9"
+        },
+        {
           "path": "src/world/random.ts",
           "source": "src/world/random.ts",
           "start": null,
           "sha256": "9b47a0c5c06537de856e9e284126e222fdd2db23b9daf67f745945a5a7829c3b"
+        },
+        {
+          "path": "src/world/tree-canopy.ts",
+          "source": "src/world/tree-canopy.ts",
+          "start": null,
+          "sha256": "4070eb5267054fd31597a87c5b07de590b36f7e12b94f1abc06d3a699112beca"
+        },
+        {
+          "path": "src/world/tree-gen.ts",
+          "source": "src/world/tree-gen.ts",
+          "start": null,
+          "sha256": "1529c83748adced8fa6dcdb14419bbeb7551e4e78cb5ec88ef4c79b8e9c7ae24"
+        },
+        {
+          "path": "src/world/tree-shapes.ts",
+          "source": "src/world/tree-shapes.ts",
+          "start": null,
+          "sha256": "d1b7b86052fb03b21e4d56af1c5861d826668651a2c8331805fa6de166c257cb"
+        },
+        {
+          "path": "tests/client/grass-blade.test.ts",
+          "source": "tests/client/grass-blade.test.ts",
+          "start": null,
+          "sha256": "069533dac926e044574af21254b53ab590ed5e23aa2e0c8b22ef948a1891f80b"
         },
         {
           "path": "tests/world/hash.test.ts",
@@ -775,10 +811,34 @@
           "sha256": "4aedd34d7f4cdfa65a5223e0a23b201047c69742fc34aaa1d79988f08db527af"
         },
         {
+          "path": "tests/world/prop-blocks.test.ts",
+          "source": "tests/world/prop-blocks.test.ts",
+          "start": null,
+          "sha256": "63850d0e7cd334ea4421d0c10d4bff255511f36c9e73be3b6c2ac97532a1208c"
+        },
+        {
           "path": "tests/world/random.test.ts",
           "source": "tests/world/random.test.ts",
           "start": null,
           "sha256": "774ba38041e9d1c71ea0fecffe3b05fbbf429051941edc01c7a9bbd50b9accb2"
+        },
+        {
+          "path": "tests/world/tree-canopy.test.ts",
+          "source": "tests/world/tree-canopy.test.ts",
+          "start": null,
+          "sha256": "0669024cff7aeaaa998cbb9361eb5790e4ab76376539463991a375b4a8a6d998"
+        },
+        {
+          "path": "tests/world/tree-gen.test.ts",
+          "source": "tests/world/tree-gen.test.ts",
+          "start": null,
+          "sha256": "f4bd639312871f79d316514b3e527f288107dcb1cef2c00c6b04545a35cec29c"
+        },
+        {
+          "path": "tests/world/tree-shapes.test.ts",
+          "source": "tests/world/tree-shapes.test.ts",
+          "start": null,
+          "sha256": "95166b16b6b3afde5ea8a8f22e5b0cdd87819d7d29c9bbc0adf3e0d7613aee7c"
         }
       ]
     },
