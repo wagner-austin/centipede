@@ -3,14 +3,14 @@
  * body's middle.
  */
 import * as THREE from "three";
-import { clamp } from "./util.ts";
+import { clamp } from "./util.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 
 /**
  * Behind and above the tail, a little to one side: on a portrait phone the body runs up the screen,
  * all of it in view, walking away from the camera as the stick's "up" does.
  */
-export const START = { az: 2.8, el: 0.66, dist: 17 } as const;
+export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2.8, el: 0.66, dist: 17 };
 export const MIN_DIST = 0.8;
 export const MAX_DIST = 26;   // furthest pinch-out: the whole walk area with the backdrop behind it
 const MIN_EL = 0.06, MAX_EL = 1.45;

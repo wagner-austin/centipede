@@ -10,7 +10,9 @@ export function refuseExternalAction(): never {
 }
 
 /** Feed game keys into held state while preserving native navigation and text entry. */
-export function wireKeys(target: Window, held: HeldKeys): void {
+export function wireKeys(target: Window, held: HeldKeys): () => void {
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
   target.addEventListener("keydown", (event): void => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target instanceof Element) {
@@ -20,10 +22,15 @@ export function wireKeys(target: Window, held: HeldKeys): void {
     if (!["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", " "].includes(event.key.toLowerCase())) return;
     if (event.key === " " || event.key.startsWith("Arrow")) event.preventDefault();
     held.down(event.key);
-  });
-  target.addEventListener("keyup", (event): void => { held.up(event.key); });
-  target.addEventListener("focusin", (): void => { held.releaseAll(); });
-  releaseWhenInactive(target.document, (): void => { held.releaseAll(); });
+  }, options);
+  target.addEventListener("keyup", (event): void => { held.up(event.key); }, options);
+  target.addEventListener("focusin", (): void => { held.releaseAll(); }, options);
+  const releaseLifecycle = releaseWhenInactive(target.document, (): void => { held.releaseAll(); });
+  return (): void => {
+    controller.abort();
+    releaseLifecycle();
+    held.releaseAll();
+  };
 }
 
 /** A screen-space push: right and down positive, strength from zero to one. */
