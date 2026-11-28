@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
-import { ankleInboard, ankleRise, hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "./leg-pose.js";
+import { ankleInboard, ankleRise, hipOf, hipOn, keepUnfolded, legInside, placeTarsus, poseLeg, type LegPose } from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -455,6 +455,8 @@ export class Gait {
     leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004) + rise;
     // the reach is judged at the lifted height, then the foot is kept off whatever it was pulled over
     this.pullIn(leg, leg.foot, 1);
+    // and kept from folding the leg tighter than a landing may (keepUnfolded)
+    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _reachHip), leg.foot, _target, FOLD_LAND);
     leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004 + rise * 0.5);
   }
 }
