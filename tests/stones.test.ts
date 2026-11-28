@@ -4,7 +4,8 @@
  * stone here is a flat square plateau, whose every height is known without running the code.
  */
 import { describe, expect, test } from "vitest";
-import { StoneField, rasterTop, sample, stoneShape } from "../src/stones.js";
+import { rasterTop, sample } from "../src/grid.js";
+import { StoneField, stoneShape } from "../src/stones.js";
 import { terrainHeight } from "../src/terrain.js";
 import { at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";

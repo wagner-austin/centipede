@@ -8,13 +8,27 @@ import { describe, expect, test } from "vitest";
 import { trianglesAt } from "../src/rocks.js";
 import { StoneField } from "../src/stones.js";
 import { Trail } from "../src/trail.js";
-import { at, mergePlaced, setBone } from "../src/util.js";
+import { at, atF32, atI32, atNum, atU32, mergePlaced, setBone } from "../src/util.js";
 
 describe("at", () => {
   test("gives the element at an index and names an index that holds none", () => {
     expect(at(["a", "b"], 1)).toBe("b");
     expect(() => at(["a", "b"], 2)).toThrow("INDEX_OUT_OF_RANGE: index 2 of a list of 2");
     expect(() => at(new Float32Array(3), -1)).toThrow("INDEX_OUT_OF_RANGE: index -1 of a list of 3");
+  });
+
+  test("for each typed array the bark search reads, gives its element and names an index that holds none, as at does", () => {
+    // 0.1 is held exactly by an array of numbers, 0.5 by a Float32Array, -7 by an Int32Array, 2^32 - 1
+    // (its largest) by a Uint32Array
+    expect([atNum([3, 0.1], 1), atF32(Float32Array.of(0.5, 2), 0), atI32(Int32Array.of(-7, 2), 0), atU32(Uint32Array.of(1, 2 ** 32 - 1), 1)])
+      .toStrictEqual([0.1, 0.5, -7, 2 ** 32 - 1]);
+    for (const i of [-1, 2, 1.5]) {
+      const named = `INDEX_OUT_OF_RANGE: index ${i} of a list of 2`;
+      expect(() => atNum([0, 0], i)).toThrow(named);
+      expect(() => atF32(new Float32Array(2), i)).toThrow(named);
+      expect(() => atI32(new Int32Array(2), i)).toThrow(named);
+      expect(() => atU32(new Uint32Array(2), i)).toThrow(named);
+    }
   });
 });
 

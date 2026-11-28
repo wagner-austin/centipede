@@ -7,7 +7,7 @@
  * (its closed form); and bilinear sampling reproduces a linear field exactly.
  */
 import { describe, expect, test } from "vitest";
-import { blur, dilate, rasterTop, sample, slopeLimit } from "../src/stones.js";
+import { blur, dilate, rasterTop, sample, slopeLimit } from "../src/grid.js";
 import { at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -72,6 +72,20 @@ describe("rasterTop at its tolerances", () => {
   test.each(cases)("a centre exactly a millionth outside in %s still counts, and two millionths out does not", (_, tris, ox, oz, farOx, farOz) => {
     expect(at(rasterTop(tris, ox, oz, 1, 2e-6), 0)).toBeCloseTo(0.25, 6);
     expect(at(rasterTop(tris, farOx, farOz, 1, 2e-6), 0)).toBe(NONE);
+  });
+
+  // the same right triangle in its own order, and a centre half a millionth past each side of its box:
+  // within the millionth of the triangle's weights, so only the box keeps it out
+  const box = [
+    ["least x", -5e-7, 0.25], ["greatest x", 1 + 5e-7, 2.5e-7], ["least z", 0.25, -5e-7], ["greatest z", 2.5e-7, 1 + 5e-7],
+  ] as const;
+
+  test.each(box)("a centre past the triangle's %s is not covered, though within its weights' millionth", (_, x, z) => {
+    // the weights of (x, z) in (0,0), (1,0), (0,1), worked from the triangle: 1 - x - z, x and z
+    expect(Math.min(1 - x - z, x, z)).toBeGreaterThan(-1e-6);
+    const tris = right([[0, 0], [1, 0], [0, 1]]);
+    // one cell of 2e-6 whose centre is (x, z)
+    expect(at(rasterTop(tris, x - 1e-6, z - 1e-6, 1, 2e-6), 0)).toBe(NONE);
   });
 
   test("a sliver standing nearly on edge covers the centres along its footprint at its own height", () => {
