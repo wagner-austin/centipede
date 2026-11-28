@@ -36,6 +36,7 @@ export class Body {
     this.rocks = rocks;
     this.trail = new Trail(0, 0, 0, ground);
     this.refreshPoses();
+    this.findNearRocks();
   }
 
   /** Segment i's pose. */
@@ -54,7 +55,12 @@ export class Body {
     }
   }
 
-  /** Gather the boulders and stems within a long leg's reach of the body. */
+  /**
+   * Gather the boulders and stems within a long leg's reach of the body: every obstacle a foot, a
+   * landing spot or a leg can meet, so the push-offs and the collision test read these alone, not the
+   * world's every obstacle (some 230 of them, which the push-offs once looped over for each of the
+   * ninety-odd feet and spots a frame moves; board task a77014ca).
+   */
   findNearRocks(): void {
     const mid = this.seg(Math.floor(SEGMENTS / 2));
     this.nearRocks.length = 0;
@@ -67,9 +73,9 @@ export class Body {
     return this.nearRocks.some(r => p.y < rockTopAt(r, p.x, p.z) + 0.006);
   }
 
-  /** Slide a point horizontally out of any obstacle's footprint. */
+  /** Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. */
   offRocks(p: THREE.Vector3): void {
-    for (const r of this.rocks) {
+    for (const r of this.nearRocks) {
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;
       if (d < min) { p.x = r.x + (dx / d) * min; p.z = r.z + (dz / d) * min; }
     }
@@ -89,7 +95,7 @@ export class Body {
    *   reach (number): how far from the hip, along the ground, the point may lie.
    */
   offRocksWithin(p: THREE.Vector3, hip: THREE.Vector3, reach: number): void {
-    for (const r of this.rocks) {
+    for (const r of this.nearRocks) {
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;
       if (d >= min) continue;
       // angles round the centre from the direction of the hip: the point's, and the most the edge

@@ -102,6 +102,11 @@ const _trial: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
 export class Gait {
   private readonly body: Body;
   readonly legs: Leg[] = [];
+  /**
+   * The shift (of LANDING_SHIFTS) each swing found a foothold at on its first step, which it aims at
+   * until touchdown (swing). Keyed by the swing itself, so a new swing is judged afresh.
+   */
+  private readonly aims = new WeakMap<Swinging, number>();
 
   /**
    * Every leg standing, wave-ordered, as for a body at rest: each foot where a step p cycles into its
@@ -239,17 +244,39 @@ export class Gait {
    *   boolean: whether out is a foothold (see standable).
    */
   landingSpot(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): boolean {
-    const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS);
+    return this.search(leg, remaining, S, D, out) !== null;
+  }
+
+  /**
+   * landingSpot's search, answering which of LANDING_SHIFTS it chose.
+   *
+   * Returns:
+   *   number | null: the shift, in strides, of the foothold written to out, or null when none of the
+   *   spots is one and out holds the leg's own spot.
+   */
+  private search(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): number | null {
     for (const shift of LANDING_SHIFTS) {
-      this.neutralFoot(leg.i, leg.side, s + shift * S, _try);
-      this.pullIn(leg, _try, LAND_REACH);
-      _try.y = this.body.ground.surface(_try.x, _try.z) + 0.004;
-      if (this.standableThrough(leg, remaining, S, D, _try)) { out.copy(_try); return true; }
+      if (this.standableThrough(leg, remaining, S, D, this.spotAt(leg, remaining, S, D, shift, _try))) {
+        out.copy(_try);
+        return shift;
+      }
     }
+    this.spotAt(leg, remaining, S, D, 0, out);
+    return null;
+  }
+
+  /**
+   * Where the spot `shift` strides along the body lies for a foot coming down `remaining` step cycles
+   * from now: ahead of its neutral spot by what the body covers meanwhile and the reach bias, drawn in
+   * to LAND_REACH, off the rocks and on the surface. Its position alone: whether it is a foothold is
+   * standableThrough's question.
+   */
+  private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3): THREE.Vector3 {
+    const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
     this.neutralFoot(leg.i, leg.side, s, out);
     this.pullIn(leg, out, LAND_REACH);
     out.y = this.body.ground.surface(out.x, out.z) + 0.004;
-    return false;
+    return out;
   }
 
   /**
@@ -392,22 +419,32 @@ export class Gait {
    * A swinging foot follows its arc toward the landing spot, and plants when its swing is done; a foot
    * with no foothold to come down on is not set down but swings again, held up, until the body has
    * carried it to one, each such swing counted.
+   *
+   * The full search (landingSpot), which judges each spot through the whole stance it would carry,
+   * runs on a swing's first step and at touchdown, where its answer decides where the foot lands.
+   * Between them the arc only needs somewhere to head for, so it aims at the spot of the shift the
+   * first search chose, moved on with the body; a swing that found no foothold searches every step
+   * until it does. Searching every step cost each swinging leg the search three times a frame at
+   * TEMPO 3, most of the walking frame (board task a77014ca).
    */
   private swing(leg: Leg, swinging: Swinging, S: number, D: number, swingH: number, stats: BugStats): void {
     const ground = this.body.ground;
     let sw = swinging;
-    const foothold = this.landingSpot(leg, Math.max(sw.end - leg.p, 0), S, D, _target);
-    if (leg.p >= sw.end && foothold) {
-      leg.foot.copy(_target);
-      leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
-      return;
-    }
-    if (leg.p >= sw.end) {
-      stats.missedFootholds++;
-      leg.lift.copy(leg.foot);
-      sw = { kind: "swinging", start: leg.p, end: leg.p + RESWING * (1 - D) };
-      leg.step = sw;
-    }
+    const remaining = Math.max(sw.end - leg.p, 0), aim = this.aims.get(sw);
+    if (leg.p >= sw.end || aim === undefined) {
+      const found = this.search(leg, remaining, S, D, _target);
+      if (leg.p >= sw.end && found !== null) {
+        leg.foot.copy(_target);
+        leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
+        return;
+      }
+      if (leg.p >= sw.end) {
+        stats.missedFootholds++;
+        leg.lift.copy(leg.foot);
+        sw = { kind: "swinging", start: leg.p, end: leg.p + RESWING * (1 - D) };
+        leg.step = sw;
+      } else if (found !== null) this.aims.set(sw, found);
+    } else this.spotAt(leg, remaining, S, D, aim, _target);
     // a swing starts at its leg's phase, which only grows, and its end has not been reached: in [0, 1)
     const t = (leg.p - sw.start) / (sw.end - sw.start);
     const clear = this.stepClearance(leg, _target);
