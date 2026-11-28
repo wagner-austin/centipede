@@ -17,34 +17,22 @@ import { buildModel } from "../../src/model.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import { writeLegs } from "../../src/skeleton.js";
 import { newStats } from "../../src/stats.js";
-import { makeGame } from "./page.js";
+import { BERTH, boulderBeside } from "./boulders.js";
+import { legAt, makeGame } from "./page.js";
 
 const DT = 1 / 60;
 /** Run for this many of the centipede's own seconds, TEMPO of which pass in each second of the wall clock. */
 const live = (g: Game, own: number): void => { for (let k = 0; k < Math.round(own / TEMPO / DT); k++) g.tick(DT); };
 // the rules the gait states: a step lands within 0.96 of its reach, a planted foot past 0.995 is forced
 // to step, a foothold folds its leg no tighter than a tenth of the way from fully folded to straight,
-// a foot keeps 0.035 off a boulder's footprint, and a foot finding no foothold swings again over half a swing
-const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, BERTH = 0.035, RESWING = 0.5;
+// and a foot finding no foothold swings again over half a swing
+const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, RESWING = 0.5;
 // where a foot is set down instead of its own spot, in strides along the body: ahead first, then behind
 const SHIFTS = [0, -0.25, 0.25, -0.5, 0.5];
 const _v = new THREE.Vector3();
 
-function legAt(g: Game, i: number, side: number): Leg {
-  const leg = g.bug.gait.legs.find(l => l.i === i && l.side === side);
-  if (leg === undefined) throw new Error(`no leg ${i}/${side}`);
-  return leg;
-}
-
-/** A flat-topped boulder `height` tall and of radius r, centred so its kept-off edge is `edge` from the hip toward `toward`. */
-function boulderBeside(g: Game, leg: Leg, toward: THREE.Vector3, edge: number, r: number, height: number): Obstacle {
-  const dx = toward.x - leg.hip.x, dz = toward.z - leg.hip.z, d = Math.hypot(dx, dz), out = edge + BERTH + r;
-  const x = leg.hip.x + (dx / d) * out, z = leg.hip.z + (dz / d) * out;
-  const rock: Obstacle = { kind: "rock", x, z, y: g.world.ground.surface(x, z), r, env: new Float32Array(8).fill(height) };
-  g.world.rocks.push(rock);
-  g.bug.body.findNearRocks();
-  return rock;
-}
+/** Which step the leg is in, read afresh (an update called meanwhile may have changed it). */
+const stepOf = (leg: Leg): Leg["step"]["kind"] => leg.step.kind;
 
 /** Each spot tried, worked here from the neutral foothold: pushed straight out to the boulder's kept-off edge and stood on the ground. */
 function triedSpots(g: Game, leg: Leg, rock: Obstacle): THREE.Vector3[] {
@@ -133,21 +121,20 @@ describe("beside a tall boulder", () => {
     expect(own.x).toBeCloseTo(ownTried.x, 9);
     expect(own.z).toBeCloseTo(ownTried.z, 9);
     // a swing that has just ended there
-    leg.planted = false;
     leg.lift.copy(leg.foot);
-    leg.swingStart = leg.p - 0.2;
-    leg.swingEnd = leg.p;
+    leg.step = { kind: "swinging", start: leg.p - 0.2, end: leg.p };
     const stats = newStats();
     g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
-    expect(leg.planted).toBe(false);
+    const again = leg.step;
+    if (again.kind !== "swinging") throw new Error(`the foot came down: ${again.kind}`);
     expect(stats.missedFootholds).toBe(1);
-    expect(leg.swingStart).toBe(leg.p);
-    expect(leg.swingEnd - leg.p).toBeCloseTo(RESWING * (1 - D), 12);
+    expect(again.start).toBe(leg.p);
+    expect(again.end - leg.p).toBeCloseTo(RESWING * (1 - D), 12);
     // the boulder gone, the next swing to end sets the foot down where the drawn leg is clear
     g.world.rocks.splice(g.world.rocks.indexOf(rock), 1);
     g.bug.body.findNearRocks();
-    for (let k = 0; k < 60 && !leg.planted; k++) g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
-    expect(leg.planted).toBe(true);
+    for (let k = 0; k < 60 && stepOf(leg) !== "planted"; k++) g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
+    expect(stepOf(leg)).toBe("planted");
     expect(stats.missedFootholds).toBe(1);
     expect(unfit(g, leg, leg.foot)).toBe(false);
   });

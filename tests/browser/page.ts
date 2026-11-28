@@ -8,6 +8,7 @@ import { afterEach } from "vitest";
 import { HapticService } from "../../src/services/HapticService.js";
 import { buildHapticDeps } from "../../src/services/production-hooks.js";
 import { Game } from "../../src/game.js";
+import type { Leg } from "../../src/gait.js";
 import { BrowserStore, STORE_KEY, type CollectionStore } from "../../src/store.js";
 
 const games = new Set<Game>();
@@ -40,4 +41,11 @@ export function makeGame(store?: CollectionStore): Game {
   const game = new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true });
   games.add(game);
   return game;
+}
+
+/** The game's walking leg on segment i and side side (-1 left, 1 right). */
+export function legAt(g: Game, i: number, side: number): Leg {
+  const leg = g.bug.gait.legs.find(l => l.i === i && l.side === side);
+  if (leg === undefined) throw new Error(`no leg ${i}/${side}`);
+  return leg;
 }

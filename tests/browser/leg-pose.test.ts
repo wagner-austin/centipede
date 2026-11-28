@@ -9,11 +9,10 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { LEG, legScale } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
-import type { Leg } from "../../src/gait.js";
 import { TARSUS_SLOPE, hipOf, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import { seededRandom } from "../../src/world/random.js";
-import { makeGame } from "./page.js";
+import { legAt, makeGame } from "./page.js";
 
 // where along femur and tibia a leg is tested: measure.ts's third, two thirds and whole way, and the femur's middle
 const ALONG = [0.35, 0.5, 0.7, 1];
@@ -21,12 +20,6 @@ const ALONG = [0.35, 0.5, 0.7, 1];
 const WHISKER = 0.006;
 
 const newPose = (): LegPose => ({ knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() });
-
-function legOf(g: Game, i: number, side: number): Leg {
-  const leg = g.bug.gait.legs.find(l => l.i === i && l.side === side);
-  if (leg === undefined) throw new Error(`no leg ${i}/${side}`);
-  return leg;
-}
 
 /** The ankle the tarsus puts down on `foot`, before any drawing in, and its outward direction. */
 function tarsusOn(i: number, hip: THREE.Vector3, foot: THREE.Vector3): LegPose {
@@ -58,7 +51,7 @@ describe("a leg posed on a foothold", () => {
   test("over generated footholds keeps its femur's length, meets the ankle with its tibia where both reach, and draws a far ankle in", () => {
     const g = makeGame();
     g.bug.update(1e-6);
-    const leg = legOf(g, 8, 1), hip = hipOf(g.bug.body, 8, 1, new THREE.Vector3());
+    const leg = legAt(g, 8, 1), hip = hipOf(g.bug.body, 8, 1, new THREE.Vector3());
     const ls = legScale(8), a = LEG.femur * ls, b = LEG.tibia * ls, rnd = seededRandom(7);
     let close = 0, between = 0, far = 0;
     for (let n = 0; n < 400; n++) {
@@ -125,7 +118,7 @@ describe("a leg dipping into a boulder", () => {
   test("only at its femur's middle is caught", () => {
     const g = makeGame();
     g.bug.update(1e-6);
-    const leg = legOf(g, 8, 1), hip = hipOf(g.bug.body, 8, 1, new THREE.Vector3());
+    const leg = legAt(g, 8, 1), hip = hipOf(g.bug.body, 8, 1, new THREE.Vector3());
     // far out, so the femur slopes and its tested points stand apart: square under the hip it would be near upright
     const foot = new THREE.Vector3(hip.x + 1.4, 0, hip.z);
     foot.y = g.world.ground.surface(foot.x, foot.z) + 0.004;

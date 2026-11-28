@@ -37,12 +37,12 @@ describe("a raised leg", () => {
     const g = makeGame();
     g.press.rear = true;
     run(g, 1.5);
-    const leg = g.bug.gait.legs.find(l => l.aerial);
+    const leg = g.bug.gait.legs.find(l => l.step.kind === "aerial");
     if (leg === undefined) throw new Error("rearing raised no leg");
     leg.foot.set(leg.foot.x + Math.sign(leg.side) * 3, leg.foot.y + 1, leg.foot.z);
     g.tick(DT);
     const whole = (LEG.femur + LEG.tibia + LEG.tarsus) * legScale(leg.i);
-    expect(leg.aerial).toBe(true);
+    expect(leg.step.kind).toBe("aerial");
     expect(leg.foot.distanceTo(leg.hip)).toBeLessThan(whole);
   });
 });
@@ -52,9 +52,9 @@ describe("the gait's push", () => {
     const g = makeGame();
     run(g, 0.5);
     const gait = g.bug.gait;
-    for (const leg of gait.legs) leg.planted = false;
+    for (const leg of gait.legs) leg.step = { kind: "swinging", start: leg.p, end: leg.p + 0.3 };
     expect(gait.propulsion(0.6)).toBe(0);
-    for (const leg of gait.legs) { leg.planted = true; leg.aerial = false; }
+    for (const leg of gait.legs) leg.step = { kind: "planted", cycle: Math.floor(leg.p) };
     expect(gait.propulsion(0.6)).toBeGreaterThan(0);
   });
 });

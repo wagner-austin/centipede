@@ -64,6 +64,21 @@ describe("measure", () => {
     expect(resting.kneeInRock).toBe(0);
   });
 
+  test("a raised leg is counted as a raised frame and kept out of the feet's ground clearance, and a planted one is not", () => {
+    const g = walked();
+    const legs = legsOf(g), standing = newStats();
+    measure(standing, g.bug.body, legs, null);
+    expect(standing.aerialFrames).toBe(0);
+    // three legs raised, one of them pushed far into the ground, where a planted foot's clearance would read it
+    for (const k of [0, 1, 2]) at(legs, k).step = { kind: "aerial" };
+    at(legs, 0).foot.y -= 5;
+    const raised = newStats();
+    measure(raised, g.bug.body, legs, null);
+    expect(raised.aerialFrames).toBe(3);
+    const ground = g.world.ground;
+    expect(raised.minFootGround).toBe(Math.min(...legs.slice(3).map(l => l.foot.y - ground.surface(l.foot.x, l.foot.z))));
+  });
+
   test("a head off at infinity is counted not finite", () => {
     const g = walked();
     const s = newStats();

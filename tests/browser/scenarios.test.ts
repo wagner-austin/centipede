@@ -93,10 +93,10 @@ describe("the player driving", () => {
     live(g, 2);
     expect(g.bug.steer.v).toBeLessThanOrEqual(BASE_SPEED * REAR_CREEP + 1e-9);
     // the raised front's legs are held up off the ground, and come back down when it lowers
-    expect(g.bug.gait.legs.some(l => l.aerial)).toBe(true);
+    expect(g.bug.gait.legs.some(l => l.step.kind === "aerial")).toBe(true);
     g.press.rear = false;
     live(g, 2);
-    expect(g.bug.gait.legs.some(l => l.aerial)).toBe(false);
+    expect(g.bug.gait.legs.some(l => l.step.kind === "aerial")).toBe(false);
     expect(g.bug.stats.aerialFrames).toBeGreaterThan(0);
     expect(g.bug.stats.legInSurface).toBe(0);
   });
