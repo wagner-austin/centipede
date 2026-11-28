@@ -1,4 +1,4 @@
-.PHONY: lint test check build lift-refresh
+.PHONY: lint test mutation check build lift-refresh
 
 # The repo's scripts are TypeScript modules, each exporting `main(root)`. Node cannot import them as they
 # stand (their imports name `.js` files), so each is bundled to .scratch/ first, packages left external
@@ -22,7 +22,19 @@ test:
 	npx playwright install chromium
 	npx vitest run --coverage
 
-check: lint test
+# The shared StrykerJS mutation step over the src lines this commit adds against origin/main, run from
+# the MCPs companion checkout beside this one (mcp-shared/src/mutation, MCPs board task ebf8750b), so no
+# copy of it lives here. No maketools check lock runs this check, so the step is lease-bounded: it holds
+# itself to MUTATION_BOUND_SECONDS, below the fleet lease, and sizes StrykerJS from the fleet project
+# centipede's registry row. maketools' mutation-tests chooses its tests, those the commit adds or
+# changes and those beside each changed source, with scripts/make/project-roots.json declaring this
+# repository one project at its root. Every mutant that survives fails the check.
+MCPS ?= ../MCPs
+MUTATION_BOUND_SECONDS := 900
+mutation:
+	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts lease-bounded --bound-seconds $(MUTATION_BOUND_SECONDS) --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
+
+check: lint test mutation
 	@echo "=== ALL CHECKS PASSED ==="
 
 # The page and its bundle into dist/, for the phone.
