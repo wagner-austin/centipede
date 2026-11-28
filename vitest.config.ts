@@ -4,6 +4,7 @@ import type { BrowserConfigOptions } from "vitest/node";
 
 import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
 import { cameraPointer } from "./tests/boot/_camera-pointer-command.js";
+import { ASSETS_INCLUDE } from "./vite.config.js";
 
 /**
  * The Chromium every browser test runs in: headless, through Playwright, on the machine's GPU with the
@@ -31,9 +32,11 @@ export const chromium: BrowserConfigOptions = {
  * A ``*.timing.test.ts`` file is left out: it times the game's own code, which coverage and the
  * mutation step's instrumentation both slow, so it runs under ``vitest.timing.config.ts``.
  *
- * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``.
+ * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``. The
+ * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
  */
 export default defineConfig({
+  assetsInclude: ASSETS_INCLUDE,
   test: {
     testTimeout: 120_000,
     hookTimeout: 120_000,

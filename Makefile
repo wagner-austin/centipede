@@ -1,4 +1,4 @@
-.PHONY: lint test test-timing mutation check build lift-refresh
+.PHONY: lint test test-timing mutation check build lift-refresh trees-import
 
 # The repo's scripts are TypeScript modules, each exporting `main(root)`. Node cannot import them as they
 # stand (their imports name `.js` files), so each is bundled to .scratch/ first, packages left external
@@ -47,6 +47,13 @@ check: lint test-timing test mutation
 # The page and its bundle into dist/, for the phone.
 build:
 	npx vite build
+
+# Download the scanned trees Poly Haven serves (scripts/tree-scans.ts), check each file's pinned md5,
+# and write the trunk meshes, their textures and src/assets/trees/lock.json (scripts/trees-import.ts).
+trees-import:
+	$(call bundle-script,trees-import)
+	$(call bundle-script,tree-scans)
+	node --input-type=module -e "const r = await import('./.scratch/trees-import.mjs'); const s = await import('./.scratch/tree-scans.mjs'); process.exitCode = await r.main(process.cwd(), s.TREE_SCANS, s.BARK_DETAIL);"
 
 # Re-verify every lifted file against each upstream at a named, published revision and rewrite
 # lift-lock.json: `make lift-refresh REVISIONS=mcps=<sha>,slime=<sha>,idle=<sha>`. Every upstream is
