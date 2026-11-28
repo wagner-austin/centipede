@@ -10,6 +10,27 @@ little if the centipede is on the leaf?"
 
 Before a Claude worker builds any part, a Codex session reviews and audits it.
 
+**Revision 4** replaces the procedural trunk and roots with scanned real trees. The operator opened
+the procedural build on the S23 on 2026-11-28 and said: "this looks lnothing like a tree? its like
+got random ridges that look terrible, its white? why cant we get a good quality tree moxel nad blow
+it up ?" Given a scan or slime's blocky tree, he chose: "i want relaistic tree". He rejected a
+Sketchfab oak scan ("looks like garbo sorru. what about these :
+https://polyhaven.com/models/nature/trees"). Shown two Poly Haven trees rendered at true scale
+beside a centipede stand-in, and asked whether to scale them to ancient-oak size, he answered:
+"mized. and ya true size".
+
+The sections changed are One shape, Stage one's Shape, the Decided tables, Traversal, the mesh and
+draw budgets, the fixed routes and Tests. Renders of the first scanned build through the real Game
+changed three things more: placement (four trees on a 1000-unit grid, the start tree stood by its
+nearest bark), the haze and far plane, and the soil line. The operator's request of 2026-11-28 added
+close-up bark and the soil blend (all in "Revision 4: what the scan sets"), and the ground and gravel
+work of board task cf298996 (src/ground-mesh.ts, src/gravel-detail.ts) is integrated beside it. The
+frame-time pass mark and stages two and three stand as they were.
+
+**Revision 3** records stage one's sources, chosen values, tolerances and budgets before their
+checks are built (section "Stage one, decided"), as the Codex PASS on board task c62be94a asked,
+and makes its two corrections: the far plane's owner, and the oracle sentence.
+
 **Revision 2** takes in:
 - Codex review 5085c545 and the source audit on board task 0f95df09's thread;
 - the operator's follow-up, recorded on 85ccf7b7's thread.
@@ -25,7 +46,10 @@ The code labels its unit a metre, but the centipede sets the scale. The body is 
 SPACING 0.27 times 15 segments, plus the head (src/dimensions.ts). An adult house centipede's body is
 about 3 cm, so 1 unit is about 0.75 cm, and the arithmetic below is conditional on that.
 
-The species are English oak (Quercus robur) and sycamore maple (Acer pseudoplatanus).
+Revisions 1 to 3 named the species English oak (Quercus robur) and sycamore maple (Acer
+pseudoplatanus). Since revision 4 the trees are two scans of neither, the operator's choice (Stage
+one, Shape), at the ancient-oak girth. The table is kept as revision 1 wrote it, for the record; its
+leaf row is stage three's.
 
 | Thing | Value | Units | Kind |
 |---|---|---|---|
@@ -49,7 +73,8 @@ Three separate facts, stated apart:
 - **Fog.** Exponential-squared with density 0.012 (src/world.ts). Using three.js's fog_fragment
   formula, the blend at 50 units is 1 - exp(-(0.012 x 50)^2), about 30%. That leaves 70% of the scene
   showing, so 50 units is not a cutoff. At 150 units the blend is about 96%.
-- **Camera far plane.** Read from src/camera.ts and stated in the task before LOD distances are set.
+- **Camera far plane.** Constructed in src/game.ts (the PerspectiveCamera's far argument): 160 units
+  until revision 4, which moves it to 480 with the trees' load margin ("Revision 4: what the scan sets").
 
 A trunk 200 units across is a curved bark cliff beside the centipede. The crown is out of sight from
 the ground, but not once the centipede climbs toward the branches: climbing needs near detail up
@@ -58,56 +83,77 @@ there too, so "never seen" cannot mean "never built".
 ## One shape for drawing and for contact
 
 Every query a foot, leg, body, antenna, butterfly or camera makes against a tree answers from one
-authoritative tree shape. The meshes that are drawn are generated from that same shape. Contact
-never uses a second, simplified copy that can drift from what is drawn.
+authoritative tree shape. Contact never uses a second, simplified copy that can drift from what is
+drawn.
+
+Since revision 4 that shape is a scanned trunk mesh (Stage one, Shape), placed, turned and scaled
+per tree. The drawn meshes are that mesh. The contact grids
+(surface height, steep-face walls, distance to them) are derived from it when a tree loads, by the
+grid rasterizer, dilation and slope limit src/stones.ts already uses for stones, lifted into a
+module both share rather than copied. Nothing about the trunk's shape is written down twice.
 
 - **Stage one (trees).** The query answers what today's height-based contract asks: surface height
-  under a point, and whether a point is inside. It also answers a point's distance to bark, which
-  the tests use as their oracle.
+  under a point, and whether a point is inside. These production queries are never the tests'
+  oracle: contact is judged against the delivered meshes, read back from their geometry (Tests).
 - **Stage two (climbing).** The query returns a local contact point, the surface normal and a stable
-  surface identity (which root, trunk band or branch). The normal can point any way, downward
+  surface identity (which trunk part, limb or branch). The normal can point any way, downward
   included.
 
 A scalar world-Y height cannot describe a vertical trunk or an undercut. So the stage-one contract is
 a restricted view of the shape, never the shape itself.
 
-## Stage one: the trees (board task, refiled from 0f95df09)
+## Stage one: the trees (board task d393dcda, refiled from c62be94a and 0f95df09)
 
 1. **Placement.**
    - Trees are wider than chunks, so they are placed at world level: a few per world, from
      WORLD_SEED on a coarse grid that wraps like everything else.
    - Each tree keeps a stable identity across the wrap and chunk reloads, with no duplicate and no
      vanishing contact.
-   - Chunks place no boulder, stone, tuft or seedling inside any tree's extent, roots included.
-     Butterflies spawn, rest and fly outside bark.
-   - Clearance from the start (fromStart) is measured from the whole root extent, not the trunk
-     centre.
-2. **Shape.**
-   - A seeded generator makes an oak or a sycamore maple: a twisting trunk and a flared base.
-   - Buttress roots: their sides are steep faces, and each has a traversable ramp where it runs into
-     the floor.
-   - Large twisting branches fork from the trunk.
-   - Furrows are in the geometry near the ground and in the normal map higher up.
+   - Chunks place no boulder, stone, tuft or seedling on any tree's bark. Butterflies spawn, rest
+     and fly outside bark.
+   - Clearance from the start (fromStart) is measured from every cell of a tree's bark, not the
+     trunk's centre.
+2. **Shape (revision 4: scanned trunks).**
+   - The trunks are Poly Haven's Island Tree 01 and Island Tree 02: scanned by Rob Tuytel, cleaned
+     up by Rico Cilliers, released CC0 (polyhaven.com/a/island_tree_01, /a/island_tree_02). Each
+     glTF holds three meshes: the trunk with its main limbs (19,345 and 15,219 vertices), the
+     branches, and the leaves.
+   - A script under scripts/ downloads each tree's glTF by its Poly Haven files hash and checks
+     every file's size. It writes the committed asset: the trunk mesh in a plain binary of positions
+     in metres, normals, UVs and indices, its diffuse, normal and ARM textures, and a manifest with
+     the source URLs, the files hash and each output's sha256. The conversion repeats from the
+     download, and nothing is edited by hand.
+   - The game decodes the trunk binary when it builds, so contact exists from the first frame.
+     Textures load as images and only change how the bark looks.
+   - The two trees alternate through the world, each at its own seeded turn and scale.
+   - The branch and leaf meshes are not shipped in stage one. From the floor, at this scale, they
+     sit above the far plane. They come with climbing, which also has to face that a crown at this
+     scale is wider than the 2000-unit world.
+   - These trees are not oaks or maples (Poly Haven has neither). The operator chose them, so A1's
+     species and the RHS height ranges no longer describe the trees. The ancient-oak girth range
+     stays as the scale target.
 3. **Traversal before climbing.**
-   - Roots 40 to 80 units high are 10 to 20 body lengths. The centipede crosses them by their ramps
-     and goes round their steep faces. The route rules are stated numerically: the steepest slope
-     the gait stands on, and the clearance kept.
+   - The scanned trunks are steep from the soil up (Traversal (revision 4)): the centipede walks
+     the soil round them. The route rules are stated numerically: the steepest slope the gait
+     stands on, and the clearance kept.
    - The trunk is an obstacle the head steers round, as boulders are (src/steering.ts), until
      climbing exists.
 4. **Parts and culling.**
    - Near bark is split by height and around the circumference. Height bands alone would leave a
      mesh and bound about 200 units wide around each band.
-   - Long roots and branches are split by length where their bounds would otherwise span the view.
-   - The crown is one far shape.
-   - Bark is one-sided (FrontSide, three.js's default back-face culling); only leaf cards are
-     two-sided.
+   - Limbs are split along their length, by rings outward (Mesh and draw budgets), where their
+     bounds would otherwise span the view.
+   - Stage one ships the four scanned trunks with their main limbs and no crown: the scans' branch
+     and leaf meshes come with stages two and three.
+   - Bark is one-sided (FrontSide, three.js's default back-face culling); only stage three's leaf
+     cards may be two-sided.
    - A draw-call and resident-geometry budget is set before building, since tiny parts cost too.
    - Seams between parts are continuous. Detail transitions are checked for popping at the real fog
      and far-plane settings.
    - Occlusion culling, which three.js lacks, is built only if the frame-time measurement shows it
      is needed.
 5. **The camera at the bark cliff.**
-   - The camera keeps the centipede in view beside a trunk and between roots, never inside bark.
+   - The camera keeps the centipede in view beside a trunk and facing it, never inside bark.
 
 ### Measured frame time on the S23
 
@@ -121,7 +167,7 @@ Fixed conditions:
 What is reported: median and 95th-percentile frame time, draw calls and triangles. These scenes are
 measured:
 - open floor (the baseline);
-- a root close-up;
+- a close-up of a trunk's foot (revision 1's root close-up);
 - several trees in view;
 - a chunk crossing beside a tree.
 
@@ -129,7 +175,204 @@ The pass mark is set before building:
 - 95th percentile at or under 33.3 ms;
 - median no more than 10% over the published build's on the open-floor route.
 
-## Stage two: climbing, upside down included (board task, refiled from 85ccf7b7)
+## Stage one, decided (revision 3, before any check is built)
+
+### Sourced dimensions, tested against these ranges
+
+Converted at 1 unit = 0.75 cm. Girth is read from the delivered trunk mesh as a tape reads it: the
+perimeter of the convex hull of its cross-section 1.5 m (200 units) above the ground at the trunk's
+foot, where the Ancient Tree Inventory records "narrowest girth at or below 1.5m". Since revision 4
+only the ancient-oak girth row is a test value (the scale target); the height rows and the sycamore
+rows described the procedural species and are kept for the record.
+
+| Thing | Published | Units | Source, captured 2026-11-28 |
+|---|---|---|---|
+| English oak height | 20 to 40 m | 2667 to 5333 | RHS plant 14294: "a mature height of between 20 to 40m in height" |
+| Ancient oak girth | over 6 m, up to 10 m plus | diameter 255 to 424 | Ancient Tree Inventory, species guide Oak: "Most chronologically ancient oak are greater than 6m in girth"; "Up to 10m plus in girth" |
+| Sycamore height | over 12 m, to 35 m | 1600 to 4667 | RHS plant 269: "Max Height Higher than 12 metres"; Trees and Shrubs Online, Acer pseudoplatanus: "A deciduous tree to 35 m or more in the wild" |
+| Very large sycamore girth | 470 cm to 7 m | diameter 199 to 297 | OpenLearn, Neighbourhood nature 2.1, Table 1: "470 cm Lime species, sycamore, ..."; Ancient Tree Inventory blog 2020-11-06: a sycamore at Widecombe "has a girth of seven metres" |
+
+### Revision 4: what the scan sets, and what is still chosen
+
+The scan replaces the chosen trunk and root values in the table below (girth, flare, roots, their
+heights, widths and lengths, furrows and twist): those are now whatever the real tree's mesh is, read
+back from it. What stays chosen:
+
+| Parameter | Value | Why |
+|---|---|---|
+| Units | the mesh's metres at 1 unit = 0.75 cm | the game's scale |
+| Scale over the scan's own size | 3.9 to 4.4, drawn per tree | ancient-oak girth, as the operator chose ("ya true size") |
+| Turn | any, drawn per tree | two scans, four trees |
+| Which scan | alternating by cell | "mized" |
+| Soil line | 0.05 m (Island Tree 01), 0.06 m (02) above the scan's cut | measured below |
+| Contact cap | 0.075 m above the soil line, 40 to 44 units | mesh above it is never floor; its cells are walls |
+| Grid | 1000 units, four trees, jitter 70 | a scan's footprint is 330 to 480 units across at this scale |
+| Start tree | its foot on the start's heading, as near as keeps every bark cell 25 units from the starting body | in view from the first frame |
+| Bark haze | exp2, density 0.0055: a tree 98% hidden at 360 units | measured below |
+| Close-up bark | Poly Haven Bark Brown 02 (CC0, Rob Tuytel), 2k, its 1 m patch drawn as 1 m (133 units), triplanar | the scan's texture alone is about a unit a texel at 4x |
+| Close-up bark's mean linear luminance | 0.10872 | measured over its 2048 by 2048 colour map |
+| Soil creep up the bark | 4 units where the close-up bark is at its mean, 2 to 6 with its grain | "cleanly blenx sith rhe dirt" |
+| Bark kept under the soil line | 0.01 m, 5.6 units | the soil under a trunk rises and falls at most 0.31 units |
+| Tree load margin, far plane | 360 units from the footprint; far plane 480 (load margin plus the 120 unload slack) | measured below |
+
+**The haze.** The scene's haze (FOG_DENSITY 0.012, exponential squared) hides the edge of the ground
+drawn round the centipede, and under it a trunk 120 units away was 87% haze colour: the pale wall
+the operator called white. Bark has its own density instead, chosen so a tree is 98% hidden at the
+load margin, where it is built, so it comes out of the haze and never appears. The far plane moves
+from 160 to 480, the farthest a tree is kept, where bark is 99.9% hidden; perspective depth precision
+is set by the near plane (0.03), so this costs it next to nothing.
+
+**The soil line.** Each scan ends at a cut where its ground was removed, and the island's sand and
+rock are baked into its texture there: the mean luminance of the diffuse texels under its vertices,
+by 1 cm band, is 115 to 120 through the bottom 3 cm of Island Tree 01 and 100 to 106 through the
+bottom 5 cm of Island Tree 02, against the trunks' means of 83 and 80, and falls to within 6 of them
+by 5 and 6 cm. At 4x that is a pale ledge some 45 units tall round every trunk. Each scan stands in
+the soil to that line instead, its mesh lowered by it and its wholly buried triangles left out
+(standInSoil), and the drawing and every contact query read that one mesh.
+
+**Close-up bark and the soil.** On 2026-11-28 the operator asked: "are we abke to imorove ajy of
+this? the trees? and make them kind lije cleanly blenx sith rhe dirt? and add more twxture, nornals
+to the tree?" The scan's one texture is stretched over a trunk about 4x its size, so the bark's
+shader (src/bark-shader.ts) lays a tiling bark photograph over it at the photograph's own size,
+projected along the three axes and blended by facing: its luminance over its mean scales the scan's
+colour, keeping the scan's hue, and its normals are blended over the scan's (the whiteout blend).
+Mipmaps take both to the scan's own at a distance, so nothing fades or pops. The bark's foot takes
+the soil's own colour (src/soil.ts, shared with the ground) up to the soil creep, its edge broken by
+the grain.
+
+**The contact grid's floor.** A contact cell is floor only if it is soil or walkable bark: bark above
+the cap, steeper than S_MAX (the steepest rise along x and z together), or standing up inside the cell
+(an edge through it more than S_MAX times half its diagonal above its centre) is wall, and so is every cell no foot can reach from the open soil over
+cells that are not walls (the trunk's hollow, and ledges ringed by steep bark). A foot, a body, a
+feeler and a butterfly read the floor grid, in which a wall is no floor, so the soil beside a trunk
+is never raised to the wall's top; the nearest-wall query is signed, negative inside a wall with its
+normal toward the nearest free cell, so whatever is pushed off walls is pushed out of them.
+
+Measured from the trunk meshes as convex-hull perimeters of their cross-sections: below the fork,
+Island Tree 01's girth is 1.58 to 1.82 m and Island Tree 02's is 1.42 to 1.82 m. At the scale drawn,
+the girth 1.5 m (200 units) above the foot is therefore 6.2 to 8.0 m. The test checks the delivered
+mesh against the Ancient Tree Inventory's "greater than 6m" range cited above.
+
+Two facts are measured from the converted scan before any traversal work, since they decide whether
+A2 can be met as written:
+- the share of the buttress flare's surface at or under S_MAX, where feet can land; and
+- whether three distinct flares each carry a ramp the centipede can walk onto.
+
+If the real tree's flares are too steep to walk anywhere, that is reported on the task with the
+numbers before the root-landing minimums are relied on. Both are answered in Traversal (revision 4).
+
+### Chosen art parameters before revision 4 (the procedural tree), kept for the record
+
+Each is a choice, named as one in its test, never botanical truth.
+
+| Parameter | Oak | Sycamore |
+|---|---|---|
+| Girth drawn from | 6.5 to 8.0 m | 5.0 to 6.5 m |
+| Height drawn from | 24 to 32 m | 20 to 30 m |
+| Flare: ground radius over chest radius | 1.3, fading over 60 units of height | 1.2, fading over 50 |
+| Buttress roots per tree | 7 to 9 | 6 to 8 |
+| Root height where it leaves the bark | 40 to 80 units | 40 to 80 units |
+| Root height decay length | 40 to 70 units | 40 to 70 units |
+| Root half-width at the bark, at the tip | 16 to 26, 10 units | 16 to 26, 10 units |
+| Root length beyond the bark | 180 to 320 units | 180 to 320 units |
+| Bark furrow (oak) or plate (sycamore) depth | 3 to 7 units | 1.5 to 3 units |
+| Furrows in geometry up to | 96 units, a normal map above | the same |
+| Furrow twist | 0.15 to 0.3 turns per 1000 units | 0.05 to 0.15 |
+| Major limbs, forking at a share of height | 4 to 6, at 0.14 to 0.2 | 3 to 5, at 0.2 to 0.28 |
+
+### Placement (revision 4)
+
+Trees stand on a 1000-unit grid, one in every cell (four in the world), each jittered up to 70 units
+from its cell's middle. The cell round the start holds its tree straight ahead of the start, as near
+as keeps every cell of its bark 25 units from the starting body, which runs from 1 unit ahead of the
+head back to 12 behind it (start.ts): so its trunk stands in view from the first frame. Every other
+tree's whole footprint keeps that far off, or the world is refused (TREE_START_BLOCKED).
+
+### Traversal (revision 4: the scanned trunks)
+
+Measured from the delivered contact grids once each scan's baked ground is buried: Island Tree 01
+has 35 walkable bark cells (at or under S_MAX, within the contact cap) of 74,083, one patch of 44
+units square; Island Tree 02 has none. These trunks are steep from the soil up and have no
+buttress roots to cross, so the root-landing sweep below cannot be met and is replaced. (Post
+e17a5a4e on the task measured 0.8% and 0.1%, with a 592-unit patch: two defects in the grid made
+that, since fixed with tests. Bark standing upright covers no cell centre in plan, so it was left
+out of the grid, and a slope was read along each axis apart, so bark running diagonally passed at up
+to 1.41 S_MAX. A cell is now a wall where bark inside it rises more than S_MAX allows across half its
+diagonal, and a slope is the steepest rise along x and along z together.)
+- The centipede walks the soil round each trunk; its bark is a wall the head keeps WALL_CLEARANCE
+  outside, as below. Walking up the bark is stage two's.
+- The path sweep goes past trees with at least 400 units of head travel and at least 300 simulated
+  frames at the fixed 60 Hz test step (5 seconds) with at least one planted foot within 2 units of
+  bark, each frame counted once however many feet are beside it, beside at least 3 distinct trees or
+  trunk sides 90 degrees apart round one tree, so a sweep that keeps away from bark cannot pass.
+- The contact tolerance stays 0.02 units inside the delivered bark mesh, read by the mesh oracle.
+
+What follows (to the sweep's minimums) was written for the procedural roots and is kept for the
+record; S_MAX, the wall clearance and the tolerance still hold.
+
+- The steepest root slope the gait stands on, S_MAX, is measured before roots are shaped: walks
+  across uniform slopes, the steepest with legInSurface, stretchOver and bellyClip all 0, less a
+  margin. Measured 2026-11-28 (tests/browser/root-slope.test.ts) at full walk: 0.55 and below cross
+  cleanly, 0.6 forces one step, legs first go into the ground at 1.6. S_MAX stays 0.36 (20 degrees),
+  about two-thirds of the steepest clean slope, and the test holds 0.36 and 0.54 clean walking and
+  dashing.
+- A root's cross-section is a smooth hump, height h(s) times (1 - t^2)^2 across its half-width, read
+  at the nearest point of its centreline. Where its steepest flank exceeds S_MAX it is a steep face;
+  past that point toward the tip it is a ramp, crossed by walking. A root runs straight out from
+  inside the trunk to the bark, which it leaves at s 0, and its centreline ends exactly at its tip.
+- The trunk's axis stands on the tree's foot, leaning and wandering from nothing there, so roots laid
+  out round the foot meet the bark where they were measured to.
+- The trunk's ground footprint (its ridges at the soil) and every steep face up to its end, capped
+  round there, are walls. The head keeps WALL_CLEARANCE outside them: the widest segment plus the
+  longest leg fully stretched (LEG_SPAN, 2.755) and 0.05 more, so no leg reaches bark and no foot
+  need be slid off a wall. This replaces the 0.66 and 0.035 a boulder uses: measured, a knee
+  otherwise reached into the trunk.
+- A boulder or stem keeps the head a way between it and a wall, as between two boulders. A chunk a
+  tree partly covers holds its free share of boulders, stems and stones, so its free floor is no more
+  crowded than open floor (measured before: 7.12 boulders per free chunk against 4.02).
+- Contact tolerance: no leg or body point more than 0.02 units (0.15 mm) inside the delivered bark
+  mesh.
+- The path sweep must make at least 300 planted-foot landings on root bark, on at least 3 distinct
+  roots, with at least 400 units of head travel in all.
+
+### Mesh and draw budgets
+
+- Parts (revision 4, the scanned trunk): below 96 units in 8 sectors round the foot; above in 4
+  sectors by bands of 500 units by rings of 800 units outward, so a limb is cut along its length.
+  The world's four trees cut into 22 to 29 parts each (the revision 3 split cut them into 177 to
+  269, of 65 to 98 triangles each), so two trees in full view stay inside the 60 draw calls below
+  before any is culled. A part keeps the scan's own normals and texture coordinates, so seams light
+  and texture the same.
+- Resident: at most 250,000 vertices per tree.
+- Submitted: from any point on the fixed routes, at most 60 tree draw calls and 250,000 tree
+  triangles per frame.
+- There is no distance level of detail: furrow geometry is set by height band, so there is no
+  detail transition to pop.
+
+### Fixed routes for screenshots and the S23
+
+A route is a named start (place, heading, camera) the page takes from its address, the autopilot
+then walking it: open floor, far from any tree; a close-up of a trunk's foot; between the two nearest trees; and
+a chunk crossing beside a tree. The published build, which has no routes, is measured on its default
+start, the open floor of its world.
+
+Chosen in the world of WORLD_SEED with the scanned trees (src/routes.ts, `?route=<name>`; an unknown
+name is refused). The procedural build's `roots` route is now `foot`, since the scans have no roots:
+a close-up of a trunk's foot, the bark filling the view, which is also the bark shader's costliest
+view:
+
+| Route | Head (x, z), heading | Why there |
+|---|---|---|
+| open | (490, -420), 0 | the point of a 10-unit grid farthest outside every trunk's footprint, 527 units clear |
+| foot | (-102.6, 223), 2.093 | facing the start tree's bark from 5 units off it |
+| between | (87.7, 587.4), 4.777 | on the perpendicular bisector of the two nearest trees (854 units apart), 60 off their line, heading for it, both inside the load margin |
+| crossing | (239.3, 150), 3.633 | on the chunk edge z = 150, the tenth between x 230 and 260 nearest 20 off the start tree's bark, heading along the bark toward -z, so it walks beside it across chunk edges (revision 4 named (245, 164), 3.142, which no rule pinned and which turned 21 degrees off the bark) |
+
+## Stage two: climbing, upside down included (board task 389b1076, refiled from 85ccf7b7)
+
+Stage two also ships the scans' branch meshes, which stage one leaves out: a crown at this scale is
+wider than the 2000-unit world, so how it is placed, cut and culled is stage two's to settle. The
+operator asked on 389b1076 that any reachable part of the bark be climbable, not only its foot.
 
 Today "up" is world +Y everywhere, and much of the motion is x/z only:
 - **Body.** src/body.ts rides the ground's height. src/trail.ts stores the head's path as x/z points
@@ -163,12 +406,12 @@ Climbing extends each of these owners in place, with no climbing engine beside t
 The route: from the floor up the trunk, onto a branch, round its side and along its underside fully
 inverted, then back and down. It includes:
 - the concave edge where the floor meets the trunk;
-- the convex edge over a root;
+- the convex edge over a limb's top;
 - times when the front is climbing while the rear feet are still on the floor.
 
-## Stage three: leaves that yield under the centipede (new board task)
+## Stage three: leaves that yield under the centipede (board task 2fa1ca90)
 
-Leaves attached to the branches bend and droop a little at their stem under the centipede's
+Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
 position and weight, settle while it stays, and spring back smoothly when it steps off. This is
 game behaviour, not a claim about how far a real leaf deflects; the deflection target is set
 modestly and stated.
@@ -183,21 +426,32 @@ Every test drives the real game in Chromium. Each is seen to fail first, and mut
 the changed source leaves no survivor.
 
 **Stage one:**
-- Sourced dimensions are tested against their cited ranges. Chosen parameters are tested against
-  their stated values and named as chosen.
+- The delivered girth is tested against the cited ancient-oak range. Chosen parameters are tested
+  against their stated values and named as chosen.
+- **The scan (revision 4):** the committed asset is the conversion of the download, byte for byte,
+  the script rerun on the download giving the same digests. Each contact grid is checked against
+  the scan mesh it came from by the mesh oracle, never by the grid itself.
+- **The bark's look:** the screenshot set shows the scan's colour and the detail map, and a test
+  reads the drawn bark's average colour at centipede height on the crossing route against the
+  scan's own texture, so the haze cannot wash it pale unseen.
 - **Culling** is attributed to the tree's own parts, from a camera beside the trunk: parts behind
   are not submitted while near bark is. The control run is the same scene with those parts'
   frustum culling off. A global draw-call drop is not enough, since every other object moves it too.
 - **Contact** is checked against an oracle independent of production: distance to the delivered
   tree mesh, read back from the geometry.
   - A deliberately penetrating leg or body pose must fail it.
-  - A foot genuinely on a root must pass it.
-  - The path sweep must make a stated number of root contacts and travel a stated distance, so a
-    route that avoids every root cannot pass.
+  - A foot genuinely on the soil beside the bark must pass it.
+  - The path sweep must make the stated frames beside bark, beside the stated trees or trunk sides,
+    and travel the stated distance (Traversal, revision 4), so a route that keeps off the bark cannot
+    pass.
+- **The ground and gravel (board task cf298996):** the drawn ground keeps its 5/6-unit grid within 40
+  units, covers the whole span with upward triangles, and stays within 0.04 units of terrainHeight
+  where it is coarser; a chunk's gravel is submitted only within the fade of the camera, round the
+  wrap too.
 - **Integration:**
   - a tree across the world's wrap edge, and chunk reloads beside it;
   - no prop or butterfly inside bark;
-  - the start clear of every root;
+  - the start clear of every tree's bark;
   - the camera not inside bark.
 - **Frame time:** the S23 measurement above against its pass mark.
 
