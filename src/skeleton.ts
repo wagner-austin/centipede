@@ -89,7 +89,8 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     const reach = (LEG.femur + LEG.tibia) * ls, ankle = leg.ankle;
     stats.maxStretch = Math.max(stats.maxStretch, dist / reach);
     stats.legFrames++;
-    if (dist > reach) stats.stretchOver++;
+    // one for a leg whose ankle the tarsus puts past femur plus tibia, none at or within it
+    stats.stretchOver += Math.max(0, Math.sign(dist - reach));
     setBone(coxa, idx, _a, leg.hip, 0.02 * ls);
     setBone(femur, idx, leg.hip, leg.knee, 0.0115 * ls);
     setBone(tibia, idx, leg.knee, ankle, 0.0095 * ls);

@@ -44,7 +44,7 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
       const lx = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw), lz = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
       if (Math.abs(lx) < segWidth(j) * 0.95 && Math.abs(lz) < 0.2) s.kneeOverPlate++;
     }
-    if (leg.aerial) s.aerialFrames++;
+    if (leg.step.kind === "aerial") s.aerialFrames++;
     else s.minFootGround = Math.min(s.minFootGround, leg.foot.y - g.surface(leg.foot.x, leg.foot.z));
     for (const r of body.rocks) {
       s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);

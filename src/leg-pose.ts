@@ -15,6 +15,15 @@ export const UP = new THREE.Vector3(0, 1, 0);
  * its share of height and of horizontal reach follow from it.
  */
 export const TARSUS_SLOPE = 0.9;
+/** The tarsus's lower end sits this far above the claw's foothold and this far out beyond it. */
+const CLAW_LIFT = 0.02, CLAW_OUT = 0.006;
+const TARSUS_UP = 1 / Math.hypot(TARSUS_SLOPE, 1), TARSUS_IN = TARSUS_SLOPE / Math.hypot(TARSUS_SLOPE, 1);
+
+/** How far above its foothold placeTarsus puts leg i's ankle. */
+export const ankleRise = (i: number): number => CLAW_LIFT + TARSUS_UP * LEG.tarsus * legScale(i);
+
+/** How far in from its foothold toward the hip, along the ground, placeTarsus puts leg i's ankle. */
+export const ankleInboard = (i: number): number => TARSUS_IN * LEG.tarsus * legScale(i) - CLAW_OUT;
 /**
  * How strongly the knee is pulled up against out, tried in turn until the leg clears the ground. The
  * knee lies in the leg's upright plane, so a pull only chooses which side of hip-to-ankle it bends
@@ -34,7 +43,7 @@ export interface LegPose {
   readonly tipEnd: THREE.Vector3;
 }
 
-const _lv = new THREE.Vector3(), _dirT = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3();
+const _lv = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3();
 
 /**
  * Where leg (i, side)'s hip is, on its segment as the body now lies.
@@ -70,10 +79,9 @@ export function legInside(body: Body, hip: THREE.Vector3, knee: THREE.Vector3, a
 export function placeTarsus(i: number, hip: THREE.Vector3, foot: THREE.Vector3, pose: LegPose): void {
   const { ankle, out, tipEnd } = pose;
   out.set(foot.x - hip.x, 0, foot.z - hip.z).normalize();
-  tipEnd.copy(foot).addScaledVector(UP, 0.02).addScaledVector(out, 0.006);
-  // the tarsus slopes down and outward to the claw, so the ankle sits inboard of the foot
-  _dirT.copy(out).multiplyScalar(-TARSUS_SLOPE).add(UP).normalize();
-  ankle.copy(tipEnd).addScaledVector(_dirT, LEG.tarsus * legScale(i));
+  tipEnd.copy(foot).addScaledVector(UP, CLAW_LIFT).addScaledVector(out, CLAW_OUT);
+  // the tarsus slopes down and outward to the claw, so the ankle sits above and inboard of the foot
+  ankle.copy(foot).addScaledVector(UP, ankleRise(i)).addScaledVector(out, -ankleInboard(i));
 }
 
 /**
