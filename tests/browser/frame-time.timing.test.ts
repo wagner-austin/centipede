@@ -7,7 +7,7 @@
  * (swing-search.test.ts), the push-offs read the obstacles near the body, and the flank's normals come
  * from its own grid.
  *
- * The reference walk runs today's code down the 47bda65 path: before each own step every swinging
+ * The reference walk runs today's code down the 47bda65 path (old-path.ts): before each own step every swinging
  * leg's step is replaced by a copy, so the aim stored for it is gone and the step runs the full
  * search, as 47bda65's swing did; the push-offs run today's methods over every obstacle in the world,
  * which is 47bda65's loop; and each frame the flank's normals are averaged over its triangles by
@@ -25,6 +25,7 @@
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { takeOldPath } from "./old-path.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -43,19 +44,10 @@ const median = (xs: readonly number[]): number => {
 function walk(path: "now" | "47bda65"): number {
   const g = makeGame();
   for (let k = 0; k < 120; k++) g.tick(DT);
-  const bug = g.bug, gait = bug.gait, body = bug.body, core = g.scene.getObjectByName("core");
+  const bug = g.bug, core = g.scene.getObjectByName("core");
   if (!(core instanceof THREE.Mesh)) throw new Error("FRAME_TIME_NO_CORE: the scene holds no mesh named core");
   const geometry: THREE.BufferGeometry = core.geometry;
-  if (path === "47bda65") {
-    const step = gait.update.bind(gait);
-    gait.update = (...args: Parameters<typeof step>): void => {
-      for (const leg of gait.legs) if (leg.step.kind === "swinging") leg.step = { ...leg.step };
-      step(...args);
-    };
-    const off = body.offRocks, within = body.offRocksWithin, everyObstacle = { nearRocks: body.rocks };
-    body.offRocks = (p): void => off.call(everyObstacle, p);
-    body.offRocksWithin = (p, hip, reach): void => within.call(everyObstacle, p, hip, reach);
-  }
+  if (path === "47bda65") takeOldPath(bug);
   const update = bug.update.bind(bug), frames: number[] = [];
   bug.update = (wallDt: number): void => {
     const t = performance.now();
