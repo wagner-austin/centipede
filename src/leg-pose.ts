@@ -58,7 +58,24 @@ const _lv = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vec
  *   THREE.Vector3: out.
  */
 export function hipOf(body: Body, i: number, side: number, out: THREE.Vector3): THREE.Vector3 {
-  return out.set(side * segWidth(i) * 0.9, BODY.hipY, 0).applyMatrix4(body.segMat(i));
+  return hipOn(body.segMat(i), i, side, out);
+}
+
+/**
+ * Where leg (i, side)'s hip is on segment i posed by a matrix: as it lies now (hipOf), or where it
+ * will lie farther along its path.
+ *
+ * Args:
+ *   segMat (THREE.Matrix4): the segment's pose.
+ *   i (number): the segment.
+ *   side (number): -1 left, 1 right.
+ *   out (THREE.Vector3): written and returned.
+ *
+ * Returns:
+ *   THREE.Vector3: out.
+ */
+export function hipOn(segMat: THREE.Matrix4, i: number, side: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(side * segWidth(i) * 0.9, BODY.hipY, 0).applyMatrix4(segMat);
 }
 
 /** Whether the femur (hip to knee) or tibia (knee to ankle) dips into soil, stone or a boulder anywhere it is tested. */

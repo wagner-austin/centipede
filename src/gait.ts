@@ -1,15 +1,15 @@
 /**
  * The legs' stepping: 28 feet planted and swung in a retrograde metachronal wave (each leg steps a
  * little after the one in front, left and right in antiphase). The intended speed sets how fast the
- * legs step and how long each stride is; a foot left behind or stretched out of reach steps early,
+ * legs step and how long each stride is; a foot its leg can no longer stand on steps early,
  * and the legs on a reared-up front come off the ground and pedal in the air.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
-import { ankleInboard, ankleRise, hipOf, legInside, placeTarsus, poseLeg, type LegPose } from "./leg-pose.js";
+import { ankleInboard, ankleRise, hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
-import { newPose } from "./trail.js";
+import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { fract, lerp, wrapHalf } from "./util.js";
 
@@ -40,6 +40,12 @@ const LANDING_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5] as const;
  * open, fewer than one planted leg in a thousand folds tighter than 0.12.
  */
 const FOLD_LAND = 0.1;
+/**
+ * A landing spot is judged with the leg posed from where its hip will be at touchdown and at least
+ * every this far along its path until the stance ends: under the 0.14 across of the thinnest
+ * obstacle, a seedling's stem, so no stem the leg sweeps through in its stance lies between two poses.
+ */
+const STANCE_STEP = 0.1;
 /** A foot finding no foothold at the end of its swing swings again over this share of a swing, held up. */
 const RESWING = 0.5;
 /**
@@ -85,8 +91,8 @@ export interface Leg {
   readonly ankle: THREE.Vector3;
 }
 
-const _pose = newPose();
-const _target = new THREE.Vector3(), _land = new THREE.Vector3(), _try = new THREE.Vector3(), _hip = new THREE.Vector3();
+const _pose = newPose(), _aheadPose = newPose(), _aheadMat = new THREE.Matrix4(), _aheadQuat = new THREE.Quaternion();
+const _target = new THREE.Vector3(), _try = new THREE.Vector3(), _hip = new THREE.Vector3();
 const _d = new THREE.Vector3();
 /** The hip reach measures from, its own so no caller depends on reach having written _hip. */
 const _reachHip = new THREE.Vector3();
@@ -174,13 +180,24 @@ export class Gait {
    *   number: the share, 1 at the limit of its reach.
    */
   reach(leg: Leg, foot: THREE.Vector3): number {
-    const hip = hipOf(this.body, leg.i, leg.side, _reachHip);
+    return this.reachFrom(leg, hipOf(this.body, leg.i, leg.side, _reachHip), foot);
+  }
+
+  /** How far out a foot sits from a hip, as a share of the farthest the leg can reach from there. */
+  private reachFrom(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3): number {
     return Math.hypot(foot.x - hip.x, foot.z - hip.z) / this.farthest(leg, hip, foot);
+  }
+
+  /** Where the leg's hip will be once its segment has gone `ahead` farther along its path. */
+  private hipAhead(leg: Leg, ahead: number, out: THREE.Vector3): THREE.Vector3 {
+    poseMatrix(this.body.trail.pose(segS(leg.i) - ahead, _aheadPose), _aheadMat, _aheadQuat);
+    return hipOn(_aheadMat, leg.i, leg.side, out);
   }
 
   /**
    * Pull a foot past `limit` of its reach straight back toward the hip to that share, and keep it off
-   * the boulders.
+   * the boulders within that share (a push off a boulder's centre past it goes round the boulder's
+   * edge instead, offRocksWithin).
    *
    * Args:
    *   leg (Leg): the leg.
@@ -189,12 +206,12 @@ export class Gait {
    */
   private pullIn(leg: Leg, foot: THREE.Vector3, limit: number): void {
     const hip = hipOf(this.body, leg.i, leg.side, _reachHip);
-    const hx = foot.x - hip.x, hz = foot.z - hip.z;
+    const hx = foot.x - hip.x, hz = foot.z - hip.z, most = this.farthest(leg, hip, foot) * limit;
     // the share of the way out from the hip it keeps: all of it within the limit
-    const keep = Math.min(1, (this.farthest(leg, hip, foot) * limit) / Math.hypot(hx, hz));
+    const keep = Math.min(1, most / Math.hypot(hx, hz));
     foot.x -= hx * (1 - keep);
     foot.z -= hz * (1 - keep);
-    this.body.offRocks(foot);
+    this.body.offRocksWithin(foot, hip, most);
   }
 
   /**
@@ -205,8 +222,11 @@ export class Gait {
    *
    * A rock covering that spot pushes it to the rock's edge, which beside a hugged rock can lie in under
    * the hip, where the folded leg's knee is forced out into whatever rises there; so each spot is
-   * judged by posing the leg on it, and the foot comes down at the first of its own spot and the
-   * spots along the body (LANDING_SHIFTS) that is a foothold.
+   * judged through the stance it would carry (standableThrough), and the foot comes down at the first
+   * of its own spot and the spots along the body (LANDING_SHIFTS) that stays a foothold throughout. A
+   * spot judged only as the body lies, or only at touchdown and lift-off, would fold as the hip passes
+   * over it or sweep the leg through a stem mid-stance, where a planted foot that is no longer a
+   * foothold must step again (maybeLift).
    *
    * Args:
    *   leg (Leg): the leg.
@@ -224,7 +244,7 @@ export class Gait {
       this.neutralFoot(leg.i, leg.side, s + shift * S, _try);
       this.pullIn(leg, _try, LAND_REACH);
       _try.y = this.body.ground.surface(_try.x, _try.z) + 0.004;
-      if (this.standable(leg, _try)) { out.copy(_try); return true; }
+      if (this.standableThrough(leg, remaining, S, D, _try)) { out.copy(_try); return true; }
     }
     this.neutralFoot(leg.i, leg.side, s, out);
     this.pullIn(leg, out, LAND_REACH);
@@ -233,17 +253,37 @@ export class Gait {
   }
 
   /**
-   * Whether the leg can stand with its foot here: within the reach a planted foot keeps (the push off
-   * a rock can carry a spot drawn in to LAND_REACH back out past it), not folded tighter than
-   * FOLD_LAND, and posed on it as it is drawn, with no part of femur or tibia in soil, stone or a boulder.
+   * Whether the leg can stand with its foot here as the body now lies: within the reach a planted
+   * foot keeps (the push off a rock can carry a spot drawn in to LAND_REACH back out past it), not
+   * folded tighter than FOLD_LAND, and posed on it as it is drawn, with no part of femur or tibia in
+   * soil, stone or a boulder.
    */
   standable(leg: Leg, foot: THREE.Vector3): boolean {
-    if (this.reach(leg, foot) > STRAIN_REACH) return false;
-    hipOf(this.body, leg.i, leg.side, _hip);
+    return this.standableFrom(leg, hipOf(this.body, leg.i, leg.side, _hip), foot);
+  }
+
+  /**
+   * Whether a foot set down here `remaining` step cycles from now stays a foothold through its stance:
+   * standable from where its hip will be at touchdown, every STANCE_STEP along the hip's path from
+   * there, and where the stance ends S·D along it, D cycles later (the body rides its own path, so
+   * each is known).
+   */
+  private standableThrough(leg: Leg, remaining: number, S: number, D: number, foot: THREE.Vector3): boolean {
+    const start = S * remaining, stance = S * D;
+    for (let a = 0; ; a += STANCE_STEP) {
+      const at = Math.min(a, stance);
+      if (!this.standableFrom(leg, this.hipAhead(leg, start + at, _hip), foot)) return false;
+      if (at === stance) return true;
+    }
+  }
+
+  /** Whether the leg can stand with its foot here from a hip where it lies or will lie (standable). */
+  private standableFrom(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3): boolean {
+    if (this.reachFrom(leg, hip, foot) > STRAIN_REACH) return false;
     const ls = legScale(leg.i), a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
-    const dist = poseLeg(this.body, leg.i, _hip, foot, _trial);
+    const dist = poseLeg(this.body, leg.i, hip, foot, _trial);
     if ((dist - folded) / (a + b - folded) < FOLD_LAND) return false;
-    return !legInside(this.body, _hip, _trial.knee, _trial.ankle);
+    return !legInside(this.body, hip, _trial.knee, _trial.ankle);
   }
 
   /**
@@ -324,27 +364,28 @@ export class Gait {
       let dp = dPhi * (1 + clamp(0.9 * wrapHalf(ideal - leg.p), -0.45, 0.45));
       if (leg.step.kind === "swinging") dp = Math.max(dp, (dt * (1 - D)) / MIN_SWING_TIME);
       leg.p += dp;
-      if (leg.step.kind === "planted") this.maybeLift(leg, leg.step, S, D, stats);
+      if (leg.step.kind === "planted") this.maybeLift(leg, leg.step, D, stats);
       if (leg.step.kind === "swinging") this.swing(leg, leg.step, S, D, swingH, stats);
     }
   }
 
-  /** A planted leg lifts at the end of its stance, or early when it is left behind or strained. */
-  private maybeLift(leg: Leg, planted: Planted, S: number, D: number, stats: BugStats): void {
+  /**
+   * A planted leg lifts at the end of its stance, or early when it is no longer a foothold
+   * (standable: stretched past STRAIN_REACH, folded tighter than FOLD_LAND, or drawn into soil, stone
+   * or a boulder), as a cramped foot whose knee the body's motion forces into the ground, or one a
+   * sharp turn drags out to the edge of its reach. A leg that still stands keeps its stance however
+   * far its neutral spot or a fresh landing spot has moved: pushed off a boulder, either jumps to the
+   * boulder's far side as the body passes its centre, which is no strain on the leg that stands.
+   */
+  private maybeLift(leg: Leg, planted: Planted, D: number, stats: BugStats): void {
     const skipped = Math.floor(leg.p) > planted.cycle;
-    // a foot left too far behind (a sharp turn, a slide along a rock) steps early, as real legs do,
-    // but only when a step would move it: beside a rock whose footprint covers the usual foothold,
-    // the foot already stands where a step would put it down
-    this.neutralFoot(leg.i, leg.side, segS(leg.i), _target);
-    const lag = Math.hypot(leg.foot.x - _target.x, leg.foot.z - _target.z);
-    this.landingSpot(leg, 0, S, D, _land);
-    const left = lag > 0.75 * S + 0.06 && leg.foot.distanceTo(_land) > 0.3 * S;
-    const strained = left || this.reach(leg, leg.foot) > STRAIN_REACH;
-    const early = fract(leg.p) < D;          // still in its stance
+    const early = fract(leg.p) < D;      // still in its stance
+    // only a foot still in its stance is strained: one past it lifts anyway
+    const strained = early && !this.standable(leg, leg.foot);
     if (early && !skipped && !strained) return;
     leg.lift.copy(leg.foot);
     leg.step = { kind: "swinging", start: leg.p, end: early ? leg.p + (1 - D) : Math.floor(leg.p) + 1 };
-    if (strained && early) stats.forcedSteps++;
+    if (strained) stats.forcedSteps++;
   }
 
   /**

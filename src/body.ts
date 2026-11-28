@@ -74,4 +74,32 @@ export class Body {
       if (d < min) { p.x = r.x + (dx / d) * min; p.z = r.z + (dz / d) * min; }
     }
   }
+
+  /**
+   * Slide a point that lies within `reach` of a hip, horizontally, out of any obstacle's footprint
+   * and keep it within that reach: pushed straight out from the obstacle's centre as offRocks does,
+   * but no farther round the footprint's edge, from the side facing the hip, than where the edge
+   * crosses the reach. An edge wholly within the reach leaves the push as it is; one with none of it
+   * within the reach (a hip standing inside a wide boulder) sends the point to the edge's nearest
+   * place to the hip, still out of reach, for the caller's reach test to refuse.
+   *
+   * Args:
+   *   p (THREE.Vector3): the point, its x and z written.
+   *   hip (THREE.Vector3): the hip.
+   *   reach (number): how far from the hip, along the ground, the point may lie.
+   */
+  offRocksWithin(p: THREE.Vector3, hip: THREE.Vector3, reach: number): void {
+    for (const r of this.rocks) {
+      const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;
+      if (d >= min) continue;
+      // angles round the centre from the direction of the hip: the point's, and the most the edge
+      // stays within the reach (law of cosines; pi when all of it does, 0 when none of it does)
+      const hx = hip.x - r.x, hz = hip.z - r.z, c = Math.hypot(hx, hz);
+      const turn = Math.atan2(hx * dz - hz * dx, hx * dx + hz * dz);
+      const most = Math.acos(Math.min(1, Math.max(-1, (c * c + min * min - reach * reach) / (2 * c * min))));
+      const kept = Math.max(-most, Math.min(most, turn)), cos = Math.cos(kept), sin = Math.sin(kept);
+      p.x = r.x + ((hx * cos - hz * sin) / c) * min;
+      p.z = r.z + ((hx * sin + hz * cos) / c) * min;
+    }
+  }
 }
