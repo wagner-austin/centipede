@@ -45,7 +45,7 @@ Two costs made the difference:
 ## Timed against the 47bda65 path on one run
 
 Review 43075c04 held that counting surface reads does not establish halved time, and asked for a case
-timing the walk against a reference measured on the same run. `tests/browser/frame-time.test.ts`
+timing the walk against a reference measured on the same run. `tests/browser/frame-time.timing.test.ts`
 runs today's code down the 47bda65 path as that reference: every swinging leg's stored aim dropped
 before each own step, so each step runs the full search; the push-offs over every obstacle in the
 world; and three's normal pass on the tube each frame. Measured on ziggurat at load 11 to 14, median
@@ -59,6 +59,12 @@ frame of `Centipede.update`, now against that reference:
 One pair in five caught a load spike, so the case takes the median of five pairs' ratios, after a
 first pair that warms the compiler, and holds it at most a half. Restoring the every-step search by
 hand puts it at 0.70. The world's chunk streaming is not part of `Centipede.update` and is 819fce0f.
+
+The case runs under `vitest.timing.config.ts` (`make test-timing`, which `make check` runs before the
+suite), with no coverage, and the mutation step leaves it out. StrykerJS rewrites each changed source
+line in place with its mutant switches and coverage counters, and in fleet job beabade0's dry run at
+c33b9e9 the same case, timed against that instrumented code, read 0.72 while the suite's own run
+passed it.
 
 ## What proves it
 
