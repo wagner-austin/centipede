@@ -453,10 +453,11 @@ export class Gait {
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
     const rise = (swingH * legScale(leg.i) + clear) * arc;
     leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004) + rise;
-    // the reach is judged at the lifted height, then the foot is kept off whatever it was pulled over
-    this.pullIn(leg, leg.foot, 1);
-    // and kept from folding the leg tighter than a landing may (keepUnfolded)
+    // the reach is judged at the lifted height: the foot held out from the hip no nearer than folds the
+    // leg tighter than a landing may (keepUnfolded), then within its reach, then kept off whatever
+    // either moved it over
     keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _reachHip), leg.foot, _target, FOLD_LAND);
+    this.pullIn(leg, leg.foot, 1);
     leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004 + rise * 0.5);
   }
 }
