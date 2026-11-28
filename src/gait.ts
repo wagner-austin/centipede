@@ -220,6 +220,23 @@ export class Gait {
   }
 
   /**
+   * Whether landingShift finds a foothold for leg, written to out as it writes it.
+   *
+   * Args:
+   *   leg (Leg): the leg.
+   *   remaining (number): step cycles before touchdown.
+   *   S (number): the stride.
+   *   D (number): the duty factor.
+   *   out (THREE.Vector3): written as landingShift writes it.
+   *
+   * Returns:
+   *   boolean: whether out is a foothold.
+   */
+  landingSpot(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): boolean {
+    return this.landingShift(leg, remaining, S, D, out) !== null;
+  }
+
+  /**
    * Where a swinging foot comes down, `remaining` step cycles before touchdown: ahead of its neutral
    * spot by what the body will cover meanwhile plus the reach bias, off the rocks, and a margin
    * inside the reach that makes a planted foot step again (or a still body whose landing spot is out
@@ -233,6 +250,9 @@ export class Gait {
    * over it or sweep the leg through a stem mid-stance, where a planted foot that is no longer a
    * foothold must step again (maybeLift).
    *
+   * This is the one full search a swing runs: on its first step, choosing the shift it aims at, and at
+   * touchdown, deciding where it lands (swing).
+   *
    * Args:
    *   leg (Leg): the leg.
    *   remaining (number): step cycles before touchdown.
@@ -241,20 +261,10 @@ export class Gait {
    *   out (THREE.Vector3): written: the foothold, or when none of the spots is one, the leg's own spot.
    *
    * Returns:
-   *   boolean: whether out is a foothold (see standable).
-   */
-  landingSpot(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): boolean {
-    return this.search(leg, remaining, S, D, out) !== null;
-  }
-
-  /**
-   * landingSpot's search, answering which of LANDING_SHIFTS it chose.
-   *
-   * Returns:
    *   number | null: the shift, in strides, of the foothold written to out, or null when none of the
-   *   spots is one and out holds the leg's own spot.
+   *   spots is one (see standable) and out holds the leg's own spot.
    */
-  private search(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): number | null {
+  landingShift(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): number | null {
     for (const shift of LANDING_SHIFTS) {
       if (this.standableThrough(leg, remaining, S, D, this.spotAt(leg, remaining, S, D, shift, _try))) {
         out.copy(_try);
@@ -420,7 +430,7 @@ export class Gait {
    * with no foothold to come down on is not set down but swings again, held up, until the body has
    * carried it to one, each such swing counted.
    *
-   * The full search (landingSpot), which judges each spot through the whole stance it would carry,
+   * The full search (landingShift), which judges each spot through the whole stance it would carry,
    * runs on a swing's first step and at touchdown, where its answer decides where the foot lands.
    * Between them the arc only needs somewhere to head for, so it aims at the spot of the shift the
    * first search chose, moved on with the body; a swing that found no foothold searches every step
@@ -432,7 +442,7 @@ export class Gait {
     let sw = swinging;
     const remaining = Math.max(sw.end - leg.p, 0), aim = this.aims.get(sw);
     if (leg.p >= sw.end || aim === undefined) {
-      const found = this.search(leg, remaining, S, D, _target);
+      const found = this.landingShift(leg, remaining, S, D, _target);
       if (leg.p >= sw.end && found !== null) {
         leg.foot.copy(_target);
         leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
