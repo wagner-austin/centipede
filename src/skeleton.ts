@@ -1,7 +1,7 @@
 /**
  * Posing the meshes from the simulation: the back and belly plates and the bending flank tube from
  * the trunk's poses, and each leg from its hip to its foot as leg-pose.ts poses it, the knee held
- * high like a spider's and lifted higher where it would dip into a stone.
+ * high like a spider's, and on a steep leg bent the other way where it would dip into a stone.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";

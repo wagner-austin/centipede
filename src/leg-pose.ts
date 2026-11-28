@@ -15,7 +15,14 @@ export const UP = new THREE.Vector3(0, 1, 0);
  * its share of height and of horizontal reach follow from it.
  */
 export const TARSUS_SLOPE = 0.9;
-const KNEE_UP = [1.2, 2.5, 5] as const;   // how far up the knee bends, tried in turn until the leg clears the ground
+/**
+ * How strongly the knee is pulled up against out, tried in turn until the leg clears the ground. The
+ * knee lies in the leg's upright plane, so a pull only chooses which side of hip-to-ankle it bends
+ * to: up and out for any leg but a steep one, and for a leg rising at less than atan(1 / 1.2) from
+ * upright, out and down unless that dips into the ground, when the stronger pull bends it up and in,
+ * provided the leg leans more than atan(1 / 5) from upright.
+ */
+const KNEE_UP = [1.2, 5] as const;
 /** Where along femur and tibia a leg is tested against the ground: every point measure.ts holds out of it, and the femur's middle. */
 const ALONG = [0.35, 0.5, 0.7, 1] as const;
 
@@ -71,8 +78,8 @@ export function placeTarsus(i: number, hip: THREE.Vector3, foot: THREE.Vector3, 
 
 /**
  * Pose leg i from its hip onto a foothold: the tarsus placed (placeTarsus), then the knee by two-bone
- * IK, held high over the body and lifted higher yet where that would put femur or tibia into the
- * ground; an ankle past femur plus tibia is drawn in to their reach.
+ * IK, held high over the body, and on a steep leg bent the other way where that would put femur or
+ * tibia into the ground (KNEE_UP); an ankle past femur plus tibia is drawn in to their reach.
  *
  * Args:
  *   body (Body): the ground and boulders the leg is kept out of.
@@ -95,14 +102,15 @@ export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.V
   _d.divideScalar(dist);
   const cosA = (a * a + dc * dc - b * b) / (2 * a * dc);
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-  // knees high over the body, a spider's stance; where that would still put the femur or tibia into
-  // a stone or boulder the leg is reaching over, the knee is lifted higher yet
+  // knees high over the body, a spider's stance; where a steep leg's knee would put the femur or tibia
+  // into a stone or boulder, it is bent the other way (KNEE_UP)
   for (const upward of KNEE_UP) {
     _pole.copy(UP).multiplyScalar(upward).add(out);
     _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
     knee.copy(hip).addScaledVector(_d, a * cosA).addScaledVector(_pole, a * sinA);
     if (!legInside(body, hip, knee, ankle)) break;
   }
-  if (dist > a + b) ankle.copy(hip).addScaledVector(_d, a + b);
+  // an ankle past femur plus tibia is drawn in to their reach
+  ankle.copy(hip).addScaledVector(_d, Math.min(dist, a + b));
   return dist;
 }
