@@ -79,7 +79,7 @@ passed it.
 
 | task | state | what landed | what is next |
 |---|---|---|---|
-| a77014ca | reopened by review 43075c04, its two cases written | f4b1140 (the aim and the near-rock push-offs) with the tests 25a2ca3, d14593e and fd2e240, on main at fd2e240; then 5adb00a (Gait.landingShift public), 4ee6c7b (the tube's grid normals) and 06ad856 (frame-time, swing-search and core-tube cases) | a fleet make check of those, then main and its audit |
+| a77014ca | landed on main at ef82ad7 after review 43075c04 reopened it | f4b1140 (the aim and the near-rock push-offs) with the tests 25a2ca3, d14593e and fd2e240, on main at fd2e240; then 5adb00a (Gait.landingShift public), 4ee6c7b (the tube's grid normals), 06ad856 (frame-time, swing-search and core-tube cases), b2c11de and 69b7955 (the timing case under its own config), ccd822e (CORE_NEIGHBOURS) and ef82ad7; fleet job 4bdfe2bf passed make check at ef82ad7, 1492 tests and mutation 0 of 64 surviving | its audit |
 | 819fce0f | open | nothing yet | spread a chunk's build over frames, measured on an unloaded node and the S23 |
 | 4dfb2793 | open | nothing yet | give Steering.constrain and Body.offRocks a direction for a point exactly at an obstacle's centre |
 
