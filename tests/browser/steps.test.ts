@@ -1,8 +1,7 @@
 /**
- * The stepping rules at their limits, on real games' centipedes in Chromium: a planted foot stands at
- * exactly each limit the gait states and steps just past it (left behind by 0.75 S + 0.06 from its
- * neutral spot while more than 0.3 S from where a step would land, stretched past 0.995 of its
- * reach); a foothold is judged at exactly the strain reach and exactly a tenth of the way from folded
+ * The stepping rules at their limits, on real games' centipedes in Chromium: a planted foot in its
+ * stance steps early exactly when its leg can no longer stand on it, however far its neutral spot
+ * lies, and stands at exactly 0.995 of its reach and steps stretched past it; a foothold is judged at exactly the strain reach and exactly a tenth of the way from folded
  * to straight; a fresh leg is planted in the first step cycle and steps when its phase runs a whole
  * cycle in one frame, and a foot past the end of its stance lifts unforced, from where it stood; a
  * landing spot out of reach is drawn in to the landing reach and stood on the ground; a swinging foot
@@ -16,8 +15,11 @@ import { describe, expect, test } from "vitest";
 import { LEG, legScale, segS } from "../../src/dimensions.js";
 import { duty, stride, type Gait, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
-import { hipOf, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
+import { hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
+import { newPose, poseMatrix } from "../../src/trail.js";
+import type { Obstacle } from "../../src/rocks.js";
 import { newStats, type BugStats } from "../../src/stats.js";
+import { seededRandom } from "../../src/world/random.js";
 import { BERTH, boulderBeside } from "./boulders.js";
 import { crossing, exactly } from "./doubles.js";
 import { legAt, makeGame } from "./page.js";
@@ -29,7 +31,7 @@ const DT = 1 / 60;
 // foot's whole reach, and a raised leg's limit, put its ankle 0.97 of femur plus tibia from its hip;
 // and a foot finding no foothold swings again over half a swing
 const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, MIN_SWING_TIME = 0.22, REACH_BIAS = 0.14, AERIAL_REACH = 0.97, RESWING = 0.5;
-/** How far behind its neutral spot a planted foot may be left before it steps early. */
+/** How far from its neutral spot gait.ts's left-behind rule, since removed, let a planted foot lie before stepping it early. */
 const leftLimit = (S: number): number => 0.75 * S + 0.06;
 /** The swing's path along the way to its foothold, as gait.ts states it: thrown past it, then pulled back onto it. */
 const swingAlong = (t: number): number => 1 - Math.pow(1 - t, 2.2) + 0.08 * Math.sin(Math.PI * t) * t;
@@ -75,28 +77,38 @@ function stepsFrom(gait: Gait, leg: Leg, foot: THREE.Vector3, S: number, D: numb
 }
 
 describe("a planted foot", () => {
-  test("left behind by exactly 0.75 S + 0.06 from its neutral spot stands, and left behind by more steps early", () => {
+  test("in its stance steps early exactly when its leg can no longer stand on it, however far from its neutral spot, beside boulders or not", () => {
     const { g, gait, S, D } = still();
-    const T = leftLimit(S);
-    // a leg, and a direction straight along x from its neutral spot, keeping the foot well within its
-    // reach there and more than 0.3 S from where a step would land, so being left behind decides it
-    const pick = gait.legs.flatMap(leg => [-1, 1].map(sign => ({ leg, sign }))).find(({ leg, sign }) => {
-      const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3()), land = new THREE.Vector3();
-      gait.landingSpot(leg, 0, S, D, land);
-      const foot = onGround(g, n.x + sign * T, n.z);
-      return gait.reach(leg, foot) < 0.97 && foot.distanceTo(land) > 0.3 * S + 0.05;
-    });
-    if (pick === undefined) throw new Error("no leg can be left behind along x within its reach");
-    const { leg, sign } = pick, n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3());
-    const lagAt = (x: number): number => Math.hypot(x - n.x, 0);
-    const edge = exactly(lagAt, n.x + sign * T * 0.9, n.x + sign * T * 1.1, T);
-    expect(stepsFrom(gait, leg, onGround(g, n.x + sign * T * (1 - 1e-6), n.z), S, D)).toStrictEqual({ steps: false, forced: 0 });
-    expect(stepsFrom(gait, leg, onGround(g, edge, n.z), S, D)).toStrictEqual({ steps: false, forced: 0 });
-    const p = leg.p, from = onGround(g, n.x + sign * T * (1 + 1e-6), n.z);
-    expect(stepsFrom(gait, leg, from, S, D)).toStrictEqual({ steps: true, forced: 1 });
-    // it swings from where it stood over what was left of a swing's share of the cycle
-    expect(stepOf(leg)).toStrictEqual({ kind: "swinging", start: p, end: p + (1 - D) });
-    expect(leg.lift.toArray()).toStrictEqual(from.toArray());
+    const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), rnd = seededRandom(23);
+    // boulders round the leg, near enough that the neutral spot is pushed about their edges, one of
+    // them over the neutral spot itself
+    boulderBeside(g, leg, along(g, hip, u, 1), 0.55, 0.35, 0.3);
+    for (const turn of [0.9, -0.8]) {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      boulderBeside(g, leg, along(g, hip, new THREE.Vector3(u.x * c - u.z * s, 0, u.x * s + u.z * c), 1), 0.4 + rnd() * 0.4, 0.15 + rnd() * 0.2, 0.3);
+    }
+    const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3());
+    let standing = 0, farStanding = 0, stepping = 0;
+    for (let k = 0; k < 300; k++) {
+      // a foot anywhere from under the hip to past its reach, all round it
+      const a = rnd() * 2 * Math.PI, d = 0.05 + rnd() * 2.4;
+      const foot = onGround(g, hip.x + Math.cos(a) * d, hip.z + Math.sin(a) * d);
+      leg.step = { kind: "planted", cycle: 0 };
+      leg.p = rnd() * D * 0.99;
+      const p = leg.p, stands = gait.standable(leg, foot);
+      expect(stepsFrom(gait, leg, foot, S, D)).toStrictEqual({ steps: !stands, forced: stands ? 0 : 1 });
+      if (stands) {
+        standing++;
+        // the old rule stepped any foot this far from its neutral spot early
+        if (Math.hypot(foot.x - n.x, foot.z - n.z) > leftLimit(S)) farStanding++;
+      } else {
+        stepping++;
+        // it swings from where it stood over what was left of a swing's share of the cycle
+        expect(stepOf(leg)).toStrictEqual({ kind: "swinging", start: p, end: p + (1 - D) });
+        expect(leg.lift.toArray()).toStrictEqual(foot.toArray());
+      }
+    }
+    expect(Math.min(standing, farStanding, stepping)).toBeGreaterThan(20);
   });
 
   test("past the end of its stance lifts, unforced, to swing until the next step cycle begins", () => {
@@ -109,29 +121,17 @@ describe("a planted foot", () => {
     expect(leg.lift.toArray()).toStrictEqual(foot.toArray());
   });
 
-  test("left behind but exactly 0.3 S from where a step would land stands, since a step would hardly move it, and farther steps early", () => {
+  test("with its phase at the duty factor itself lifts, unforced, since its stance is the first D of each cycle and the swing the rest", () => {
     const { g, gait, S, D } = still();
-    // beside a boulder the neutral spot is pushed round its edge, far from where a step lands
-    const leg = legAt(g, 8, 1), open = new THREE.Vector3();
-    gait.landingSpot(leg, 0, S, D, open);
-    boulderBeside(g, leg, open, 0.1, 0.6, 0.3);
-    const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3()), land = new THREE.Vector3();
-    expect(gait.landingSpot(leg, 0, S, D, land)).toBe(true);
-    const near = 0.3 * S;
-    // the foot straight along x or along z from where the step lands, at its height, so its distance
-    // there is that one coordinate's; one of the four keeps it within reach and left behind
-    const footAt = (axis: "x" | "z", c: number): THREE.Vector3 =>
-      axis === "x" ? new THREE.Vector3(c, land.y, land.z) : new THREE.Vector3(land.x, land.y, c);
-    const pick = (["x", "z"] as const).flatMap(axis => [-1, 1].map(sign => ({ axis, sign }))).find(({ axis, sign }) => {
-      const f = footAt(axis, land[axis] + sign * near);
-      return Math.hypot(f.x - n.x, f.z - n.z) > leftLimit(S) + 0.03 && gait.reach(leg, f) < 0.97;
-    });
-    if (pick === undefined) throw new Error("no foot beside the landing spot is left behind and within reach");
-    const { axis, sign } = pick, from = land[axis];
-    const edge = exactly(c => footAt(axis, c).distanceTo(land), from + sign * near * 0.9, from + sign * near * 1.1, near);
-    expect(stepsFrom(gait, leg, footAt(axis, from + sign * near * (1 - 1e-6)), S, D)).toStrictEqual({ steps: false, forced: 0 });
-    expect(stepsFrom(gait, leg, footAt(axis, edge), S, D)).toStrictEqual({ steps: false, forced: 0 });
-    expect(stepsFrom(gait, leg, footAt(axis, from + sign * near * (1 + 1e-6)), S, D)).toStrictEqual({ steps: true, forced: 1 });
+    const leg = legAt(g, 8, 1), foot = leg.foot.clone();
+    expect(stepOf(leg)).toStrictEqual({ kind: "planted", cycle: 0 });
+    expect(gait.standable(leg, leg.foot)).toBe(true);
+    // standing, D is 0.66 exactly, which is its own fractional part
+    leg.p = D;
+    const stats = stepStill(gait, S, D);
+    expect(stats.forcedSteps).toBe(0);
+    expect(stepOf(leg)).toStrictEqual({ kind: "swinging", start: D, end: 1 });
+    expect(leg.lift.toArray()).toStrictEqual(foot.toArray());
   });
 
   test("at exactly 0.995 of its reach stands, and stretched past it steps early", () => {
@@ -217,7 +217,76 @@ describe("a foothold", () => {
   });
 });
 
+/**
+ * A leg whose foot is set down at `foot` now, as its segment goes on along its path: where its hip will
+ * be once the segment has gone `ahead`, worked from the trail; whether the leg drawn from there to the
+ * foot is inside anything; how far its hip is from its ankle there, as a share of femur and tibia laid
+ * straight; and a thin stem, taller than the leg, stood under the middle of its tibia there.
+ */
+function riding(g: Game, leg: Leg, foot: THREE.Vector3): {
+  inside: (ahead: number) => boolean; stretch: (ahead: number) => number; stemUnder: (ahead: number) => void;
+} {
+  const body = g.bug.body;
+  const hipAt = (ahead: number): THREE.Vector3 =>
+    hipOn(poseMatrix(body.trail.pose(segS(leg.i) - ahead, newPose()), new THREE.Matrix4(), new THREE.Quaternion()), leg.i, leg.side, new THREE.Vector3());
+  const posed = (hip: THREE.Vector3): LegPose => {
+    const pose: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
+    poseLeg(body, leg.i, hip, foot, pose);
+    return pose;
+  };
+  const inside = (ahead: number): boolean => {
+    const hip = hipAt(ahead), p = posed(hip);
+    return legInside(body, hip, p.knee, p.ankle);
+  };
+  const stretch = (ahead: number): number => {
+    const hip = hipAt(ahead), p = posed(hip);
+    return hip.distanceTo(p.ankle) / ((LEG.femur + LEG.tibia) * legScale(leg.i));
+  };
+  const stemUnder = (ahead: number): void => {
+    const m = posed(hipAt(ahead)), at = new THREE.Vector3().lerpVectors(m.knee, m.ankle, 0.5);
+    const ground = g.world.ground.surface(at.x, at.z);
+    const stem: Obstacle = { kind: "stem", x: at.x, z: at.z, y: ground, r: 0.05, env: new Float32Array(8).fill(at.y - ground + 0.3) };
+    g.world.rocks.push(stem);
+    body.findNearRocks();
+  };
+  return { inside, stretch, stemUnder };
+}
+
 describe("a landing spot", () => {
+  test("is refused where the leg would sweep through a stem midway through its stance, though clear of it at touchdown and at lift-off", () => {
+    const { g, gait, S, D } = still();
+    const leg = legAt(g, 8, 1), own = new THREE.Vector3();
+    expect(gait.landingSpot(leg, 0, S, D, own)).toBe(true);
+    const ride = riding(g, leg, own);
+    ride.stemUnder((S * D) / 2);
+    // the leg is clear of it as it comes down and as it lifts, and crosses it between
+    expect(ride.inside(0)).toBe(false);
+    expect(ride.inside(S * D)).toBe(false);
+    expect(ride.inside((S * D) / 2)).toBe(true);
+    const got = new THREE.Vector3();
+    gait.landingSpot(leg, 0, S, D, got);
+    expect(got.distanceTo(own)).toBeGreaterThan(0.1);
+  });
+
+  test("is kept where the leg would sweep through a stem only after its lift-off, its whole stance clear and within reach", () => {
+    const { g, gait, S, D } = still();
+    const leg = legAt(g, 8, 1), own = new THREE.Vector3();
+    expect(gait.landingSpot(leg, 0, S, D, own)).toBe(true);
+    // the stance runs S·D along the path; the stem stands under the tibia a third of a stride past it
+    const stance = S * D, after = stance + S / 3, ride = riding(g, leg, own);
+    ride.stemUnder(after);
+    expect(ride.inside(after)).toBe(true);
+    // judged here every hundredth of the stance, independently of the gait's own spacing
+    for (let k = 0; k <= 100; k++) {
+      const ahead = (stance * k) / 100;
+      expect(ride.inside(ahead)).toBe(false);
+      expect(ride.stretch(ahead)).toBeLessThan(STRAIN);
+    }
+    const got = new THREE.Vector3();
+    expect(gait.landingSpot(leg, 0, S, D, got)).toBe(true);
+    expect(got.distanceTo(own)).toBe(0);
+  });
+
   test("past the leg's reach is drawn in toward the hip to the landing reach and stood on the ground there", () => {
     const { g, gait, S, D } = still();
     const leg = legAt(g, 8, 1), remaining = 3, hip = hipOf(g.bug.body, leg.i, leg.side, new THREE.Vector3());
@@ -240,9 +309,16 @@ describe("a landing spot", () => {
     const { g, gait, S, D } = still();
     const leg = legAt(g, 8, 1), remaining = 3, hip = hipOf(g.bug.body, leg.i, leg.side, new THREE.Vector3());
     const own = gait.neutralFoot(leg.i, leg.side, segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS), new THREE.Vector3());
-    // a boulder twice the leg's height standing between the hip and every spot, so each leg drawn crosses it
-    const u = new THREE.Vector3(own.x - hip.x, 0, own.z - hip.z).normalize();
-    boulderBeside(g, leg, u.clone().add(hip), 0.9 - 0.5 - BERTH, 0.5, 2);
+    // a boulder twice the leg's height standing halfway from where the hip will be at touchdown, three
+    // strides ahead (worked from the trail), to where the foot would land in the open, so the leg drawn
+    // on every spot from every hip of the stance crosses it
+    const open = new THREE.Vector3();
+    expect(gait.landingSpot(leg, remaining, S, D, open)).toBe(true);
+    const touchdown = hipOn(poseMatrix(g.bug.body.trail.pose(segS(leg.i) - S * remaining, newPose()), new THREE.Matrix4(), new THREE.Quaternion()),
+      leg.i, leg.side, new THREE.Vector3());
+    const middle = touchdown.lerp(open, 0.5);
+    g.world.rocks.push({ kind: "rock", x: middle.x, z: middle.z, y: g.world.ground.surface(middle.x, middle.z), r: 0.5, env: new Float32Array(8).fill(2) });
+    g.bug.body.findNearRocks();
     const got = new THREE.Vector3();
     expect(gait.landingSpot(leg, remaining, S, D, got)).toBe(false);
     const ux = own.x - hip.x, uz = own.z - hip.z, gx = got.x - hip.x, gz = got.z - hip.z;
@@ -324,6 +400,37 @@ describe("a swinging foot", () => {
     // drawn in along the line from the hip to that point, so the foot keeps its bearing from the hip
     const want = Math.atan2(path.z - hip.z, path.x - hip.x), got = Math.atan2(leg.foot.z - hip.z, leg.foot.x - hip.x);
     expect(got).toBeCloseTo(want, 9);
+  });
+
+  test("drawn in to its reach where a boulder stands is kept off the boulder and still within its reach", () => {
+    const { g, gait, S, D } = still();
+    const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), start = leg.p, end = leg.p + 0.34;
+    // lifted three units out, sixty degrees forward of straight out, away from where it will land
+    const c = Math.cos(Math.PI / 3), s = Math.sin(Math.PI / 3) * -leg.side;
+    const far = new THREE.Vector3(u.x * c - u.z * s, 0, u.x * s + u.z * c);
+    const swingFrom = (): void => {
+      leg.p = start;
+      leg.lift.copy(along(g, hip, far, 3));
+      leg.foot.copy(leg.lift);
+      leg.step = { kind: "swinging", start, end };
+      stepStill(gait, S, D);
+    };
+    swingFrom();
+    const open = leg.foot.clone();
+    expect(gait.reach(leg, open)).toBeCloseTo(1, 9);
+    // a low boulder round that spot, its centre a little in toward the hip and to one side, so a push
+    // straight out from its centre would carry the foot farther out than the leg reaches
+    const w = new THREE.Vector3(open.x - hip.x, 0, open.z - hip.z).normalize();
+    const centre = open.clone().addScaledVector(w, -0.15).add(new THREE.Vector3(-w.z, 0, w.x).multiplyScalar(0.05));
+    const rock: Obstacle = { kind: "rock", x: centre.x, z: centre.z, y: g.world.ground.surface(centre.x, centre.z), r: 0.25 - BERTH, env: new Float32Array(8).fill(0.01) };
+    g.world.rocks.push(rock);
+    g.bug.body.findNearRocks();
+    const pushed = centre.clone().add(open.clone().sub(centre).setY(0).normalize().multiplyScalar(0.25));
+    expect(Math.hypot(pushed.x - hip.x, pushed.z - hip.z)).toBeGreaterThan(Math.hypot(open.x - hip.x, open.z - hip.z) + 0.05);
+    swingFrom();
+    expect(stepOf(leg).kind).toBe("swinging");
+    expect(Math.hypot(leg.foot.x - rock.x, leg.foot.z - rock.z)).toBeCloseTo(0.25, 9);
+    expect(gait.reach(leg, leg.foot)).toBeLessThanOrEqual(1 + 1e-9);
   });
 });
 
