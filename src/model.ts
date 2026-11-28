@@ -126,6 +126,32 @@ export const CORE_RING_S: readonly number[] = Array.from({ length: CORE_RINGS },
 /** Each ring's place along the body in segment pitches from the first segment: one texture tile per segment, centred on it. */
 export const CORE_RING_ALONG: readonly number[] = CORE_RING_S.map(s => (s - segS(0)) / (segS(1) - segS(0)));
 
+/** The four points of the flank's grid a point's normal is worked from, by their index in the tube. */
+export interface CoreNeighbours {
+  /** The same point of the ring behind, or of its own ring at the head end. */
+  readonly behind: number;
+  /** The same point of the ring ahead, or of its own ring at the tail end. */
+  readonly ahead: number;
+  /** The point before it round its ring. */
+  readonly before: number;
+  /** The point after it round its ring. */
+  readonly after: number;
+}
+
+/**
+ * Each point of the flank's neighbours, in the tube's order (ring by ring, CORE_RADIAL points round
+ * each): the tube's grid never changes, so skeleton.ts's writeCoreNormals walks this table each frame.
+ */
+export const CORE_NEIGHBOURS: readonly CoreNeighbours[] = Array.from({ length: CORE_RINGS * CORE_RADIAL }, (_, i) => {
+  const r = Math.floor(i / CORE_RADIAL), k = i % CORE_RADIAL, ring = r * CORE_RADIAL;
+  return {
+    behind: Math.max(r - 1, 0) * CORE_RADIAL + k,
+    ahead: Math.min(r + 1, CORE_RINGS - 1) * CORE_RADIAL + k,
+    before: ring + (k + CORE_RADIAL - 1) % CORE_RADIAL,
+    after: ring + (k + 1) % CORE_RADIAL,
+  };
+});
+
 /**
  * The flank tube: its index and its texture coordinates, which depend only on where each ring lies
  * along the spine and where each point lies round it, so are written once here; its positions and

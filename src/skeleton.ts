@@ -10,7 +10,7 @@ import {
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { UP, hipOf, poseLeg } from "./leg-pose.js";
-import { CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S, type Model } from "./model.js";
+import { CORE_NEIGHBOURS, CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S, type Model } from "./model.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -68,9 +68,10 @@ export function writeBody(model: Model, body: Body): void {
 }
 
 /**
- * The flank tube's normals from its own grid: at each point the cross of the way along the spine (the
- * ring behind to the ring ahead, or to the point itself at an end) with the way round the ring (the
- * point before to the point after), so it faces outward as the tube's triangles wind. This is the
+ * The flank tube's normals from its own grid (model.ts's CORE_NEIGHBOURS): at each point the cross of
+ * the way along the spine (the ring behind to the ring ahead, or to the point itself at an end) with
+ * the way round the ring (the point before to the point after), so it faces outward as the tube's
+ * triangles wind. This is the
  * smooth normal computeVertexNormals would average from the faces round the point, without its pass
  * over every triangle each frame, which cost more than the rest of the body's posing (board task
  * a77014ca).
@@ -82,16 +83,12 @@ export function writeBody(model: Model, body: Body): void {
 export function writeCoreNormals(
   pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, normal: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
 ): void {
-  for (let r = 0; r < CORE_RINGS; r++) {
-    const behind = Math.max(r - 1, 0) * CORE_RADIAL, ahead = Math.min(r + 1, CORE_RINGS - 1) * CORE_RADIAL;
-    for (let k = 0; k < CORE_RADIAL; k++) {
-      const before = r * CORE_RADIAL + (k + CORE_RADIAL - 1) % CORE_RADIAL, after = r * CORE_RADIAL + (k + 1) % CORE_RADIAL;
-      _along.fromBufferAttribute(pos, ahead + k).sub(_v.fromBufferAttribute(pos, behind + k));
-      _round.fromBufferAttribute(pos, after).sub(_v.fromBufferAttribute(pos, before));
-      _v.crossVectors(_along, _round).normalize();
-      normal.setXYZ(r * CORE_RADIAL + k, _v.x, _v.y, _v.z);
-    }
-  }
+  CORE_NEIGHBOURS.forEach(({ behind, ahead, before, after }, i) => {
+    _along.fromBufferAttribute(pos, ahead).sub(_v.fromBufferAttribute(pos, behind));
+    _round.fromBufferAttribute(pos, after).sub(_v.fromBufferAttribute(pos, before));
+    _v.crossVectors(_along, _round).normalize();
+    normal.setXYZ(i, _v.x, _v.y, _v.z);
+  });
   normal.needsUpdate = true;
 }
 
