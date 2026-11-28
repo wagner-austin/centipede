@@ -3,7 +3,8 @@
  * from a boulder's centre to its kept-off edge (0.035 out), but no farther round that edge than where
  * it crosses the reach, so the push never carries a foot past what its leg reaches. Each expected
  * point is worked by hand from the circles, and the property over generated boulders checks the
- * result against a brute-force search round the edge.
+ * result against a brute-force search round the edge. A body pushes only off the obstacles within
+ * reach of it, which it gathers when it is built (board task a77014ca).
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
@@ -75,6 +76,22 @@ describe("a point in no footprint", () => {
     // (2.1, 0.8) is (0.6, 0.8) from the centre, exactly the edge's radius of 1 out
     const p = kept([boulder(1.5, 0, 1)], 3, 2.1, 0.8);
     expect(p.toArray()).toStrictEqual([2.1, 0.25, 0.8]);
+  });
+});
+
+describe("the obstacles a body pushes off", () => {
+  test("are those within reach of it, gathered when it is built, before any step", () => {
+    // a body lies along -z from a head at the origin, its middle within a leg's reach of (1.5, 0) and
+    // some 30 from (30, 0), past the 4.5 from its middle body.ts states a leg can meet
+    const near = boulder(1.5, 0, 1), far = boulder(30, 0, 1), body = new Body(new StoneField(), [near, far]);
+    expect(body.nearRocks).toStrictEqual([near]);
+    // in the near footprint, (1.9, 0.3) goes straight out to (2.3, 0.6); in the far one it stays put
+    const p = new THREE.Vector3(1.9, 0.25, 0.3), q = new THREE.Vector3(30.4, 0.25, 0.3);
+    body.offRocks(p);
+    body.offRocks(q);
+    expect(p.x).toBeCloseTo(2.3, 12);
+    expect(p.z).toBeCloseTo(0.6, 12);
+    expect(q.toArray()).toStrictEqual([30.4, 0.25, 0.3]);
   });
 });
 
