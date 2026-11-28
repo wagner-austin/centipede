@@ -72,8 +72,14 @@ passed it.
   makes that spot no foothold, and still lands where the full search puts it at touchdown. The first
   case fails at 47bda65, where the foot turns toward the new spot (off by 0.060).
 - `tests/browser/frame-cost.test.ts`: the same walk reads the ground at most half as often a frame as
-  at 47bda65 (6880.0 then, 2628.7 now), and ends with the same step counts as at 47bda65. That is 1
-  forced step, 18 missed footholds and no leg in the ground, so on that walk the feet land as before.
+  the same walk down the 47bda65 path on the same run and world (`tests/browser/old-path.ts`, which
+  `frame-time.timing.test.ts` also uses), and ends with the same step counts as that walk, with no leg
+  in the ground. On main's world at 47bda65 itself the walk made 6880.0 reads a frame and ended with 1
+  forced step and 18 missed footholds; the case held those figures as written until fleet job 86fede96
+  ran it on the trees branch's world (21f7017, board task d393dcda), where the walk ends with 4 forced
+  steps and 6 missed footholds, so it now measures its reference beside it. With the every-step search
+  and the all-obstacle push-offs restored by hand it fails at 6879.9 reads a frame against a bound of
+  3440.0.
 
 ## Progress
 
