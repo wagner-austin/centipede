@@ -19,6 +19,9 @@
  * median frame and a pair by the ratio of the two medians, so a stall from another process moves
  * neither. After one pair to warm the browser's compiler, the median of five pairs' ratios must be at
  * most a half, so one pair disturbed throughout cannot decide it either.
+ *
+ * It runs under vitest.timing.config.ts, with no coverage and outside the mutation step, whose
+ * instrumentation of the changed source would be timed instead of the code the phone runs.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
