@@ -22,5 +22,5 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*", "tests/**/*", "scripts/**/*", "vite.config.ts", "vitest.config.ts", "eslint.config.js"]
+  "include": ["src/**/*", "tests/**/*", "scripts/**/*", "vite.config.ts", "vitest.config.ts", "vitest.timing.config.ts", "eslint.config.js"]
 }
