@@ -64,6 +64,35 @@ Read from the code at 783400c (repo centipede):
      map ahead of the bump map with `elif`: both assigned do not combine.
    - The colour bands stay. There is one texture-generation owner and no parallel path.
 
+## Frozen targets (revision 3)
+
+Fixed before implementation, from the Codex re-review on 7a977f8b. These are chosen parameters, not
+measured truths. The reference is the build at 7d94371 (repo centipede), pinned by its source, with
+TEMPO 3 and the feelers on the centipede's own clock.
+
+- **Rates.** Every feeler oscillator's rate on Game.t is its TEMPO-1 rate times 0.6, which is a
+  fifth of the reference's tripled rate. The stopped-animal `busy` factor's ceiling falls from 1.9
+  to 1.4.
+- **Measured reduction**, in matched conditions: the same seed, the same input history and the same
+  head motion.
+  - In steady idle and in steady walking, the dominant angular frequency of the antenna base and of
+    the tip, and of the ultimate legs' base and tip, relative to the head or tail frame, is at most
+    40 percent of the reference's.
+  - Peak angular speed is likewise at most 40 percent of the reference's.
+  - Each still moves with at least 20 percent of the reference's angular amplitude, so it cannot
+    pass by standing still.
+- **Head-turn response.** A 90 degree head turn made over 0.25 s of game time, with no oscillation,
+  is read from the delivered instance matrices:
+  - the tip's angle relative to the head reaches half the turn at least 0.08 s after the base's;
+  - it overshoots by at most 25 percent of the turn;
+  - it settles within 5 percent of its rest angle by 1.2 s after the turn.
+
+  A rigid response, where the tip's local state is simply rotated with the head, fails the lag
+  clause. The spring is integrated against the change of the head frame, not just carried by it.
+- **Wording.** The phase advances continuously through idle and walk transitions. A world wrap
+  translates world positions and keeps the pose relative to the head. Comparisons across step sizes
+  use the same input and head-motion history, within a stated tolerance.
+
 ## Tests
 
 Every test goes through the real Game in Chromium. Each is seen to fail first, and mutation testing
