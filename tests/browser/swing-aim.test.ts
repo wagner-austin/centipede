@@ -3,7 +3,8 @@
  * full search for a landing spot judges each spot through the whole stance it would carry, so it runs on
  * a swing's first step, which picks the spot the arc aims at, and at touchdown, which decides where the
  * foot comes down; in between the foot keeps heading for the spot its first step chose. A swing whose
- * first step found no foothold searches again on the next.
+ * aimed spot is gone when it ends swings again, counted, and one whose first step found no foothold
+ * searches again on the next.
  *
  * Each expected spot is worked from the trail as gait.ts states a landing spot: the neutral spot at arc
  * segS(i) - S * remaining - S * D * (0.5 + REACH_BIAS), moved LANDING_SHIFTS strides along the body,
@@ -17,7 +18,7 @@ import { duty, stride, type Gait, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
 import { hipOn } from "../../src/leg-pose.js";
 import type { Obstacle } from "../../src/rocks.js";
-import { newStats } from "../../src/stats.js";
+import { newStats, type BugStats } from "../../src/stats.js";
 import { newPose, poseMatrix } from "../../src/trail.js";
 import { boulderBeside } from "./boulders.js";
 import { legAt, makeGame } from "./page.js";
@@ -25,8 +26,9 @@ import { legAt, makeGame } from "./page.js";
 const DT = 1 / 60;
 // the rules gait.ts states: a swing takes at least 0.22 s, a step lands 0.5 + 0.14 of the stance's
 // travel ahead of the neutral spot and within 0.96 of its reach, and the first shift a search tries
-// after the leg's own spot is a quarter stride toward the head
-const MIN_SWING_TIME = 0.22, REACH_BIAS = 0.14, LAND = 0.96, FIRST_SHIFT = -0.25;
+// after the leg's own spot is a quarter stride toward the head; a foot finding no foothold at the end
+// of its swing swings again over half a swing
+const MIN_SWING_TIME = 0.22, REACH_BIAS = 0.14, LAND = 0.96, FIRST_SHIFT = -0.25, RESWING = 0.5;
 /** The swing's path along the way to its foothold, as gait.ts states it. */
 const swingAlong = (t: number): number => 1 - Math.pow(1 - t, 2.2) + 0.08 * Math.sin(Math.PI * t) * t;
 
@@ -39,9 +41,11 @@ function still(): { g: Game; gait: Gait; leg: Leg; S: number; D: number; adv: nu
   return { g, gait: g.bug.gait, leg: legAt(g, 8, 1), S: stride(0), D, adv: (DT * (1 - D)) / MIN_SWING_TIME };
 }
 
-/** One frame of the gait with the body still. */
-function stepStill(gait: Gait, S: number, D: number): void {
-  gait.update(DT, 0, 0, 0, 0, S, D, newStats());
+/** One frame of the gait with the body still, and what it counted. */
+function stepStill(gait: Gait, S: number, D: number): BugStats {
+  const stats = newStats();
+  gait.update(DT, 0, 0, 0, 0, S, D, stats);
+  return stats;
 }
 
 /** The spot `shift` strides along the body for a foot coming down `remaining` cycles from now, stood on the ground. */
@@ -113,13 +117,33 @@ describe("a swinging foot", () => {
     expect(leg.foot.y).toBe(want.y);
   });
 
+  test("whose aimed spot is gone when its swing ends exactly swings again from where the foot is, counted", () => {
+    const { g, gait, leg, S, D, adv } = still();
+    const start = leg.p - 0.2, end = leg.p + adv + adv, open = spot(g, leg, 0, 0, S, D);
+    leg.lift.copy(leg.foot);
+    leg.step = { kind: "swinging", start, end };
+    expect(stepStill(gait, S, D).missedFootholds).toBe(0);
+    expect(leg.step.kind).toBe("swinging");
+    const foot = leg.foot.clone();
+    // the step aimed at a foothold; now a boulder so wide none is left along the body
+    boulderBeside(g, leg, open, 0.02, 6, 1.2);
+    expect(gait.landingSpot(leg, 0, S, D, new THREE.Vector3())).toBe(false);
+    const stats = stepStill(gait, S, D);
+    expect(leg.p).toBe(end);
+    expect(stats.missedFootholds).toBe(1);
+    expect(leg.step).toStrictEqual({ kind: "swinging", start: end, end: end + RESWING * (1 - D) });
+    expect(leg.lift.toArray()).toStrictEqual(foot.toArray());
+  });
+
   test("whose first step found no foothold heads for one as soon as one is there", () => {
     const { g, gait, leg, S, D, adv } = still();
     const start = leg.p, end = start + 0.34, lift = leg.foot.clone(), open = spot(g, leg, 0.34 - adv, 0, S, D);
     leg.lift.copy(lift);
-    // a boulder so wide no spot along the body is a foothold
-    const rock = boulderBeside(g, leg, open, 0.02, 6, 1.2);
-    expect(gait.landingSpot(leg, end - (start + adv), S, D, new THREE.Vector3())).toBe(false);
+    // a boulder so wide no spot along the body is a foothold; the search still writes a spot to head
+    // for, within the landing reach, over whatever the vector held
+    const rock = boulderBeside(g, leg, open, 0.02, 6, 1.2), none = new THREE.Vector3(99, 99, 99);
+    expect(gait.landingSpot(leg, end - (start + adv), S, D, none)).toBe(false);
+    expect(gait.reach(leg, none)).toBeLessThanOrEqual(LAND + 1e-9);
     leg.step = { kind: "swinging", start, end };
     stepStill(gait, S, D);
     g.world.rocks.splice(g.world.rocks.indexOf(rock), 1);
