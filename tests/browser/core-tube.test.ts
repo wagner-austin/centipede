@@ -30,6 +30,11 @@ function attribute(geo: THREE.BufferGeometry, name: string): THREE.BufferAttribu
   return a;
 }
 
+test("the scene's mesh named core is the flank tube, which frame-time.timing.test.ts finds by that name", () => {
+  const scene = new THREE.Scene(), model = buildModel(scene);
+  expect(scene.getObjectByName("core")).toBe(model.core);
+});
+
 test("the texture coordinates are each point's share of the way round and its ring's place along the body in segment pitches, written once", () => {
   const model = buildModel(new THREE.Scene()), uv = attribute(model.core.geometry, "uv");
   expect(uv.count).toBe(CORE_RINGS * CORE_RADIAL);
