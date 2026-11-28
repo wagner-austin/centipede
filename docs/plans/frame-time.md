@@ -46,6 +46,14 @@ Two costs made the difference:
   at 47bda65 (6880.0 then, 2628.7 now), and ends with the same step counts as at 47bda65. That is 1
   forced step, 18 missed footholds and no leg in the ground, so on that walk the feet land as before.
 
+## Progress
+
+| task | state | what landed | what is next |
+|---|---|---|---|
+| a77014ca | landed on main at fd2e240 | f4b1140 (the aim and the near-rock push-offs); the tests 25a2ca3, d14593e and fd2e240; fleet job c20d11f0 passed make check at fd2e240 with mutation 0 of 58 surviving | its audit |
+| 819fce0f | open | nothing yet | spread a chunk's build over frames, measured on an unloaded node and the S23 |
+| 4dfb2793 | open | nothing yet | give Steering.constrain and Body.offRocks a direction for a point exactly at an obstacle's centre |
+
 ## Still to measure
 
 - The remaining spikes: chunk building does one chunk's work in a single frame. Under load the probe
