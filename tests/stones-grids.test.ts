@@ -95,6 +95,13 @@ describe("rasterTop at its tolerances", () => {
     const got = rasterTop(sliver, -0.125, -0.125, 4, 0.25);
     expect(Array.from(got)).toStrictEqual([0.5, 0.5, 0.5, 0.5, ...Array.from({ length: 12 }, () => NONE)]);
   });
+
+  test("a triangle exactly edge-on from above covers nothing, even lying right along a row of centres", () => {
+    // upright over the line z = 0 from x = 0 to x = 0.75, through the centres of the first row: it has no
+    // footprint, and each centre's weights would be 0 / 0
+    const upright = new Float32Array([0, 0, 0, 0.75, 0, 0, 0.375, 1, 0]);
+    expect(Array.from(rasterTop(upright, -0.125, -0.125, 4, 0.25))).toStrictEqual(Array.from({ length: 16 }, () => NONE));
+  });
 });
 
 describe("dilate", () => {
