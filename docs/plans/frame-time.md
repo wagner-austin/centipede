@@ -36,6 +36,29 @@ Two costs made the difference:
   on each step until one does.
 - `Body.offRocks` and `Body.offRocksWithin` read `nearRocks`, and the `Body` constructor fills it, so
   the gait's opening placement sees the obstacles too.
+- The flank tube's normals are worked each frame from its own grid of rings and points
+  (`writeCoreNormals`), not by three's `computeVertexNormals` over all 3240 of its triangles, and its
+  texture coordinates, which depend only on where each ring lies, are written once when the model is
+  built. Timed on ziggurat, `writeBody` was 1.0 ms of a 3.8 ms `Centipede.update`, 0.54 ms of it in
+  that normal pass.
+
+## Timed against the 47bda65 path on one run
+
+Review 43075c04 held that counting surface reads does not establish halved time, and asked for a case
+timing the walk against a reference measured on the same run. `tests/browser/frame-time.test.ts`
+runs today's code down the 47bda65 path as that reference: every swinging leg's stored aim dropped
+before each own step, so each step runs the full search; the push-offs over every obstacle in the
+world; and three's normal pass on the tube each frame. Measured on ziggurat at load 11 to 14, median
+frame of `Centipede.update`, now against that reference:
+
+| code | pairs (now / 47bda65 path) |
+|---|---|
+| f4b1140's change alone | 0.50, 0.50, 0.46 (means; the tube's normal pass not yet in either) |
+| with the tube's grid normals | 0.29, 0.55, 0.41, 0.40, 0.40 |
+
+One pair in five caught a load spike, so the case takes the median of five pairs' ratios, after a
+first pair that warms the compiler, and holds it at most a half. Restoring the every-step search by
+hand puts it at 0.70. The world's chunk streaming is not part of `Centipede.update` and is 819fce0f.
 
 ## What proves it
 
@@ -50,7 +73,7 @@ Two costs made the difference:
 
 | task | state | what landed | what is next |
 |---|---|---|---|
-| a77014ca | landed on main at fd2e240 | f4b1140 (the aim and the near-rock push-offs); the tests 25a2ca3, d14593e and fd2e240; fleet job c20d11f0 passed make check at fd2e240 with mutation 0 of 58 surviving | its audit |
+| a77014ca | reopened by review 43075c04, its two cases written | f4b1140 (the aim and the near-rock push-offs) with the tests 25a2ca3, d14593e and fd2e240, on main at fd2e240; then 5adb00a (Gait.landingShift public), 4ee6c7b (the tube's grid normals) and 06ad856 (frame-time, swing-search and core-tube cases) | a fleet make check of those, then main and its audit |
 | 819fce0f | open | nothing yet | spread a chunk's build over frames, measured on an unloaded node and the S23 |
 | 4dfb2793 | open | nothing yet | give Steering.constrain and Body.offRocks a direction for a point exactly at an obstacle's centre |
 
