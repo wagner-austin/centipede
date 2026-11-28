@@ -6,8 +6,8 @@
  */
 import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.js";
-import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING } from "./dimensions.js";
-import { articleGeometry, boneGeometry, plateGeometry, smoothstep, taperedTube } from "./util.js";
+import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
+import { articleGeometry, boneGeometry, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
@@ -119,15 +119,27 @@ const chitin = (color: THREE.ColorRepresentation, extra: THREE.MeshPhysicalMater
   new THREE.MeshPhysicalMaterial({
     color, roughness: 0.42, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.35, envMapIntensity: 0.55, ...extra });
 
-/** The flank: one continuous flattened tube along the spine, rebuilt every frame. */
+/** The flank: one continuous flattened tube along the spine, its rings and normals rebuilt every frame. */
 export const CORE_RINGS = 96, CORE_RADIAL = 18;
+/** Where along the spine each ring of the flank lies, from just ahead of the first segment to just behind the tail. */
+export const CORE_RING_S: readonly number[] = Array.from({ length: CORE_RINGS }, (_, r) => lerp(-0.1, TAIL_S + 0.02, r / (CORE_RINGS - 1)));
+/** Each ring's place along the body in segment pitches from the first segment: one texture tile per segment, centred on it. */
+export const CORE_RING_ALONG: readonly number[] = CORE_RING_S.map(s => (s - segS(0)) / (segS(1) - segS(0)));
 
+/**
+ * The flank tube: its index and its texture coordinates, which depend only on where each ring lies
+ * along the spine and where each point lies round it, so are written once here; its positions and
+ * normals are written each frame (skeleton.ts's writeBody).
+ */
 function coreTube(mat: THREE.Material): THREE.Mesh {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(CORE_RINGS * CORE_RADIAL * 3), 3)
-    .setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(CORE_RINGS * CORE_RADIAL * 2), 2)
-    .setUsage(THREE.DynamicDrawUsage));
+  const geo = new THREE.BufferGeometry(), n = CORE_RINGS * CORE_RADIAL;
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  const uv = new Float32Array(n * 2);
+  CORE_RING_ALONG.forEach((along, r) => {
+    for (let k = 0; k < CORE_RADIAL; k++) uv.set([k / CORE_RADIAL, along], (r * CORE_RADIAL + k) * 2);
+  });
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   const idx: number[] = [];
   for (let r = 0; r < CORE_RINGS - 1; r++) for (let k = 0; k < CORE_RADIAL; k++) {
     const a = r * CORE_RADIAL + k, b = r * CORE_RADIAL + (k + 1) % CORE_RADIAL;
@@ -136,6 +148,7 @@ function coreTube(mat: THREE.Material): THREE.Mesh {
   }
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = "core";
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;

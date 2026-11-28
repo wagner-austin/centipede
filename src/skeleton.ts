@@ -6,11 +6,11 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import {
-  BODY, LEG, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
+  BODY, LEG, PLATES, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { UP, hipOf, poseLeg } from "./leg-pose.js";
-import { CORE_RADIAL, CORE_RINGS, type Model } from "./model.js";
+import { CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S, type Model } from "./model.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -24,6 +24,7 @@ const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.
 // the tarsus's joints, ankle to tip
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
 const _tp = [t0, t1, t2, t3, t4];
+const _along = new THREE.Vector3(), _round = new THREE.Vector3();
 
 /** Pose the back plates, belly plates and flank tube. */
 export function writeBody(model: Model, body: Body): void {
@@ -40,13 +41,11 @@ export function writeBody(model: Model, body: Body): void {
   tergites.instanceMatrix.needsUpdate = true;
   sternites.instanceMatrix.needsUpdate = true;
 
-  const pos = core.geometry.getAttribute("position"), uv = core.geometry.getAttribute("uv");
-  const s0 = -0.1, s1 = TAIL_S + 0.02;
-  const pitch = segS(1) - segS(0);
+  const pos = core.geometry.getAttribute("position");
+  const s0 = at(CORE_RING_S, 0), s1 = at(CORE_RING_S, CORE_RINGS - 1);
   for (let r = 0; r < CORE_RINGS; r++) {
-    const s = lerp(s0, s1, r / (CORE_RINGS - 1));
-    // one texture tile per segment, centred on it; the membrane is drawn in a little at each joint
-    const along = (s - segS(0)) / pitch;
+    // the ring's place on the spine and along the body (model.ts); the membrane is drawn in a little at each joint
+    const s = at(CORE_RING_S, r), along = at(CORE_RING_ALONG, r);
     const pinch = 1 - 0.07 * Math.pow(Math.cos(Math.PI * along), 2) * smoothstep(segS(0) - 0.2, segS(0), s);
     const pose = body.trail.pose(s, _pose);
     poseMatrix(pose, _m3, _q);
@@ -62,12 +61,38 @@ export function writeBody(model: Model, body: Body): void {
       const cx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.7) * hw * pinch, cy = Math.sign(sa) * Math.pow(Math.abs(sa), 0.8) * hh * pinch;
       _v.copy(_c).addScaledVector(_right, cx).addScaledVector(_up, cy);
       pos.setXYZ(r * CORE_RADIAL + k, _v.x, _v.y, _v.z);
-      uv.setXY(r * CORE_RADIAL + k, k / CORE_RADIAL, along);
     }
   }
   pos.needsUpdate = true;
-  uv.needsUpdate = true;
-  core.geometry.computeVertexNormals();
+  writeCoreNormals(pos, core.geometry.getAttribute("normal"));
+}
+
+/**
+ * The flank tube's normals from its own grid: at each point the cross of the way along the spine (the
+ * ring behind to the ring ahead, or to the point itself at an end) with the way round the ring (the
+ * point before to the point after), so it faces outward as the tube's triangles wind. This is the
+ * smooth normal computeVertexNormals would average from the faces round the point, without its pass
+ * over every triangle each frame, which cost more than the rest of the body's posing (board task
+ * a77014ca).
+ *
+ * Args:
+ *   pos (THREE.BufferAttribute | THREE.InterleavedBufferAttribute): the tube's positions, ring by ring.
+ *   normal (THREE.BufferAttribute | THREE.InterleavedBufferAttribute): written, and flagged for upload.
+ */
+export function writeCoreNormals(
+  pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, normal: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+): void {
+  for (let r = 0; r < CORE_RINGS; r++) {
+    const behind = Math.max(r - 1, 0) * CORE_RADIAL, ahead = Math.min(r + 1, CORE_RINGS - 1) * CORE_RADIAL;
+    for (let k = 0; k < CORE_RADIAL; k++) {
+      const before = r * CORE_RADIAL + (k + CORE_RADIAL - 1) % CORE_RADIAL, after = r * CORE_RADIAL + (k + 1) % CORE_RADIAL;
+      _along.fromBufferAttribute(pos, ahead + k).sub(_v.fromBufferAttribute(pos, behind + k));
+      _round.fromBufferAttribute(pos, after).sub(_v.fromBufferAttribute(pos, before));
+      _v.crossVectors(_along, _round).normalize();
+      normal.setXYZ(r * CORE_RADIAL + k, _v.x, _v.y, _v.z);
+    }
+  }
+  normal.needsUpdate = true;
 }
 
 /**
