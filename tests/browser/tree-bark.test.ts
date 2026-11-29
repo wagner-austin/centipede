@@ -7,16 +7,18 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { barkSet } from "../../src/tree-bark.js";
-import { SCANS } from "../../src/tree-layout.js";
 
 /** Whether a texture's image is in: an image element with its pixels. */
 const loaded = (t: THREE.Texture | null): boolean => t !== null && t.image instanceof HTMLImageElement && t.image.naturalWidth > 0;
 
+/** The shipped scans by name (src/tree-layout.ts SCANS, public/trees/): their maps are what is loaded here, not their meshes. */
+const IDS = ["island_tree_01", "island_tree_02"];
+
 describe("the bark set", () => {
   test("is loaded once every scan's colour, normal and ARM maps are in, and not before", async () => {
-    const set = barkSet(SCANS.map(s => s.id), import.meta.env.BASE_URL, 1, new THREE.Texture());
+    const set = barkSet(IDS, import.meta.env.BASE_URL, 1, new THREE.Texture());
     const materials = [...set.materials.values()];
-    expect([...set.materials.keys()]).toStrictEqual(["island_tree_01", "island_tree_02"]);
+    expect([...set.materials.keys()]).toStrictEqual(IDS);
     // just made, none of its maps is in yet
     expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap]).some(loaded)).toBe(false);
     expect(await set.loaded).toBe(null);
