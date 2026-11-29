@@ -55,10 +55,15 @@ function passes(a: Cellwise, b: Cellwise, i: number, j: number): boolean {
   return inCell({ u: a.u + t * (b.u - a.u), w: a.w + t * (b.w - a.w) }, i, j);
 }
 
-/** Whether point p lies in the triangle abc, its edges included. */
+/**
+ * Whether point p lies in the triangle abc, its edges included. A triangle with no area in plan covers
+ * nothing of its own: every point on the line through it would read every side's sign as zero, so its
+ * corners and edges, bounded, are left to passes.
+ */
 function covers(a: Cellwise, b: Cellwise, c: Cellwise, p: Cellwise): boolean {
-  const side = (s: Cellwise, e: Cellwise): number => (e.u - s.u) * (p.w - s.w) - (e.w - s.w) * (p.u - s.u);
-  const s = [side(a, b), side(b, c), side(c, a)];
+  const side = (s: Cellwise, e: Cellwise, q: Cellwise): number => (e.u - s.u) * (q.w - s.w) - (e.w - s.w) * (q.u - s.u);
+  if (side(a, b, c) === 0) return false;
+  const s = [side(a, b, p), side(b, c, p), side(c, a, p)];
   return s.every(v => v >= 0) || s.every(v => v <= 0);
 }
 
@@ -111,6 +116,21 @@ describe("a scan's wood cells", () => {
       holdWood([[p, y, p], [q, y, q], [rng() * 0.04 - 0.02, y, rng() * 0.04 - 0.02]], tally);
     }
     expect(tally.inside).toBeGreaterThan(400);
+  });
+
+  test("take in only the cells a triangle with no area passes through, none along the line beyond it: one point thrice, and corners in a row along x = z", () => {
+    // along x = z every cell centre (i + 0.5, i + 0.5) lies exactly on the line through the corners, in
+    // the grid's own numbers (ox equals oz), so wood spread along that line past the corners, or an
+    // oracle that read the whole line as covered, is met cell by cell
+    const tally = { inside: 0, edge: 0 }, y = 0.01;
+    // one point, its three corners the same
+    holdWood([[0.003, y, 0.003], [0.003, y, 0.003], [0.003, y, 0.003]], tally);
+    // two corners the same and the third along the diagonal from them; and three distinct in a row
+    holdWood([[-0.004, y, -0.004], [0.006, y, 0.006], [-0.004, y, -0.004]], tally);
+    holdWood([[-0.004, y, -0.004], [0.001, y, 0.001], [0.006, y, 0.006]], tally);
+    expect(tally.inside).toBe(0);
+    // a single cell for the point, and the diagonal's cells and the two beside each corner it crosses for each run
+    expect(tally.edge).toBeGreaterThan(2 * 5);
   });
 
   test("take in every cell each low triangle of a shipped scan meets in plan", () => {
