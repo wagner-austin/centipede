@@ -93,6 +93,39 @@ TEMPO 3 and the feelers on the centipede's own clock.
   translates world positions and keeps the pose relative to the head. Comparisons across step sizes
   use the same input and head-motion history, within a stated tolerance.
 
+## The cuticle
+
+The design the plate's normal and roughness maps are made from, which tests/browser/cuticle.test.ts
+rebuilds texel by texel from this section and requires the delivered maps to match.
+
+- **Tile.** 256 by 256 texels, x along u and y along v from v = 0, wrapped at every edge, drawn from
+  one seededRandom(12) stream (src/world/random.ts) in the order below.
+- **Grain.** Two octaves, the first of 64 by 64 lattice cells at amplitude 0.3, the second of 128 by
+  128 at 0.15. Each octave first draws its lattice values in [0, 1), row by row. A texel's octave
+  value is the lattice interpolated at (x / 256 * cells, y / 256 * cells), bilinearly with each
+  fraction f eased to f²(3 - 2f), wrapped. Height is the sum of the octaves, 0 to 0.45.
+- **Grain roughness.** 0.5 - 0.2 h, so the grain's high points are the polished ones.
+- **Pits.** 260, then **sockets**, 40. Each draws its centre x, its centre y (each a draw times 256)
+  and its radius r: 1 + a draw for a pit, 1.5 + a draw for a socket. It touches every texel within
+  2r of its rounded centre on both axes (the square from round(c) - ceil(2r) to round(c) + ceil(2r)),
+  q being the texel's distance from the true centre over r:
+  - a pit adds -0.25 exp(-2q²) to the height; a socket adds 0.25 exp(-2q²) - 0.2 exp(-16q²), a dome
+    0.05 high at its centre with the hair's pit in it;
+  - each draws the roughness toward its dullness, 0.75 for a pit and 0.65 for a socket, by
+    exp(-2q²): r += (dull - r) exp(-2q²).
+  Features apply one after another in that order.
+- **Maps.** Row y of the tile is image row 255 - y, which three.js's flipped upload puts back at
+  v = y / 256. The normal map is (-sx, -sy, 1) normalised, packed (c / 2 + 1/2) 255 rounded per
+  channel, where sx and sy are the wrapped central differences of the height times the relief, 2.5.
+  The roughness map is grey at the roughness times 255, rounded. Both are opaque and go through
+  canvasTexture(..., false), with no colour space.
+- **Material.** normalScale (1, 1) and roughness 1, so the map's green is the roughness. Kept from
+  917fdeb: white, the colour map (plateCanvas(11), sRGB), clearcoat 0.55, clearcoat roughness 0.3,
+  environment intensity 0.6.
+- **Why Gaussian.** A first version at relief 6 with larger hard-edged pits read as craters in a
+  close render and was toned down; its hard edges and branches also made mutants no render could
+  tell apart, so the profiles are Gaussian.
+
 ## Tests
 
 Every test goes through the real Game in Chromium. Each is seen to fail first, and mutation testing
