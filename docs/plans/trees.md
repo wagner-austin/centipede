@@ -104,6 +104,26 @@ a restricted view of the shape, never the shape itself.
 
 ## Stage one: the trees (board task d393dcda, refiled from c62be94a and 0f95df09)
 
+**Progress, 2026-11-29.**
+- On main (c425ee1):
+  - the scanned trunks' shape, scan, mesh, bark skin and wall field;
+  - the reads of `at()` outside the wiring's files, now through `held()`;
+  - trail.ts's segment search, now util.ts's `firstAtLeast`.
+  - Each batch passed make check on the fleet with no surviving mutant.
+- Not on main:
+  - **The wiring.** It stands the trees in the Game and keeps every part off their bark. It is
+    published as branch `trees-wired` (4500e1a, five commits on 1d074e2) and rebases cleanly onto
+    c425ee1. Its fleet check (939631d1) passed 1747 tests at 100% coverage, but its 327 mutants ran
+    past the shared Stryker runner's 900-second whole-run bound, so it has no mutation verdict.
+    Board task 38dc65fb, which removes that bound, has to ship before the wiring can land as one
+    stage.
+  - **The eight acceptance files** for A1 to A4, with their bark oracle and section helpers. They
+    are published as branch `trees-accept` (56b8313, on 4500e1a). All are green against the wiring,
+    one file at a time. They land as a test-only stage after the wiring.
+- Still to do after the wiring:
+  - remove `at()` from the wiring's files and tests, and delete it from util.ts;
+  - re-measure S23 frame time on the deployed build (A3).
+
 1. **Placement.**
    - Trees are wider than chunks, so they are placed at world level: a few per world, from
      WORLD_SEED on a coarse grid that wraps like everything else.
