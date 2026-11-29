@@ -331,13 +331,16 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   // from the soil onto the bark where the two meet. A wall is no floor, and neither is bare soil: the
   // soil beside a trunk is sampled from the soil, never raised to the wall's top. A triangle meets a
   // cell in plan only by covering its centre, by an edge through it, or by lying wholly inside it, edges
-  // and all; and what those cells ring round is a trunk's open base seen from above, the wood over it
+  // and all; and what those cells ring round is a trunk's open base seen from above, the wood over it.
+  // The cells its edges pass through (grid.ts's raiseEdges, both cells beside a corner it crosses
+  // included) ring round every cell whose centre it covers with no gap between edge neighbours, and the
+  // margin keeps them off the grid's edge, so enclose takes those cells in and the edges alone are read
   const free = new Uint8Array(n * n), floor = new Float32Array(n * n), woodCells = new Uint8Array(n * n);
   for (const [k, w] of wall.entries()) {
-    const open = w === 0, c = held(centre[k], k, centre.length);
+    const open = w === 0;
     free[k] = Number(open);
-    floor[k] = open ? c : NONE;
-    woodCells[k] = Number(c > NONE || held(edges[k], k, edges.length) > NONE);
+    floor[k] = open ? held(centre[k], k, centre.length) : NONE;
+    woodCells[k] = Number(held(edges[k], k, edges.length) > NONE);
   }
   const corners = [[ox, oz], [ox + n * GRID_RES, oz], [ox, oz + n * GRID_RES], [ox + n * GRID_RES, oz + n * GRID_RES]] as const;
   enclose(woodCells, woodCells, n);
