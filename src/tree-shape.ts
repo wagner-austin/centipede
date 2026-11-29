@@ -20,7 +20,7 @@
 import { NONE, raiseEdges, rasterTop, sample } from "./grid.js";
 import { intTable, type IntTable } from "./int-table.js";
 import type { TrunkMesh } from "./tree-scan.js";
-import { at, held } from "./util.js";
+import { held } from "./util.js";
 
 /** Game units in a metre: 1 unit is 0.75 cm, so a centipede of 4 units is 3 cm long. */
 export const METRE = 400 / 3;
@@ -220,7 +220,7 @@ export function enclose(bark: Uint8Array, wall: Uint8Array, n: number): void {
   const outside = Array.from({ length: n }, () => new Uint8Array(n)), stack = new Int32Array(n * n);
   let top = 0;
   const reach = (i: number, j: number): void => {
-    if (walls[j]?.[i] === 0 && outside[j]?.[i] === 0) { at(outside, j)[i] = 1; stack.set([j * n + i], top++); }
+    if (walls[j]?.[i] === 0 && outside[j]?.[i] === 0) { held(outside[j], j, n)[i] = 1; stack.set([j * n + i], top++); }
   };
   // a cell with a side on the grid's edge has the open soil beyond it
   const edge = (row: Uint8Array, i: number, j: number): boolean =>
@@ -252,8 +252,10 @@ const span = (a: number, b: number): number[] => Array.from({ length: b - a + 1 
  */
 export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   const p = mesh.positions, ix = mesh.indices, nTri = ix.length / 3;
+  const position = (k: number): number => held(p[k], k, p.length), corner = (k: number): number => held(ix[k], k, ix.length);
   // each triangle's three corners, x y z each, in the order its indices name them
-  const tris = Float32Array.from({ length: ix.length * 3 }, (_, q) => at(p, at(ix, Math.floor(q / 3)) * 3 + (q % 3)));
+  const tris = Float32Array.from({ length: ix.length * 3 }, (_, q) => position(corner(Math.floor(q / 3)) * 3 + (q % 3)));
+  const tri = (k: number): number => held(tris[k], k, tris.length);
   const normals = new Float32Array(nTri * 3);
   const lo: [number, number, number] = [Infinity, Infinity, Infinity], hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   let lx0 = Infinity, lx1 = -Infinity, lz0 = Infinity, lz1 = -Infinity;
@@ -261,18 +263,18 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   for (let t = 0; t < nTri; t++) {
     let minY = Infinity;
     for (let c = 0; c < 3; c++) {
-      const v = at(ix, t * 3 + c);
-      for (let a = 0; a < 3; a++) { const x = at(p, v * 3 + a); lo[a] = Math.min(at(lo, a), x); hi[a] = Math.max(at(hi, a), x); }
-      minY = Math.min(minY, at(p, v * 3 + 1));
+      const v = corner(t * 3 + c);
+      for (let a = 0; a < 3; a++) { const x = position(v * 3 + a); lo[a] = Math.min(held(lo[a], a, lo.length), x); hi[a] = Math.max(held(hi[a], a, hi.length), x); }
+      minY = Math.min(minY, position(v * 3 + 1));
     }
-    const ax = at(tris, t * 9), ay = at(tris, t * 9 + 1), az = at(tris, t * 9 + 2);
-    const ux = at(tris, t * 9 + 3) - ax, uy = at(tris, t * 9 + 4) - ay, uz = at(tris, t * 9 + 5) - az;
-    const wx = at(tris, t * 9 + 6) - ax, wy = at(tris, t * 9 + 7) - ay, wz = at(tris, t * 9 + 8) - az;
+    const ax = tri(t * 9), ay = tri(t * 9 + 1), az = tri(t * 9 + 2);
+    const ux = tri(t * 9 + 3) - ax, uy = tri(t * 9 + 4) - ay, uz = tri(t * 9 + 5) - az;
+    const wx = tri(t * 9 + 6) - ax, wy = tri(t * 9 + 7) - ay, wz = tri(t * 9 + 8) - az;
     const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, len = Math.hypot(nx, ny, nz);
     if (len > 0) { normals[t * 3] = nx / len; normals[t * 3 + 1] = ny / len; normals[t * 3 + 2] = nz / len; }
     if (minY < CONTACT_CAP) {
       low.push(t);
-      const xs = [at(tris, t * 9), at(tris, t * 9 + 3), at(tris, t * 9 + 6)], zs = [at(tris, t * 9 + 2), at(tris, t * 9 + 5), at(tris, t * 9 + 8)];
+      const xs = [tri(t * 9), tri(t * 9 + 3), tri(t * 9 + 6)], zs = [tri(t * 9 + 2), tri(t * 9 + 5), tri(t * 9 + 8)];
       lx0 = Math.min(lx0, ...xs); lx1 = Math.max(lx1, ...xs); lz0 = Math.min(lz0, ...zs); lz1 = Math.max(lz1, ...zs);
     }
   }
@@ -317,7 +319,7 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   if ([...lo, ...hi].some(q => Math.abs(q) >= Math.fround(HASH_REACH))) throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
   for (let t = 0; t < nTri; t++) {
     const cell = (a: number, f: (q: number, r: number, s: number) => number): number =>
-      Math.floor(f(at(tris, t * 9 + a), at(tris, t * 9 + 3 + a), at(tris, t * 9 + 6 + a)) / HASH_CELL);
+      Math.floor(f(tri(t * 9 + a), tri(t * 9 + 3 + a), tri(t * 9 + 6 + a)) / HASH_CELL);
     for (const i of span(cell(0, Math.min), cell(0, Math.max))) for (const k of span(cell(2, Math.min), cell(2, Math.max))) {
       columns.set(`${i} ${k}`, [(i + 0.5) * HASH_CELL, (k + 0.5) * HASH_CELL]);
       for (const j of span(cell(1, Math.min), cell(1, Math.max))) {
