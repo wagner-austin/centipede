@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { trianglesAt } from "../src/rocks.js";
 import { StoneField } from "../src/stones.js";
 import { Trail } from "../src/trail.js";
-import { at, atF32, atI32, atNum, atU32, mergePlaced, setBone } from "../src/util.js";
+import { at, held, mergePlaced, setBone } from "../src/util.js";
 
 describe("at", () => {
   test("gives the element at an index and names an index that holds none", () => {
@@ -17,18 +17,13 @@ describe("at", () => {
     expect(() => at(new Float32Array(3), -1)).toThrow("INDEX_OUT_OF_RANGE: index -1 of a list of 3");
   });
 
-  test("for each typed array the bark search reads, gives its element and names an index that holds none, as at does", () => {
-    // 0.1 is held exactly by an array of numbers, 0.5 by a Float32Array, -7 by an Int32Array, 2^32 - 1
-    // (its largest) by a Uint32Array
-    expect([atNum([3, 0.1], 1), atF32(Float32Array.of(0.5, 2), 0), atI32(Int32Array.of(-7, 2), 0), atU32(Uint32Array.of(1, 2 ** 32 - 1), 1)])
-      .toStrictEqual([0.1, 0.5, -7, 2 ** 32 - 1]);
-    for (const i of [-1, 2, 1.5]) {
-      const named = `INDEX_OUT_OF_RANGE: index ${i} of a list of 2`;
-      expect(() => atNum([0, 0], i)).toThrow(named);
-      expect(() => atF32(new Float32Array(2), i)).toThrow(named);
-      expect(() => atI32(new Int32Array(2), i)).toThrow(named);
-      expect(() => atU32(new Uint32Array(2), i)).toThrow(named);
-    }
+  test("checks what a caller read from each kind of array the bark search and the scan's grids read, giving it, and names an index that holds none, as at does", () => {
+    // each list's second element: 0.1 is held exactly by an array of numbers, 255 and 2^32 - 1 (their
+    // largest) by a Uint8Array and a Uint32Array, and a Float32Array's NaN and an Int32Array's 0 are
+    // elements too, given back as read
+    const lists: readonly ArrayLike<number>[] = [[3, 0.1], Uint8Array.of(1, 255), Float32Array.of(0.5, NaN), Int32Array.of(-7, 0), Uint32Array.of(1, 2 ** 32 - 1)];
+    expect(lists.map(l => held(l[1], 1, l.length))).toStrictEqual([0.1, 255, NaN, 0, 2 ** 32 - 1]);
+    for (const l of lists) for (const i of [-1, 2, 1.5]) expect(() => held(l[i], i, l.length)).toThrow(`INDEX_OUT_OF_RANGE: index ${i} of a list of 2`);
   });
 });
 
