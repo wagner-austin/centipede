@@ -71,53 +71,51 @@ export function barkShader(shader: Shader, maps: BarkMaps): void {
   shader.uniforms["barkDetail"] = { value: maps.detail };
   shader.uniforms["barkDetailNormal"] = { value: maps.detailNormal };
   shader.uniforms["barkSoil"] = { value: maps.soil };
+  // Each hook's GLSL is one text, its lines as the shader reads them: the shader reads no line breaks, so
+  // lines joined by a separator would carry a separator nothing can observe.
   let v = shader.vertexShader;
   v = hook(v, HOOKS[0], `${HOOKS[0]}\n${TERRAIN_GLSL}\n${VARYINGS}`);
-  v = hook(v, HOOKS[1], [
-    HOOKS[1],
-    "vec4 barkWorld = modelMatrix * vec4( transformed, 1.0 );",
-    "vBarkPos = transformed;",
-    "vBarkNormal = normalize( mat3( modelMatrix ) * objectNormal );",
-    "vSoilXZ = barkWorld.xz;",
-    "vSoilRise = barkWorld.y - terrainHeight( barkWorld.xz );",
-  ].join("\n"));
+  v = hook(v, HOOKS[1], `${HOOKS[1]}
+vec4 barkWorld = modelMatrix * vec4( transformed, 1.0 );
+vBarkPos = transformed;
+vBarkNormal = normalize( mat3( modelMatrix ) * objectNormal );
+vSoilXZ = barkWorld.xz;
+vSoilRise = barkWorld.y - terrainHeight( barkWorld.xz );`);
   shader.vertexShader = v;
   let f = shader.fragmentShader;
-  f = hook(f, FRAGMENT_HOOKS[0], [
-    FRAGMENT_HOOKS[0], SOIL_SHADE_GLSL, VARYINGS,
-    "uniform sampler2D barkDetail;\nuniform sampler2D barkDetailNormal;\nuniform sampler2D barkSoil;",
-    // each projection's share by the surface's facing; a share under PLANE_MIN is dropped and the rest
-    // renormalised, so an upright trunk reads two planes, not three
-    `vec3 barkWeights() { vec3 w = pow( abs( normalize( vBarkNormal ) ), vec3( 4.0 ) ); w /= w.x + w.y + w.z; w *= step( vec3( ${glslFloat(PLANE_MIN)} ), w ); return w / ( w.x + w.y + w.z ); }`,
-  ].join("\n"));
-  f = hook(f, FRAGMENT_HOOKS[1], [
-    FRAGMENT_HOOKS[1],
-    "vec3 bw = barkWeights();",
-    `vec2 bX = vBarkPos.zy / ${tile}, bY = vBarkPos.xz / ${tile}, bZ = vBarkPos.xy / ${tile};`,
-    "vec3 barkGrain = vec3( 0.0 );",
-    "if ( bw.x > 0.0 ) barkGrain += texture2D( barkDetail, bX ).rgb * bw.x;",
-    "if ( bw.y > 0.0 ) barkGrain += texture2D( barkDetail, bY ).rgb * bw.y;",
-    "if ( bw.z > 0.0 ) barkGrain += texture2D( barkDetail, bZ ).rgb * bw.z;",
-    `float barkLum = dot( barkGrain, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${glslFloat(DETAIL_MEAN)};`,
-    "diffuseColor.rgb *= barkLum;",
-    // the soil's own colour where the bark meets it, its edge raised where the grain is bright; above
-    // the creep the mix is 0, so the soil is read only below it
-    `float barkCreep = ${glslFloat(SOIL_CREEP)} * ( 0.5 + 0.5 * barkLum );`,
-    "if ( vSoilRise < barkCreep ) {",
-    `  vec3 barkSoilColour = texture2D( barkSoil, vSoilXZ / ${glslFloat(SOIL_TILE)} ).rgb * soilShade( vSoilXZ ) * ${SOIL_TINT_GLSL};`,
-    "  diffuseColor.rgb = mix( diffuseColor.rgb, barkSoilColour, 1.0 - smoothstep( 0.0, barkCreep, vSoilRise ) );",
-    "}",
-  ].join("\n"));
-  f = hook(f, FRAGMENT_HOOKS[2], [
-    FRAGMENT_HOOKS[2],
-    "vec3 bN = normalize( vBarkNormal ), barkNormal = vec3( 0.0 );",
-    "if ( bw.x > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bX ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.zy, abs( n.z ) * bN.x ).zyx * bw.x; }",
-    "if ( bw.y > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bY ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.xz, abs( n.z ) * bN.y ).xzy * bw.y; }",
-    "if ( bw.z > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bZ ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.xy, abs( n.z ) * bN.z ) * bw.z; }",
-    "barkNormal = normalize( barkNormal );",
-    // the grain's tilt from the surface, in view space, added to the scan's mapped normal
-    "normal = normalize( normal + mat3( viewMatrix ) * ( barkNormal - bN ) );",
-  ].join("\n"));
+  f = hook(f, FRAGMENT_HOOKS[0], `${FRAGMENT_HOOKS[0]}
+${SOIL_SHADE_GLSL}
+${VARYINGS}
+uniform sampler2D barkDetail;
+uniform sampler2D barkDetailNormal;
+uniform sampler2D barkSoil;
+// each projection's share by the surface's facing; a share under PLANE_MIN is dropped and the rest
+// renormalised, so an upright trunk reads two planes, not three
+vec3 barkWeights() { vec3 w = pow( abs( normalize( vBarkNormal ) ), vec3( 4.0 ) ); w /= w.x + w.y + w.z; w *= step( vec3( ${glslFloat(PLANE_MIN)} ), w ); return w / ( w.x + w.y + w.z ); }`);
+  f = hook(f, FRAGMENT_HOOKS[1], `${FRAGMENT_HOOKS[1]}
+vec3 bw = barkWeights();
+vec2 bX = vBarkPos.zy / ${tile}, bY = vBarkPos.xz / ${tile}, bZ = vBarkPos.xy / ${tile};
+vec3 barkGrain = vec3( 0.0 );
+if ( bw.x > 0.0 ) barkGrain += texture2D( barkDetail, bX ).rgb * bw.x;
+if ( bw.y > 0.0 ) barkGrain += texture2D( barkDetail, bY ).rgb * bw.y;
+if ( bw.z > 0.0 ) barkGrain += texture2D( barkDetail, bZ ).rgb * bw.z;
+float barkLum = dot( barkGrain, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${glslFloat(DETAIL_MEAN)};
+diffuseColor.rgb *= barkLum;
+// the soil's own colour where the bark meets it, its edge raised where the grain is bright; above the
+// creep the mix is 0, so the soil is read only below it
+float barkCreep = ${glslFloat(SOIL_CREEP)} * ( 0.5 + 0.5 * barkLum );
+if ( vSoilRise < barkCreep ) {
+  vec3 barkSoilColour = texture2D( barkSoil, vSoilXZ / ${glslFloat(SOIL_TILE)} ).rgb * soilShade( vSoilXZ ) * ${SOIL_TINT_GLSL};
+  diffuseColor.rgb = mix( diffuseColor.rgb, barkSoilColour, 1.0 - smoothstep( 0.0, barkCreep, vSoilRise ) );
+}`);
+  f = hook(f, FRAGMENT_HOOKS[2], `${FRAGMENT_HOOKS[2]}
+vec3 bN = normalize( vBarkNormal ), barkNormal = vec3( 0.0 );
+if ( bw.x > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bX ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.zy, abs( n.z ) * bN.x ).zyx * bw.x; }
+if ( bw.y > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bY ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.xz, abs( n.z ) * bN.y ).xzy * bw.y; }
+if ( bw.z > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bZ ).xyz * 2.0 - 1.0; barkNormal += vec3( n.xy + bN.xy, abs( n.z ) * bN.z ) * bw.z; }
+barkNormal = normalize( barkNormal );
+// the grain's tilt from the surface, in view space, added to the scan's mapped normal
+normal = normalize( normal + mat3( viewMatrix ) * ( barkNormal - bN ) );`);
   f = hook(f, FRAGMENT_HOOKS[3], THREE.ShaderChunk.fog_fragment.replaceAll("fogDensity", glslFloat(BARK_FOG_DENSITY)));
   shader.fragmentShader = f;
 }
