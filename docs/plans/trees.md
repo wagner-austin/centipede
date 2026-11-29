@@ -365,7 +365,7 @@ view:
 |---|---|---|
 | open | (490, -420), 0 | the point of a 10-unit grid farthest outside every trunk's footprint, 528 units clear (527.8 before the start tree stood 0.23 farther off its start on the exact wall field, board task d393dcda) |
 | foot | (-102.6, 223), 2.093 | facing the start tree's bark from 5 units off it |
-| between | (87.7, 587.4), 4.777 | on the perpendicular bisector of the two nearest trees (854 units apart), 60 off their line, heading for it, both inside the load margin |
+| between | (87.7, 587.5), 4.778 | on the perpendicular bisector of the two nearest trees (854 units apart), 60 off their line, heading for it, both inside the load margin ((87.7, 587.4), 4.777 before the start tree, one of the two, stood 0.23 farther off its start on the exact wall field) |
 | crossing | (239.4, 150), 3.647 | on the chunk edge z = 150, the tenth between x 230 and 260 nearest 20 off the start tree's bark, heading along the bark toward -z, so it walks beside it across chunk edges (revision 4 named (245, 164), 3.142, which no rule pinned and which turned 21 degrees off the bark; the rule gave (239.3, 150), 3.633 before the exact wall field moved the bark's distance there by 0.1) |
 
 ## Stage two: climbing, upside down included (board task 389b1076, refiled from 85ccf7b7)
