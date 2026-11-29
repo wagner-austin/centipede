@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { canvasTexture, paint } from "./canvas.js";
 import { bladeGeometry } from "./client/grass-blade.js";
 import { glslFloat, wrapK } from "./terrain.js";
-import { at, mergePlaced, taperedTube, type Placed, type Uniform } from "./util.js";
+import { held, mergePlaced, type Placed, taperedTube, type Uniform } from "./util.js";
 import { BlockMaterial, rgbOfHex, type Block, type Rgb } from "./world/prop-blocks.js";
 import { rngFor } from "./world/random.js";
 import { generateTree, type TreeLook } from "./world/tree-gen.js";
@@ -89,7 +89,7 @@ export function readSeedling(blocks: readonly Block[], blockM: number, accent: R
   const cores = blocks.filter(b => b.material === BlockMaterial.Wood && b.collidable);
   const crown = cores[cores.length - 1];
   if (crown === undefined) throw new Error("SEEDLING_NO_TRUNK: a seedling's blocks hold no trunk row");
-  const foot = at(cores, 0);
+  const foot = held(cores[0], 0, cores.length);
   const top = new THREE.Vector3(crown.position.x, crown.position.y + blockM / 2, crown.position.z);
   const stem = [
     new THREE.Vector3(foot.position.x, foot.position.y - blockM / 2, foot.position.z),
@@ -103,7 +103,7 @@ export function readSeedling(blocks: readonly Block[], blockM: number, accent: R
     const root = cores.find(c => c.position.y === b.position.y
       && Math.round(Math.hypot(b.position.x - c.position.x, b.position.z - c.position.z) / blockM) === 1);
     if (root) twigs.push([new THREE.Vector3(root.position.x, root.position.y, root.position.z), here]);
-    else at(twigs, twigs.length - 1).push(here);
+    else { const last = twigs.length - 1; held(twigs[last], last, twigs.length).push(here); }
   }
   const leaves = blocks.filter(b => b.material === BlockMaterial.SmoothPlastic).map((b): LeafSpot => ({
     at: new THREE.Vector3(b.position.x, b.position.y, b.position.z), size: b.size.x,
@@ -203,7 +203,7 @@ export function seedlingLeaves(g: Seedling, blockM: number, jitter: Uniform): Pl
   const leaves = g.leaves.map(L => leaf(L.at, Math.atan2(L.at.x - g.top.x, L.at.z - g.top.z),
     0.15 + Math.hypot(L.at.x - g.top.x, L.at.z - g.top.z) * 0.6, L.size * 2.7, L.accent));
   for (const t of g.twigs) {
-    const tip = at(t, t.length - 1), before = at(t, t.length - 2);
+    const end = t.length - 1, prior = end - 1, tip = held(t[end], end, t.length), before = held(t[prior], prior, t.length);
     leaves.push(leaf(tip, Math.atan2(tip.x - before.x, tip.z - before.z), 0.3, blockM * 2.4, false));
   }
   return leaves;

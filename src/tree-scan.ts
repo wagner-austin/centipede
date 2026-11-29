@@ -8,7 +8,7 @@
  * 32-bit integers, then the positions (3 floats a vertex), the normals (3), the texture coordinates (2)
  * as little-endian 32-bit floats, then the indices as little-endian unsigned 32-bit integers.
  */
-import { at } from "./util.js";
+import { held } from "./util.js";
 
 /** A trunk mesh, in the scan's metres. */
 export interface TrunkMesh {
@@ -118,20 +118,25 @@ export function dataUrlBytes(url: string): Uint8Array {
  */
 export function standInSoil(mesh: TrunkMesh, soil: number, buried: number): TrunkMesh {
   const p = mesh.positions, ix = mesh.indices, kept: number[] = [];
+  const corner = (k: number): number => held(ix[k], k, ix.length);
+  const height = (v: number): number => { const k = v * 3 + 1; return held(p[k], k, p.length); };
   for (let t = 0; t < ix.length; t += 3) {
-    const y = (c: number): number => at(p, at(ix, t + c) * 3 + 1);
-    if (Math.max(y(0), y(1), y(2)) > soil - buried) kept.push(at(ix, t), at(ix, t + 1), at(ix, t + 2));
+    const a = corner(t), b = corner(t + 1), c = corner(t + 2);
+    if (Math.max(height(a), height(b), height(c)) > soil - buried) kept.push(a, b, c);
   }
   // each kept vertex's new index, at its old one (a dropped vertex's entry is never read)
   const used = [...new Set(kept)].sort((a, b) => a - b), renumber: number[] = [];
   used.forEach((v, k) => { renumber[v] = k; });
   const pick = (src: Float32Array, width: number, shift: (a: number, x: number) => number): Float32Array =>
-    Float32Array.from({ length: used.length * width }, (_, q) => shift(q % width, at(src, at(used, Math.floor(q / width)) * width + (q % width))));
+    Float32Array.from({ length: used.length * width }, (_, q) => {
+      const slot = Math.floor(q / width), a = q % width, k = held(used[slot], slot, used.length) * width + a;
+      return shift(a, held(src[k], k, src.length));
+    });
   return {
     positions: pick(p, 3, (a, x) => (a === 1 ? x - soil : x)),
     normals: pick(mesh.normals, 3, (_, x) => x),
     uvs: pick(mesh.uvs, 2, (_, x) => x),
-    indices: Uint32Array.from(kept, v => at(renumber, v)),
+    indices: Uint32Array.from(kept, v => held(renumber[v], v, renumber.length)),
   };
 }
 
