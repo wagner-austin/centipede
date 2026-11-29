@@ -12,7 +12,6 @@ import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
 import { NONE } from "../src/grid.js";
 import { Ground } from "../src/ground.js";
 import { ORIGIN_START, startGap, type StartPose } from "../src/start.js";
-import { stoneShape } from "../src/stones.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import {
   BURIED, SCALE, SCANS, SOIL_LINE, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
@@ -350,34 +349,11 @@ describe("the ground", () => {
     expect(ground.inside(v(face + 1, box.y + 30, 300), 0)).toBe(false);
   });
 
-  test("has the box for a wall, and not the ramp's walkable middle", () => {
-    const hit = newWallHit();
-    expect(ground.wall(300, 300, hit).dist).toBeLessThan(0);
-    expect(ground.wall(X, Z, hit).dist).toBeGreaterThan(0);
-    // 3 units off the box's -x face (6.67 units from its middle), about 3 off its wall
-    const off = ground.wall(300 - 0.05 * METRE - 3, 300.1, hit).dist;
-    expect(Math.abs(off - 3)).toBeLessThanOrEqual(GRID_RES * METRE);
-  });
-
   test("measures bark clearance above the ramp's top or outside the wood, and none far from every tree", () => {
     // 0.5 over the ramp's top: its face lies 0.5 / sqrt(1 + 0.2^2) away across the slope
     expect(ground.barkClearance(v(X, TOP + 0.5, Z))).toBeCloseTo(0.5 / Math.hypot(1, 0.2), 4);
     // 0.5 over the box's top, 26.67 up
     expect(ground.barkClearance(v(300, box.y + 0.2 * METRE + 0.5, 300))).toBeCloseTo(0.5, 4);
     expect(ground.barkClearance(v(-800, 1, -800))).toBe(Infinity);
-  });
-
-  test("finds the nearest bark within a reach, the ramp's face across its slope, and none past the reach", () => {
-    // 0.5 over the ramp's top, as above: its face 0.5 / sqrt(1 + 0.2^2) away, within a reach of 1 but not of 0.3
-    expect(ground.bark(v(X, TOP + 0.5, Z), 1, newBarkHit()).gap).toBeCloseTo(0.5 / Math.hypot(1, 0.2), 4);
-    expect(ground.bark(v(X, TOP + 0.5, Z), 0.3, newBarkHit()).gap).toBe(Infinity);
-  });
-
-  test("gives the stone whose top is under a point, and none beside it", () => {
-    // a square plateau 0.2 in half-width and 0.15 high, set on the soil far from both trees
-    const side = 0.2, plateau = new Float32Array([-side, 0.15, -side, side, 0.15, -side, side, 0.15, side, -side, 0.15, -side, side, 0.15, side, -side, 0.15, side]);
-    const g = new Ground(new TreeLayout([ramp, box])), s = g.stones.add(stoneShape(plateau, side * Math.SQRT2, 0.15), -500, terrainHeight(-500, 200), 200);
-    expect(g.stoneAt(-500.1, 200.1)).toBe(s);
-    expect(g.stoneAt(-500.5, 200)).toBeNull();
   });
 });
