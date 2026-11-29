@@ -60,11 +60,20 @@ One pair in five caught a load spike, so the case takes the median of five pairs
 first pair that warms the compiler, and holds it at most a half. Restoring the every-step search by
 hand puts it at 0.70. The world's chunk streaming is not part of `Centipede.update` and is 819fce0f.
 
-The case runs under `vitest.timing.config.ts` (`make test-timing`, which `make check` runs before the
-suite), with no coverage, and the mutation step leaves it out. StrykerJS rewrites each changed source
+The case ran under `vitest.timing.config.ts` (`make test-timing`, which `make check` ran before the
+suite), with no coverage, and the mutation step left it out. StrykerJS rewrites each changed source
 line in place with its mutant switches and coverage counters, and in fleet job beabade0's dry run at
 c33b9e9 the same case, timed against that instrumented code, read 0.72 while the suite's own run
 passed it.
+
+**Removed under test claim 50549b92 (board task efb1203f).** The operator, 2026-11-28, on that task:
+"idont gickibg do time baded tesitng". And the ratio stopped measuring the gait. Its reference is
+today's code down the 47bda65 path, so any cost both paths share sits on both sides. When the
+antennae's rope landed, their step put about 1.0 ms into both, out of a 2.2 ms frame (Chromium's
+sampling profiler on sedona: `stepFeelers` 30.1% of a walk's samples, `Centipede.update` 63.8%). The
+ratio rose to 0.564 to 0.622 with the gait unchanged. The case, its config and the `test-timing`
+target went together. The gait's saving is held by the counts below, and frame time is measured on
+the S23 as a reported figure, not a gate.
 
 ## What proves it
 
@@ -72,8 +81,7 @@ passed it.
   makes that spot no foothold, and still lands where the full search puts it at touchdown. The first
   case fails at 47bda65, where the foot turns toward the new spot (off by 0.060).
 - `tests/browser/frame-cost.test.ts`: the same walk reads the ground at most half as often a frame as
-  the same walk down the 47bda65 path on the same run and world (`tests/browser/old-path.ts`, which
-  `frame-time.timing.test.ts` also uses), and ends with the same step counts as that walk, with no leg
+  the same walk down the 47bda65 path on the same run and world (`tests/browser/old-path.ts`), and ends with the same step counts as that walk, with no leg
   in the ground. On main's world at 47bda65 itself the walk made 6880.0 reads a frame and ended with 1
   forced step and 18 missed footholds; the case held those figures as written until fleet job 86fede96
   ran it on the trees branch's world (21f7017, board task d393dcda), where the walk ends with 4 forced
