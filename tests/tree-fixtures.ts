@@ -1,11 +1,11 @@
 /**
  * Small closed meshes, in metres, whose contact grids and distances are worked by hand: a box, a
  * wedge (a ramp rising along +x) and a ridge, each wound counter-clockwise seen from outside, as a
- * scan is.
+ * scan is. And a reference distance to a stood tree's cells, measured in plan to each cell's square.
  */
-import { GRID_RES, buildScan, isMarked, type ScanModel } from "../src/tree-shape.js";
+import { GRID_RES, buildScan, fromScan, isMarked, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
-import { at } from "../src/util.js";
+import { at, held } from "../src/util.js";
 
 /** A closed mesh from its corners and its faces, each face a quad or triangle of corner indices counter-clockwise from outside. */
 function closed(corners: readonly (readonly [number, number, number])[], faces: readonly (readonly number[])[]): TrunkMesh {
@@ -73,6 +73,43 @@ export const cellOf = (m: ScanModel, u: number, v: number): number => Math.floor
 export const isWall = (m: ScanModel, k: number): boolean => isMarked(m.wallMarks, m.n, k);
 /** Whether cell k of a scan's grid is bark. */
 export const isBark = (m: ScanModel, k: number): boolean => isMarked(m.barkMarks, m.n, k);
+
+/** The distance from (px, pz) to the segment from a to b. */
+function toSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const ex = bx - ax, ez = bz - az, t = Math.min(Math.max(((px - ax) * ex + (pz - az) * ez) / (ex * ex + ez * ez), 0), 1);
+  return Math.hypot(px - (ax + t * ex), pz - (az + t * ez));
+}
+
+/** Cell q's square stood in plan: its four corners in order round it, units from the foot. */
+function standSquare(s: TreeShape, q: number): [number, number][] {
+  const m = s.scan, i = q % m.n, j = Math.floor(q / m.n), out = { x: 0, y: 0, z: 0 };
+  return ([[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] as const).map(([a, b]): [number, number] => {
+    fromScan(s, m.ox + a * GRID_RES, 0, m.oz + b * GRID_RES, out);
+    return [out.x, out.z];
+  });
+}
+
+/** The distance from (px, pz) to a convex polygon, 0 inside it (every edge's cross product of one sign). */
+function toPolygon(px: number, pz: number, corners: [number, number][]): number {
+  let least = Infinity, inside = 0;
+  for (const [c, [ax, az]] of corners.entries()) {
+    const next = (c + 1) % corners.length, [bx, bz] = held(corners[next], next, corners.length);
+    least = Math.min(least, toSegment(px, pz, ax, az, bx, bz));
+    inside += Math.sign((bx - ax) * (pz - az) - (bz - az) * (px - ax));
+  }
+  return Math.abs(inside) === corners.length ? 0 : least;
+}
+
+/**
+ * The distance from (px, pz), units from a stood tree's foot, to the nearest of its grid's cells that
+ * `chosen` picks, by standing every such cell's square in plan by its four corners and measuring to it:
+ * a reference for nearestWall that never reads its field.
+ */
+export function nearestOf(s: TreeShape, px: number, pz: number, chosen: (q: number) => boolean): number {
+  let least = Infinity;
+  for (let q = 0; q < s.scan.n * s.scan.n; q++) if (chosen(q)) least = Math.min(least, toPolygon(px, pz, standSquare(s, q)));
+  return least;
+}
 
 /** The float32 `by` steps on from x, a positive float32. */
 export function f32Step(x: number, by: number): number {

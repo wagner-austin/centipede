@@ -9,10 +9,10 @@ import { NONE } from "../src/grid.js";
 import { box, boxMesh, cellOf, isBark, isWall, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import {
-  CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, enclose, fromScan, nearestWall,
+  CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
   newWallHit, standOff, standTree, type ScanModel, type TreeShape,
 } from "../src/tree-shape.js";
-import { held } from "../src/util.js";
+import { at, held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 // the box and the ramp, built afresh for each case (tests/tree-fixtures.ts says why)
@@ -272,36 +272,38 @@ describe("a tree stood from a scan", () => {
 });
 
 describe("the nearest wall", () => {
-  const k = METRE, half = (GRID_RES / 2) * k;
+  const k = METRE;
   let s: TreeShape;
   beforeEach(() => { s = standTree(BOX, 1, 0); });
 
-  test("outside a wall: the distance to the wall cell's edge, the wall point, and the unit normal toward the point", () => {
+  test("outside a wall: the distance to the wall's edge, the wall point that far off, and the unit normal toward the point", () => {
     const hit = newWallHit();
     nearestWall(s, 0.1 * k, 0.01 * k, true, hit);
-    // the box's wall cells end at u 0.05 (to within the half cell the cell distance takes off)
-    expect(Math.abs(hit.dist - 0.05 * k)).toBeLessThan(GRID_RES * k);
-    expect(hit.nx).toBeCloseTo(1, 2);
-    expect(Math.hypot(hit.nx, hit.nz)).toBeCloseTo(1, 9);
-    expect(Math.abs(hit.x - 0.05 * k)).toBeLessThan(GRID_RES * k);
-    expect(Math.hypot(0.1 * k - hit.x, 0.01 * k - hit.z) - half).toBeCloseTo(hit.dist, 9);
+    // the box's wall cells end on the cell grid at its +u face, u 0.05, or up to a cell past it
+    expect(hit.dist).toBeLessThanOrEqual(0.05 * k + 1e-9);
+    expect(hit.dist).toBeGreaterThanOrEqual((0.05 - GRID_RES) * k - 1e-9);
+    expect(hit.nx).toBeCloseTo(1, 12);
+    expect(hit.nz).toBeCloseTo(0, 12);
+    expect(hit.z).toBeCloseTo(0.01 * k, 9);
+    expect(Math.hypot(0.1 * k - hit.x, 0.01 * k - hit.z)).toBeCloseTo(hit.dist, 9);
   });
 
-  test("inside a wall: negative, how far in, its normal toward the nearest free cell, and a push along it by (c - dist) clears c", () => {
+  test("inside a wall: negative, how far in, its normal toward the nearest free cell, and a push along it by (c - dist) stands c off", () => {
     const rng = seededRandom(17);
     for (let c = 0; c < 200; c++) {
       const u = (rng() - 0.5) * 0.09, v = (rng() - 0.5) * 0.09, hit = newWallHit();
       nearestWall(s, u * k, v * k, true, hit);
-      // the nearest soil is past the nearer face: the wall's edge lies on the cell grid, up to a cell past
-      // the face, and the nearest free cell is the one nearest the point's cell centre, up to half a cell's
-      // diagonal off the point, so within 1 + 0.71 cells
+      // the nearest soil is past the nearer face, depth in: the wall's edge lies on the cell grid, at the
+      // face or up to a cell past it
       const depth = 0.05 - Math.max(Math.abs(u), Math.abs(v));
-      expect(hit.dist).toBeLessThanOrEqual(0);
-      expect(Math.abs(-hit.dist - depth * k)).toBeLessThan(2 * GRID_RES * k);
+      expect(-hit.dist).toBeGreaterThanOrEqual(depth * k - 1e-9);
+      expect(-hit.dist).toBeLessThanOrEqual((depth + GRID_RES) * k + 1e-9);
       expect(Math.hypot(hit.nx, hit.nz)).toBeCloseTo(1, 9);
+      // the wall is the box's solid square of cells, so the way out lies square to its nearer side, and a
+      // point pushed out along it stands exactly as far off as it was pushed past the edge
       const clear = 1, out = newWallHit();
       nearestWall(s, u * k + hit.nx * (clear - hit.dist), v * k + hit.nz * (clear - hit.dist), true, out);
-      expect(out.dist).toBeGreaterThan(clear - GRID_RES * k);
+      expect(out.dist).toBeCloseTo(clear, 9);
     }
   });
 
@@ -327,29 +329,36 @@ describe("the nearest wall", () => {
     const near = { x: 1, z: 2, nx: 0, nz: 1, dist: 0.1 };
     nearestWall(s, 0.1 * k, 0, true, near);
     expect(near).toStrictEqual({ x: 1, z: 2, nx: 0, nz: 1, dist: 0.1 });
+    // a wall exactly as near as the one held, another tree's say, leaves the held one
+    const own = newWallHit();
+    nearestWall(s, 0.1 * k, 0, true, own);
+    const tie = { x: 1, z: 2, nx: 0, nz: 1, dist: own.dist };
+    nearestWall(s, 0.1 * k, 0, true, tie);
+    expect(tie).toStrictEqual({ x: 1, z: 2, nx: 0, nz: 1, dist: own.dist });
   });
 
   test("finds no wall in a scan that has none, and refuses one that is wall in every cell", () => {
-    const none: ScanModel = { ...BOX, wallSite: new Int32Array(BOX.n * BOX.n).fill(-1) };
+    const n = BOX.n, empty = columnMarks(new Uint8Array(n * n), n), full = columnMarks(new Uint8Array(n * n).fill(1), n);
+    const none: ScanModel = { ...BOX, wallMarks: empty };
     const hit = newWallHit();
     nearestWall(standTree(none, 1, 0), 0.1 * k, 0, true, hit);
     expect(hit.dist).toBe(Infinity);
-    const all: ScanModel = { ...BOX, wallSite: Int32Array.from({ length: BOX.n * BOX.n }, (_, q) => q), freeSite: new Int32Array(BOX.n * BOX.n).fill(-1) };
+    const all: ScanModel = { ...BOX, wallMarks: full, freeMarks: empty };
     expect(() => nearestWall(standTree(all, 1, 0), 0.1 * k, 0, true, newWallHit())).toThrow("TREE_NO_FREE_CELL: scan box is wall in every cell");
   });
 });
 
 describe("the start's stand-off", () => {
-  test("is the least distance ahead at which every bark cell clears the point and the line behind it", () => {
+  test("is the least distance ahead at which the disc round every bark cell's square clears the point and the line behind it, where the nearest wall reads clear", () => {
     const rng = seededRandom(23);
     for (let c = 0; c < 60; c++) {
       const scale = 1 + rng() * 3, turn = rng() * 2 * Math.PI, heading = rng() * 2 * Math.PI, clear = 1 + rng() * 25, s = standTree(BOX, scale, turn);
-      const ahead = standOff(s, heading, clear), fx = Math.sin(heading), fz = Math.cos(heading), cell = (GRID_RES / 2) * s.k;
-      // the worst cell's distance from the ray running back from the point at -ahead along the heading
+      const ahead = standOff(s, heading, clear), fx = Math.sin(heading), fz = Math.cos(heading), cell = GRID_RES * Math.SQRT1_2 * s.k;
+      // the worst disc's distance from the ray running back from the point at -ahead along the heading
       const worst = (a: number): number => {
         let least = Infinity;
         for (let q = 0; q < BOX.n * BOX.n; q++) {
-          if (held(BOX.barkSite[q], q, BOX.barkSite.length) !== q) continue;
+          if (!isBark(BOX, q)) continue;
           const p = fromScan(s, BOX.ox + ((q % BOX.n) + 0.5) * GRID_RES, 0, BOX.oz + (Math.floor(q / BOX.n) + 0.5) * GRID_RES, { x: 0, y: 0, z: 0 });
           const along = fx * p.x + fz * p.z + a, off = Math.abs(fz * p.x - fx * p.z);
           least = Math.min(least, (along > 0 ? Math.hypot(along, off) : off) - cell);
@@ -358,6 +367,13 @@ describe("the start's stand-off", () => {
       };
       expect(worst(ahead)).toBeGreaterThanOrEqual(clear - 1e-6);
       expect(worst(ahead - 0.01)).toBeLessThan(clear);
+      // the footprint's nearest wall, read at the point and every 0.1 units back along the line until
+      // it is off the contact grid, is at least clear: no square's corner reaches past its disc
+      for (let t = 0; t <= 2 * s.ground; t += 0.1) {
+        const hit = newWallHit();
+        nearestWall(s, -(ahead + t) * fx, -(ahead + t) * fz, false, hit);
+        expect(hit.dist).toBeGreaterThanOrEqual(clear - 1e-9);
+      }
     }
   });
 
@@ -367,7 +383,7 @@ describe("the start's stand-off", () => {
     expect(() => standOff(standTree(far, 1, 0), 0, 25)).toThrow("TREE_NO_BARK: scan far has no bark within 25 of the line");
     // heading along +x toward it: the nearest of its cells is on the line 0.99 m (132 units) ahead, so
     // the foot stands that less the cleared reach behind the point, to within a cell
-    const reach = 25 + (GRID_RES / 2) * METRE;
+    const reach = 25 + GRID_RES * Math.SQRT1_2 * METRE;
     expect(Math.abs(standOff(standTree(far, 1, 0), Math.PI / 2, 25) - (reach - 0.99 * METRE))).toBeLessThan(1.5 * GRID_RES * METRE);
   });
 });
