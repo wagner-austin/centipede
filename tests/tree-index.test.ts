@@ -76,7 +76,7 @@ function points(): [number, number, number][] {
 }
 
 describe("the layout's grids", () => {
-  test("consult no tree for a point on the open floor, 527 units clear of every footprint", () => {
+  test("consult no tree for a point on the open floor, 528 units clear of every footprint", () => {
     const open = ROUTES.get("open");
     if (open === undefined) throw new Error("no open route");
     expect(LAYOUT.nearGround(open.x, open.z)).toStrictEqual([]);
