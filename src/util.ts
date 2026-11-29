@@ -77,10 +77,13 @@ const grad = (h: number, x: number, y: number, z: number): number => {
 };
 
 /**
- * Improved Perlin gradient noise in 3D, range within [-1, 1], zero at every lattice point.
+ * Improved Perlin gradient noise in 3D, range within [-1, 1], zero at every lattice point: Ken Perlin's
+ * 2002 reference implementation (https://mrl.cs.nyu.edu/~perlin/noise/) over a permutation of its own.
  *
  * Args:
- *   seed (number): seeds the permutation table.
+ *   seed (number): seeds the permutation table: 0 to 255 shuffled by Fisher-Yates from the top, the
+ *     entry at i (255 down to 1) swapped with the one at floor(r * (i + 1)), r the next draw of
+ *     seededRandom(seed).
  *
  * Returns:
  *   Noise3: the noise function.
@@ -90,23 +93,24 @@ export function makeNoise3(seed: number): Noise3 {
   const base = Array.from({ length: 256 }, (_, i) => i);
   for (let i = 255; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
-    const t = at(base, i);
-    base[i] = at(base, j);
+    const t = held(base[i], i, base.length);
+    base[i] = held(base[j], j, base.length);
     base[j] = t;
   }
-  const p = new Uint8Array(512);
-  for (let i = 0; i < 512; i++) p[i] = at(base, i & 255);
+  // the shuffled 256 twice over, so an index up to 511 needs no wrap
+  const p = Uint8Array.from([...base, ...base]);
+  const perm = (k: number): number => held(p[k], k, p.length);
   return (x, y, z) => {
     const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
     x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
     const u = fade(x), v = fade(y), w = fade(z);
-    const A = at(p, X) + Y, AA = at(p, A) + Z, AB = at(p, A + 1) + Z;
-    const B = at(p, X + 1) + Y, BA = at(p, B) + Z, BB = at(p, B + 1) + Z;
+    const A = perm(X) + Y, AA = perm(A) + Z, AB = perm(A + 1) + Z;
+    const B = perm(X + 1) + Y, BA = perm(B) + Z, BB = perm(B + 1) + Z;
     return lerp(
-      lerp(lerp(grad(at(p, AA), x, y, z), grad(at(p, BA), x - 1, y, z), u),
-        lerp(grad(at(p, AB), x, y - 1, z), grad(at(p, BB), x - 1, y - 1, z), u), v),
-      lerp(lerp(grad(at(p, AA + 1), x, y, z - 1), grad(at(p, BA + 1), x - 1, y, z - 1), u),
-        lerp(grad(at(p, AB + 1), x, y - 1, z - 1), grad(at(p, BB + 1), x - 1, y - 1, z - 1), u), v),
+      lerp(lerp(grad(perm(AA), x, y, z), grad(perm(BA), x - 1, y, z), u),
+        lerp(grad(perm(AB), x, y - 1, z), grad(perm(BB), x - 1, y - 1, z), u), v),
+      lerp(lerp(grad(perm(AA + 1), x, y, z - 1), grad(perm(BA + 1), x - 1, y, z - 1), u),
+        lerp(grad(perm(AB + 1), x, y - 1, z - 1), grad(perm(BB + 1), x - 1, y - 1, z - 1), u), v),
       w);
   };
 }
