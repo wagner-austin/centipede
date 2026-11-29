@@ -8,7 +8,7 @@ import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find, make } from "./dom.js";
 import { SPECIES, rarity, type Species, type SpeciesId } from "./species.js";
 import { emptyCounts } from "./store.js";
-import { at } from "./util.js";
+import { held } from "./util.js";
 import { wingThumb } from "./wings.js";
 
 const TOAST_MS = 2600;
@@ -51,7 +51,10 @@ export class CollectionUI {
     this.chip.classList.toggle("is-on", on);
   }
 
-  private thumb(sp: Species): string { return at(this.thumbs, SPECIES.indexOf(sp)); }
+  private thumb(sp: Species): string {
+    const k = SPECIES.indexOf(sp);
+    return held(this.thumbs[k], k, this.thumbs.length);
+  }
 
   /** Show a collection: the found count on the chip and a row per species in the panel. */
   show(counts: Readonly<Record<SpeciesId, number>>): void {
