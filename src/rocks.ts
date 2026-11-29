@@ -196,16 +196,19 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
 
 /**
  * Whether the straight stretch from p along the unit direction d for len stands gap or more above
- * an obstacle's top (rockTopAt) wherever it is over it, exactly. The top is level across each of
- * the envelope's rings and the stretch's height is linear along it, so over each ring the stretch is
- * lowest at an end of what it spends there: at one of its own two ends, or where it crosses a ring's
- * edge, the radii (i / n) r. Each of those points is judged against the ring it lies over, a point on
- * a ring's edge against the ring just inside it, the higher of the two that meet there (the envelope
- * is never higher further out), and the footprint's own edge against the outermost ring: so a
- * stretch that only touches a ring's edge, or stands upright on one, is judged as over that ring.
- * The crossings are the roots of |q + f h|^2 = R^2 in f, q the base's and h the direction's
- * horizontal part, and where there is none (the stretch misses the circle, or stands upright with no
- * horizontal part, so a = 0) the root is NaN and no comparison takes it.
+ * an obstacle's top (rockTopAt) wherever it is over it, exactly. Ring k of the envelope's n is the
+ * annulus out to the radius R = ((k + 1) / n) r, closed at that outer edge, and the envelope is never
+ * higher further out, so the stretch clears the rock exactly where, for every k, the part of it over
+ * the closed disc of radius R stands gap above ring k's top: a point over a ring further in is over
+ * this disc too, and is held to its own ring's top, which is no lower. A point on a ring's edge is
+ * so judged against the ring just inside it, and one on the footprint's edge against the outermost
+ * ring, so a stretch that only touches a ring's edge, or stands upright on one, is judged as over
+ * that ring. The part over a disc is one interval [lo, hi] of the stretch, and its height is linear
+ * along it, so it is lowest at lo or at hi. The interval runs between the roots of |q + f h|^2 = R^2
+ * in f, q the base's and h the direction's horizontal part, clamped to the stretch, and is empty
+ * where there is no root (the stretch misses the circle: the root is NaN and no comparison takes it);
+ * an upright stretch, with no horizontal part (a = 0), is over the disc along all of its length or
+ * none of it.
  *
  * Args:
  *   rock (Obstacle): the obstacle.
@@ -220,24 +223,12 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
 export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
   const qx = p.x - rock.x, qz = p.z - rock.z, n = rock.env.length;
   const a = d.x * d.x + d.z * d.z, b = 2 * (qx * d.x + qz * d.z), c = qx * qx + qz * qz;
-  // nearest the stretch comes to the centre across the ground, squared: past the footprint, it is
-  // over none of the rock
-  const f0 = a === 0 ? 0 : Math.min(len, Math.max(0, -b / (2 * a)));
-  if (a * f0 * f0 + b * f0 + c > rock.r * rock.r) return true;
-  if (p.y < overAt(rock, p.x, p.z) + gap || p.y + d.y * len < overAt(rock, p.x + d.x * len, p.z + d.z * len) + gap) return false;
-  let i = 0;
-  for (const ring of rock.env) {
-    i++;
-    const R = (i / n) * rock.r, root = Math.sqrt(b * b - 4 * a * (c - R * R)), top = rock.y + ring + gap;
-    const near = (-b - root) / (2 * a), far = (-b + root) / (2 * a);
-    if (near >= 0 && near <= len && p.y + d.y * near < top) return false;
-    if (far >= 0 && far <= len && p.y + d.y * far < top) return false;
+  for (let k = 0; k < n; k++) {
+    const R = ((k + 1) / n) * rock.r, top = rock.y + at(rock.env, k) + gap;
+    const root = Math.sqrt(b * b - 4 * a * (c - R * R));
+    const lo = a === 0 ? (c <= R * R ? 0 : Infinity) : Math.max(0, (-b - root) / (2 * a));
+    const hi = a === 0 ? len : Math.min(len, (-b + root) / (2 * a));
+    if (lo <= hi && Math.min(p.y + d.y * lo, p.y + d.y * hi) < top) return false;
   }
   return true;
-}
-
-/** The rock's top over (x, z), each ring closed at its outer edge: ring ceil(s) - 1 for s rings out. */
-function overAt(rock: Obstacle, x: number, z: number): number {
-  const n = rock.env.length, s = (Math.hypot(x - rock.x, z - rock.z) / rock.r) * n;
-  return s > n ? -Infinity : rock.y + at(rock.env, Math.max(0, Math.ceil(s) - 1));
 }
