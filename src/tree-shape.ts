@@ -12,13 +12,18 @@
  *   The head keeps off these as it does boulders. Down each column the wall and bark cells nearest
  *   each cell are kept (columnMarks), from which the exact distance from any point to the nearest
  *   wall or bark cell's square is read a column at a time (nearestSquare).
- * - the plan middle of every column of HASH_CELL cubes the triangles reach, which the wood's coarse
- *   grid is laid from.
+ * - a hash of every triangle in cubes of HASH_CELL, for the signed distance to the bark in three
+ *   dimensions (whether a point is inside the wood, and how far the camera is from it), which
+ *   bark-nearest.ts searches, and the plan middle of every column of those cubes, which the wood's
+ *   coarse grid is laid from.
  */
-import { NONE, raiseEdges, rasterTop } from "./grid.js";
+import { NONE, raiseEdges, rasterTop, sample } from "./grid.js";
+import { intTable, type IntTable } from "./int-table.js";
 import type { TrunkMesh } from "./tree-scan.js";
 import { at, held } from "./util.js";
 
+/** Game units in a metre: 1 unit is 0.75 cm, so a centipede of 4 units is 3 cm long. */
+export const METRE = 400 / 3;
 /**
  * Bark that starts above this is never floor (scan metres; about 40 units at the scale drawn). It is a
  * float32, the precision of the mesh and the grids it is compared with, so a vertex can stand at it.
@@ -26,12 +31,20 @@ import { at, held } from "./util.js";
 export const CONTACT_CAP = Math.fround(0.075);
 /** The steepest bark a foot is set on, measured walking (tests/browser/root-slope.test.ts): 20 degrees. */
 export const ROOT_SLOPE_MAX = 0.36;
+/** Every tree's bark stays this far from the starting body (units). */
+export const START_CLEAR = 25;
 /** The contact grid's cell (scan metres; about 1.1 units at the scale drawn). */
 export const GRID_RES = 0.002;
 /** How far the contact grid reaches past the low bark (scan metres; about 32 units). */
 const GRID_MARGIN = 0.06;
 /** The triangle hash's cube (scan metres): a signed distance is found within this. */
 export const HASH_CELL = 0.02;
+
+/** The nearest wall to a point: where it is, the unit direction from it to the point, and how far. */
+export interface WallHit { x: number; z: number; nx: number; nz: number; dist: number }
+
+/** A WallHit with nothing found yet: no wall, so no point or direction (read only once dist is finite). */
+export const newWallHit = (): WallHit => ({ x: NaN, z: NaN, nx: NaN, nz: NaN, dist: Infinity });
 
 /** A scan's contact data, in its own metres. */
 export interface ScanModel {
@@ -48,6 +61,13 @@ export interface ScanModel {
   /** The wall cells and the bark cells nearest each cell in its column, which nearestSquare reads. */
   readonly wallMarks: ColumnMarks;
   readonly barkMarks: ColumnMarks;
+  /** The cells that are not walls, likewise, which a point inside a wall is pushed out to. */
+  readonly freeMarks: ColumnMarks;
+  /**
+   * 1 for each cell some triangle under CONTACT_CAP covers in plan, at any height (its centre, or one of
+   * its edges through the cell), else 0: the only cells over which wood can lie at or under the cap.
+   */
+  readonly woodCells: Uint8Array;
   /** The farthest any bark cell is from the foot in plan (metres). */
   readonly footprint: number;
   /** The farthest any of the contact grid's corners is from the foot in plan (metres). */
@@ -55,8 +75,28 @@ export interface ScanModel {
   /** The mesh's bounds. */
   readonly lo: readonly [number, number, number];
   readonly hi: readonly [number, number, number];
+  /** The triangles whose bounding boxes meet each HASH_CELL cube, by hashKey. */
+  readonly hash: IntTable;
+  /** Each triangle's corners in the order its indices name them, x y z each: 9 floats a triangle. */
+  readonly corners: Float32Array;
+  /** Each triangle's bounding sphere: its corners' mean, and the farthest corner from it, 4 a triangle. */
+  readonly spheres: Float64Array;
   /** The plan middle (u, v) of every column of cubes holding a triangle, two floats a column. */
   readonly columns: Float32Array;
+}
+
+/** A tree's shape: its scan, stood at a scale (over the scan's own size) and turned about its foot. */
+export interface TreeShape {
+  readonly scan: ScanModel;
+  readonly scale: number;
+  readonly turn: number;
+  /** Units per scan metre (scale x METRE), and the turn's cosine and sine. */
+  readonly k: number;
+  readonly cos: number;
+  readonly sin: number;
+  /** The bark's footprint and the contact grid's reach in plan, from the foot (units). */
+  readonly footprint: number;
+  readonly ground: number;
 }
 
 /**
@@ -270,8 +310,8 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
     footprint = Math.max(footprint, Math.hypot(ox + ((k % n) + 0.5) * GRID_RES, oz + (Math.floor(k / n) + 0.5) * GRID_RES));
   }
   enclose(bark, wall, n);
-  // each column's middle by its plan cube, "i k"
-  const columns = new Map<string, readonly [number, number]>();
+  // the cubes' triangles by key, and each column's middle by its plan cube, "i k"
+  const hash = new Map<number, number[]>(), columns = new Map<string, readonly [number, number]>();
   // the corners are float32s, and none lies in [10.22, fround(10.22)): the float32 at or past the reach
   // is the first refused, and the one before it the last taken
   if ([...lo, ...hi].some(q => Math.abs(q) >= Math.fround(HASH_REACH))) throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
@@ -280,16 +320,218 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
       Math.floor(f(at(tris, t * 9 + a), at(tris, t * 9 + 3 + a), at(tris, t * 9 + 6 + a)) / HASH_CELL);
     for (const i of span(cell(0, Math.min), cell(0, Math.max))) for (const k of span(cell(2, Math.min), cell(2, Math.max))) {
       columns.set(`${i} ${k}`, [(i + 0.5) * HASH_CELL, (k + 0.5) * HASH_CELL]);
+      for (const j of span(cell(1, Math.min), cell(1, Math.max))) {
+        const list = hash.get(hashKey(i, j, k));
+        if (list) list.push(t); else hash.set(hashKey(i, j, k), [t]);
+      }
     }
   }
   // the floor is the walkable bark's top at its own height, below the foot's soil too: the tree stands
   // where the soil may lie lower than at its foot, and the bark runs on down into it, so a foot steps
   // from the soil onto the bark where the two meet. A wall is no floor, and neither is bare soil: the
-  // soil beside a trunk is sampled from the soil, never raised to the wall's top
-  const floor = new Float32Array(n * n);
-  for (const [k, w] of wall.entries()) floor[k] = w === 0 ? held(centre[k], k, centre.length) : NONE;
+  // soil beside a trunk is sampled from the soil, never raised to the wall's top. A triangle meets a
+  // cell in plan only by covering its centre, by an edge through it, or by lying wholly inside it, edges
+  // and all; and what those cells ring round is a trunk's open base seen from above, the wood over it.
+  // The cells its edges pass through (grid.ts's raiseEdges, both cells beside a corner it crosses
+  // included) ring round every cell whose centre it covers with no gap between edge neighbours, and the
+  // margin keeps them off the grid's edge, so enclose takes those cells in and the edges alone are read
+  const free = new Uint8Array(n * n), floor = new Float32Array(n * n), woodCells = new Uint8Array(n * n);
+  for (const [k, w] of wall.entries()) {
+    const open = w === 0;
+    free[k] = Number(open);
+    floor[k] = open ? held(centre[k], k, centre.length) : NONE;
+    woodCells[k] = Number(held(edges[k], k, edges.length) > NONE);
+  }
   const corners = [[ox, oz], [ox + n * GRID_RES, oz], [ox, oz + n * GRID_RES], [ox + n * GRID_RES, oz + n * GRID_RES]] as const;
-  return { id, mesh, normals, ox, oz, n, floor, wallMarks: columnMarks(wall, n), barkMarks: columnMarks(bark, n), footprint,
+  enclose(woodCells, woodCells, n);
+  return { id, mesh, normals, ox, oz, n, floor, wallMarks: columnMarks(wall, n), barkMarks: columnMarks(bark, n), freeMarks: columnMarks(free, n), woodCells, footprint,
     ground: Math.max(...corners.map(([cx, cz]) => Math.hypot(cx, cz))), lo, hi,
-    columns: Float32Array.from([...columns.values()].flat()) };
+    hash: intTable(hash), corners: tris, spheres: boundingSpheres(tris), columns: Float32Array.from([...columns.values()].flat()) };
+}
+
+/**
+ * Each triangle's bounding sphere: the mean of its corners and the distance to the farthest of them.
+ *
+ * Args:
+ *   tris (Float32Array): the triangles' corners, 9 floats a triangle.
+ *
+ * Returns:
+ *   Float64Array: centre x, y, z and radius, 4 a triangle.
+ */
+export function boundingSpheres(tris: Float32Array): Float64Array {
+  const out = new Float64Array((tris.length / 9) * 4), corner = (k: number): number => held(tris[k], k, tris.length);
+  for (let t = 0; t < tris.length / 9; t++) {
+    const b = t * 9, c = [0, 1, 2].map(a => (corner(b + a) + corner(b + 3 + a) + corner(b + 6 + a)) / 3);
+    const r = Math.max(...[0, 3, 6].map(q => Math.hypot(...c.map((m, a) => corner(b + q + a) - m))));
+    out.set([...c, r], t * 4);
+  }
+  return out;
+}
+
+/**
+ * A tree's shape: a scan at a scale and turn.
+ *
+ * Args:
+ *   scan (ScanModel): its trunk.
+ *   scale (number): over the scan's own size.
+ *   turn (number): about the foot, radians, counter-clockwise seen from above.
+ *
+ * Returns:
+ *   TreeShape: the shape.
+ */
+export function standTree(scan: ScanModel, scale: number, turn: number): TreeShape {
+  const k = scale * METRE;
+  return { scan, scale, turn, k, cos: Math.cos(turn), sin: Math.sin(turn), footprint: scan.footprint * k, ground: scan.ground * k };
+}
+
+/** The scan's (u, v), in metres, under a point (x, z) given in units from the tree's foot. */
+export const toScan =(s: TreeShape, x: number, z: number, out: { u: number; v: number }): { u: number; v: number } => {
+  out.u = (s.cos * x + s.sin * z) / s.k;
+  out.v = (-s.sin * x + s.cos * z) / s.k;
+  return out;
+};
+
+/**
+ * A scan point in metres as units from the tree's foot.
+ *
+ * Args:
+ *   s (TreeShape): the tree.
+ *   u, y, v (number): the scan point.
+ *   out ({x, y, z}): written.
+ *
+ * Returns:
+ *   {x, y, z}: out.
+ */
+export function fromScan(s: TreeShape, u: number, y: number, v: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  planFromScan(s, u, v, out);
+  out.y = y * s.k;
+  return out;
+}
+
+/** A scan point (u, v) in metres as units from the tree's foot in plan, for what is judged in plan alone. */
+export const planFromScan = (s: TreeShape, u: number, v: number, out: { x: number; z: number }): { x: number; z: number } => {
+  out.x = (s.cos * u - s.sin * v) * s.k;
+  out.z = (s.sin * u + s.cos * v) * s.k;
+  return out;
+};
+
+/** Scratch for the queries below, written before each read. */
+const _uv = { u: NaN, v: NaN };
+const _p = { x: NaN, z: NaN };
+const _square = newSquareHit();
+
+/**
+ * The bark a foot stands on at (x, z), units from the foot: the walkable bark's height above the
+ * foot, negative where it runs under the foot's soil, sampled from the floor grid (never above
+ * CONTACT_CAP, since bark above it is wall), or -Infinity where there is no walkable bark under the
+ * point. The layout stands a foot on the higher of this and the soil.
+ */
+export function barkTop(s: TreeShape, x: number, z: number): number {
+  const { u, v } = toScan(s, x, z, _uv), m = s.scan;
+  const h = sample(m.floor, m.ox, m.oz, m.n, GRID_RES, u, v);
+  return h > NONE ? h * s.k : -Infinity;
+}
+
+/** The contact grid's cell in column i and row j, or -1 off the grid. */
+function cellAt(m: ScanModel, i: number, j: number): number {
+  return i < 0 || j < 0 || i >= m.n || j >= m.n ? -1 : j * m.n + i;
+}
+
+/** The contact grid's cell holding scan point (u, v), or -1 off the grid. */
+function cellIndex(m: ScanModel, u: number, v: number): number {
+  return cellAt(m, Math.floor((u - m.ox) / GRID_RES), Math.floor((v - m.oz) / GRID_RES));
+}
+
+/**
+ * Whether wood could lie within |whisker| units of (x, y, z), units from the foot (y above it): always
+ * where that reaches above CONTACT_CAP, and under it only where a cell of woodCells comes within
+ * |whisker| of the point in plan. The wood round a point ends below it at a triangle over that very
+ * point and lower than it, so one under the cap, which covers the point's cell in plan; or it runs down
+ * out of the trunk's open base, inside the ring of such cells round it, which woodCells fills. Off the
+ * contact grid no triangle under the cap lies.
+ */
+export function mayHoldWood(s: TreeShape, x: number, y: number, z: number, whisker: number): boolean {
+  const w = Math.abs(whisker) / s.k;
+  if (y / s.k + w > CONTACT_CAP) return true;
+  const { u, v } = toScan(s, x, z, _uv), m = s.scan;
+  // the cells the square of side 2w round the point meets, those on the grid
+  const i0 = Math.floor((u - w - m.ox) / GRID_RES), i1 = Math.floor((u + w - m.ox) / GRID_RES);
+  const j0 = Math.floor((v - w - m.oz) / GRID_RES), j1 = Math.floor((v + w - m.oz) / GRID_RES);
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const k = cellAt(m, i, j);
+      if (k !== -1 && held(m.woodCells[k], k, m.woodCells.length) === 1) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The nearest wall to (x, z), units from the foot: the squares of the cells of bark too tall or too
+ * steep to stand on (steep), or of all the bark (not steep). Outside them, hit holds the wall's point
+ * nearest, the exact distance to it and the normal from it toward the point. Inside a wall (steep),
+ * the distance is negative, how far in, and hit holds the nearest point of a cell that is not a wall
+ * and the normal from the point toward it, so a point pushed along the normal by (clearance - dist)
+ * comes out of the wall. On the footprint (not steep), and on a wall's very edge, the distance is 0
+ * and the normal +x, no direction being toward the point. The distance is that to a set of squares,
+ * or to the edge of one, so two points t apart read distances at most t apart (nearestSquare). Leaves
+ * hit alone, dist Infinity, off the contact grid or where there is none. Of walls exactly as near,
+ * the one hit already holds is kept.
+ *
+ * Args:
+ *   s (TreeShape): the tree.
+ *   x, z (number): the point.
+ *   steep (boolean): walls only, or the whole footprint.
+ *   hit (WallHit): written when this wall is nearer than what it holds.
+ *
+ * Raises:
+ *   RangeError: TREE_NO_FREE_CELL inside a wall of a scan that is wall in every cell.
+ */
+export function nearestWall(s: TreeShape, x: number, z: number, steep: boolean, hit: WallHit): void {
+  const { u, v } = toScan(s, x, z, _uv), m = s.scan, k = cellIndex(m, u, v);
+  if (k === -1) return;
+  const inside = steep && isMarked(m.wallMarks, m.n, k), marks = inside ? m.freeMarks : steep ? m.wallMarks : m.barkMarks;
+  nearestSquare(marks, m.n, (u - m.ox) / GRID_RES, (v - m.oz) / GRID_RES, _square);
+  if (_square.d === Infinity && inside) throw new RangeError(`TREE_NO_FREE_CELL: scan ${m.id} is wall in every cell`);
+  const depth = _square.d * GRID_RES * s.k, dist = inside ? -depth : depth;
+  if (dist >= hit.dist) return;
+  planFromScan(s, m.ox + _square.x * GRID_RES, m.oz + _square.z * GRID_RES, _p);
+  hit.dist = dist;
+  hit.x = _p.x; hit.z = _p.z;
+  // from the wall toward the point outside it, from the point toward the way out inside; at no distance,
+  // where the point is its own nearest and any direction is as good, +x
+  const out = inside ? -1 : 1, dx = x - _p.x, dz = z - _p.z, d = Math.hypot(dx, dz), apart = _square.d > 0;
+  hit.nx = apart ? (out * dx) / d : 1; hit.nz = apart ? (out * dz) / d : 0;
+}
+
+/**
+ * How far ahead of a point, along a heading, a tree's foot can stand with every bark cell's square at
+ * least `clear` from that point and from the line running back behind it, as nearestWall measures it.
+ * Each square is taken as the disc round it, its middle and half its diagonal, so every point of it
+ * keeps clear when the disc does; that stands the foot at most (sqrt 2 - 1) / 2 of a cell farther
+ * ahead than the squares alone need. A disc of reach r within r of the line must lie at least
+ * sqrt(r^2 - b^2) ahead, b its middle's distance off the line; one farther off is clear of all of it.
+ *
+ * Args:
+ *   s (TreeShape): the tree.
+ *   heading (number): the direction ahead, radians from +z towards +x.
+ *   clear (number): how far every bark cell keeps from the point and the line behind it (units).
+ *
+ * Returns:
+ *   number: the least distance ahead (units) at which the foot leaves every bark cell that clear.
+ *
+ * Raises:
+ *   RangeError: TREE_NO_BARK when no bark cell lies within the cleared band of the line.
+ */
+export function standOff(s: TreeShape, heading: number, clear: number): number {
+  const m = s.scan, fx = Math.sin(heading), fz = Math.cos(heading), reach = clear + GRID_RES * Math.SQRT1_2 * s.k;
+  let ahead = -Infinity;
+  for (let k = 0; k < m.n * m.n; k++) {
+    if (!isMarked(m.barkMarks, m.n, k)) continue;
+    planFromScan(s, m.ox + ((k % m.n) + 0.5) * GRID_RES, m.oz + (Math.floor(k / m.n) + 0.5) * GRID_RES, _p);
+    const off = fz * _p.x - fx * _p.z;
+    if (Math.abs(off) < reach) ahead = Math.max(ahead, Math.sqrt(reach * reach - off * off) - (fx * _p.x + fz * _p.z));
+  }
+  if (ahead === -Infinity) throw new RangeError(`TREE_NO_BARK: scan ${m.id} has no bark within ${clear} of the line`);
+  return ahead;
 }
