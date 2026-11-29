@@ -68,11 +68,13 @@ passed it.
 
 **Removed under test claim 50549b92 (board task efb1203f).** The operator, 2026-11-28, on that task:
 "idont gickibg do time baded tesitng". And the ratio stopped measuring the gait. Its reference is
-today's code down the 47bda65 path, so any cost both paths share sits on both sides. When the
-antennae's rope landed, their step put about 1.0 ms into both, out of a 2.2 ms frame (Chromium's
-sampling profiler on sedona: `stepFeelers` 30.1% of a walk's samples, `Centipede.update` 63.8%). The
-ratio rose to 0.564 to 0.622 with the gait unchanged. The case, its config and the `test-timing`
-target went together. The gait's saving is held by the counts below, and frame time is measured on
+today's code down the 47bda65 path, so any cost both paths share sits on both sides. Measured on the
+candidate that brings the antennae's rope (a1a8232, board task efb1203f, not yet on main), their step
+was about 1.0 ms of a 2.2 ms frame on both paths (Chromium's sampling profiler on sedona:
+`stepFeelers` 30.1% of a walk's samples, `Centipede.update` 63.8%), and the ratio read 0.564 to
+0.622. Taking that shared cost out of both sides only illustrates the confound. It does not show
+that the gait's saving or the delivered frame time is unchanged. The case, its config and the
+`test-timing` target went together. The gait's saving is held by the counts below, and frame time is measured on
 the S23 as a reported figure, not a gate.
 
 ## What proves it
