@@ -24,7 +24,7 @@ import {
 import { at } from "../src/util.js";
 import { fnv1a32 } from "../src/world/hash.js";
 import { seededRandom } from "../src/world/random.js";
-import { box as boxScan, ramp as rampScan, ridgeMesh } from "./tree-fixtures.js";
+import { box as boxScan, isBark, ramp as rampScan, ridgeMesh } from "./tree-fixtures.js";
 
 const v = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 // the world's trees, the layout and the fixtures' scans, made afresh for each case (tests/tree-fixtures.ts says why)
@@ -36,7 +36,7 @@ const STARTS: readonly StartPose[] = [ORIGIN_START, { x: 0, z: 0, heading: 2.1 }
 function barkCells(t: PlacedTree): { x: number; z: number }[] {
   const m = t.shape.scan, out: { x: number; z: number }[] = [], p = { x: 0, y: 0, z: 0 };
   for (let k = 0; k < m.n * m.n; k++) {
-    if (at(m.barkSite, k) !== k) continue;
+    if (!isBark(m, k)) continue;
     fromScan(t.shape, m.ox + ((k % m.n) + 0.5) * GRID_RES, 0, m.oz + (Math.floor(k / m.n) + 0.5) * GRID_RES, p);
     out.push({ x: t.x + p.x, z: t.z + p.z });
   }
@@ -76,9 +76,10 @@ describe("placing the world's trees", () => {
       const ax = wrapCoord(own.x - start.x), az = wrapCoord(own.z - start.z), ahead = Math.hypot(ax, az);
       expect(ax).toBeCloseTo(Math.sin(start.heading) * ahead, 6);
       expect(az).toBeCloseTo(Math.cos(start.heading) * ahead, 6);
-      // each bark cell's distance taken to its middle less half a cell, as nearestWall takes it: none
-      // nearer the body than START_CLEAR, and the nearest within a cell of it, so no nearer stand was free
-      const gap = startGap(start), half = (GRID_RES / 2) * own.shape.k;
+      // each bark cell taken as the disc round its square, its middle less half its diagonal, as standOff
+      // takes it: none nearer the body than START_CLEAR, so no point of any square is, and the nearest
+      // within a diagonal of it, so no nearer stand was free
+      const gap = startGap(start), half = GRID_RES * Math.SQRT1_2 * own.shape.k;
       const nearest = Math.min(...barkCells(own).map(c => gap(c.x, c.z) - half));
       expect(nearest).toBeGreaterThanOrEqual(START_CLEAR - 1e-6);
       expect(nearest).toBeLessThan(START_CLEAR + 2 * half);
@@ -88,7 +89,8 @@ describe("placing the world's trees", () => {
   test.each([0, 1, 77, 123456])("in world %i keeps every other tree's whole footprint START_CLEAR off the starting body", seed => {
     for (const start of STARTS) for (const t of placeTrees(seed, start)) {
       if (t.i === 1 && t.j === 1) continue;
-      const gap = startGap(start), half = (GRID_RES / 2) * t.shape.k;
+      // each bark cell's square, every point of it within half its diagonal of its middle
+      const gap = startGap(start), half = GRID_RES * Math.SQRT1_2 * t.shape.k;
       for (const c of barkCells(t)) expect(gap(c.x, c.z) - half).toBeGreaterThanOrEqual(START_CLEAR);
     }
   });
