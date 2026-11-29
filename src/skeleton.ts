@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import {
-  BODY, LEG, PLATES, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
+  BODY, LEG, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { UP, hipOf, poseLeg } from "./leg-pose.js";
@@ -14,7 +14,7 @@ import { CORE_NEIGHBOURS, CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S,
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
-import { at, lerp, setBone, setPoint, smoothstep } from "./util.js";
+import { held, lerp, setBone, setPoint, smoothstep } from "./util.js";
 
 const _pose = newPose();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), _s = new THREE.Matrix4();
@@ -23,16 +23,19 @@ const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _c = new THREE.Ve
 const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.Vector3();
 // the tarsus's joints, ankle to tip
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
-const _tp = [t0, t1, t2, t3, t4];
+const _tp = [t0, t1, t2, t3, t4], joint = (k: number): THREE.Vector3 => held(_tp[k], k, _tp.length);
+/** Ring r's place on the spine and along the body (model.ts). */
+const ringS = (r: number): number => held(CORE_RING_S[r], r, CORE_RINGS);
+const ringAlong = (r: number): number => held(CORE_RING_ALONG[r], r, CORE_RINGS);
 const _along = new THREE.Vector3(), _round = new THREE.Vector3();
 
 /** Pose the back plates, belly plates and flank tube. */
 export function writeBody(model: Model, body: Body): void {
   const { tergites, sternites, core } = model;
   // eight back plates, each over its pair of segments, overlapping the next a little
-  for (let k = 0; k < PLATES; k++) {
+  for (const [k, plate] of body.plateMats.entries()) {
     _m.makeTranslation(0, BODY.tergiteY, 0.01).multiply(_s.makeScale(plateWidth(k), BODY.tergiteHalfThick, plateHalfLength(k)));
-    tergites.setMatrixAt(k, _m2.multiplyMatrices(at(body.plateMats, k), _m));
+    tergites.setMatrixAt(k, _m2.multiplyMatrices(plate, _m));
   }
   for (let i = 0; i < SEGMENTS; i++) {
     _m.makeTranslation(0, BODY.sterniteY, 0).multiply(_s.makeScale(segWidth(i) * 0.7, BODY.sterniteHalfThick, 0.12));
@@ -42,10 +45,10 @@ export function writeBody(model: Model, body: Body): void {
   sternites.instanceMatrix.needsUpdate = true;
 
   const pos = core.geometry.getAttribute("position");
-  const s0 = at(CORE_RING_S, 0), s1 = at(CORE_RING_S, CORE_RINGS - 1);
+  const s0 = ringS(0), s1 = ringS(CORE_RINGS - 1);
   for (let r = 0; r < CORE_RINGS; r++) {
-    // the ring's place on the spine and along the body (model.ts); the membrane is drawn in a little at each joint
-    const s = at(CORE_RING_S, r), along = at(CORE_RING_ALONG, r);
+    // the membrane is drawn in a little at each joint
+    const s = ringS(r), along = ringAlong(r);
     const pinch = 1 - 0.07 * Math.pow(Math.cos(Math.PI * along), 2) * smoothstep(segS(0) - 0.2, segS(0), s);
     const pose = body.trail.pose(s, _pose);
     poseMatrix(pose, _m3, _q);
@@ -127,7 +130,7 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     t3.y = Math.max(t3.y, body.ground.surface(t3.x, t3.z) + 0.008);
     t4.y = Math.max(t4.y, body.ground.surface(t4.x, t4.z) + 0.028);
     for (let k = 0; k < TARSUS_BONES; k++) {
-      setBone(tarsus, idx * TARSUS_BONES + k, at(_tp, k), at(_tp, k + 1), (0.0075 - 0.0012 * k) * ls);
+      setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * ls);
     }
     setPoint(joints, idx * 2, leg.knee, 0.0125 * ls);
     setPoint(joints, idx * 2 + 1, ankle, 0.0095 * ls);
