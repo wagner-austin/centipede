@@ -9,7 +9,7 @@ import { ORIGIN_START, type StartPose } from "./start.js";
 
 /**
  * Chosen with the scanned trees (docs/plans/trees.md, revision 4). Open floor: the point of a 10-unit
- * grid over the world farthest outside every trunk's footprint (527 units clear). Foot: facing the
+ * grid over the world farthest outside every trunk's footprint (528 units clear). Foot: facing the
  * start tree's bark 5 units off it, the bark filling the view. Between: on the perpendicular bisector
  * of the two nearest trees (854 units apart), 60 units off the line joining them and heading for it, both
  * inside the load margin. Crossing: on the chunk edge z = 150, the tenth of a unit between x 230 and 260
@@ -20,7 +20,7 @@ export const ROUTES: ReadonlyMap<string, StartPose> = new Map([
   ["open", { x: 490, z: -420, heading: 0 }],
   ["foot", { x: -102.6, z: 223, heading: 2.093 }],
   ["between", { x: 87.7, z: 587.4, heading: 4.777 }],
-  ["crossing", { x: 239.3, z: 150, heading: 3.633 }],
+  ["crossing", { x: 239.4, z: 150, heading: 3.647 }],
 ]);
 
 /**
