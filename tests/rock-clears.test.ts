@@ -3,11 +3,14 @@
  * standing on y = 0, its envelope four rings of tops 0.5, 0.375, 0.25 and 0.125 from the middle out
  * (ring i spans radii i / 4 to (i + 1) / 4), and a gap of 1/64, every value a binary fraction so the
  * equalities below are exact. A stretch is clear where every point of it stands its gap above the top
- * of the ring under it; one that only touches a ring's edge is judged as over that ring.
+ * of the ring under it; one that only touches a ring's edge is judged as over that ring. Then any
+ * rock, anywhere and of any size, against the same judgement worked by its points (planClears).
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { rockClears, rockTopAt, type Obstacle } from "../src/rocks.js";
+import { at } from "../src/util.js";
+import { seededRandom } from "../src/world/random.js";
 
 const ROCK: Obstacle = { kind: "rock", x: 0, z: 0, y: 0, r: 1, env: new Float32Array([0.5, 0.375, 0.25, 0.125]) };
 const GAP = 1 / 64;
@@ -103,5 +106,72 @@ describe("a stretch over the rock", () => {
     // from radius 1 in along -x for 0.25 at 0.2: over ring 3, ending on ring 2's edge
     expect(rockClears(ROCK, v(1, 0.2, 0), v(-1, 0, 0), 0.25, GAP)).toBe(false);
     expect(rockClears(ROCK, v(1, 0.27, 0), v(-1, 0, 0), 0.25, GAP)).toBe(true);
+  });
+
+  test("level across the middle exactly its gap above the top ring is clear, and the least bit lower is not", () => {
+    // over ring 0 from x = -0.25 to 0.25, where the top is 0.5 + 1/64 = 0.515625
+    expect(bothWays(v(-2, 0.515625, 0), v(2, 0.515625, 0))).toStrictEqual([true, true]);
+    expect(bothWays(v(-2, 0.515625 - 2 ** -20, 0), v(2, 0.515625 - 2 ** -20, 0))).toStrictEqual([false, false]);
+  });
+
+  test("only touching a ring's edge, tangent to it, is judged as over that ring", () => {
+    // the line z = 0.5 meets radius 0.5, ring 1's edge (top 0.375 + 1/64 = 0.390625), at x = 0 alone:
+    // |q + f h|^2 = 0.25 has the one root f = 1 from x = -1, exactly
+    expect(bothWays(v(-1, 0.3, 0.5), v(1, 0.3, 0.5))).toStrictEqual([false, false]);
+    expect(bothWays(v(-1, 0.4, 0.5), v(1, 0.4, 0.5))).toStrictEqual([true, true]);
+  });
+
+  test("of no length, it is judged at its one point", () => {
+    expect(rockClears(ROCK, v(0.125, 0.4, 0), v(1, 0, 0), 0, GAP)).toBe(false);
+    expect(rockClears(ROCK, v(0.125, 0.52, 0), v(1, 0, 0), 0, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(1.5, -1, 0), v(1, 0, 0), 0, GAP)).toBe(true);
+  });
+});
+
+/**
+ * The judgement worked another way, by the points rather than by the discs: the stretch clears where each point of it
+ * that can be lowest over a ring stands gap above that ring's top. Those points are its two ends,
+ * each judged against the ring it lies over (rockTopAt's ring, an end on an edge against the ring
+ * inside), and each crossing of a ring's edge, judged against the ring inside that edge, found from
+ * the stretch's nearest approach to the centre and the half chord either side of it.
+ */
+function planClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
+  const n = rock.env.length, qx = p.x - rock.x, qz = p.z - rock.z, hh = d.x * d.x + d.z * d.z;
+  const below = (f: number, ring: number): boolean => p.y + d.y * f < rock.y + ring + gap;
+  for (const f of [0, len]) {
+    const s = (Math.hypot(qx + d.x * f, qz + d.z * f) / rock.r) * n;
+    if (s <= n && below(f, at(rock.env, Math.max(0, Math.ceil(s) - 1)))) return false;
+  }
+  if (hh === 0) return true;
+  const fm = -(qx * d.x + qz * d.z) / hh, m2 = (qx + fm * d.x) ** 2 + (qz + fm * d.z) ** 2;
+  for (let k = 0; k < n; k++) {
+    const R = ((k + 1) / n) * rock.r;
+    if (m2 > R * R) continue;
+    const w = Math.sqrt((R * R - m2) / hh);
+    for (const f of [fm - w, fm + w]) if (f >= 0 && f <= len && below(f, at(rock.env, k))) return false;
+  }
+  return true;
+}
+
+describe("any rock and any stretch", () => {
+  test("is judged as the plan's ends and crossings judge it, both ways, wherever the rock stands and however large", () => {
+    const rng = seededRandom(91);
+    let clear = 0, notClear = 0;
+    for (let i = 0; i < 3000; i++) {
+      const rings = 1 + Math.floor(rng() * 6), env = new Float32Array(rings);
+      let top = 0.2 + 0.5 * rng();
+      for (let k = 0; k < rings; k++) { env[k] = top; top -= 0.1 * rng(); }
+      const rock: Obstacle = { kind: "rock", x: 8 * rng() - 4, z: 8 * rng() - 4, y: 0.2 * rng() - 0.1, r: 0.2 + 1.5 * rng(), env };
+      const p = v(rock.x + (2 * rng() - 1) * 2.5 * rock.r, rng() - 0.1, rock.z + (2 * rng() - 1) * 2.5 * rock.r);
+      const steep = i % 10 === 0 ? v(0, i % 20 === 0 ? 1 : -1, 0) : v(2 * rng() - 1, (2 * rng() - 1) * (i % 2 === 0 ? 0.1 : 1), 2 * rng() - 1);
+      const d = steep.normalize(), len = 3 * rng(), gap = 0.05 * rng();
+      const want = planClears(rock, p, d, len, gap);
+      expect(rockClears(rock, p, d, len, gap)).toBe(want);
+      const end = p.clone().addScaledVector(d, len);
+      expect(rockClears(rock, end, d.clone().negate(), len, gap)).toBe(want);
+      if (want) clear++; else notClear++;
+    }
+    // both answers are common, so neither is given everywhere
+    expect(Math.min(clear, notClear)).toBeGreaterThan(300);
   });
 });

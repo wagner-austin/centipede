@@ -231,4 +231,25 @@ describe("the highest stone about a point (peakNear)", () => {
     expect(field.peakNear(0.1, -0.1, 0.25)).toBe(west.peak);
     expect(new StoneField().peakNear(3.9, -0.1, 0.25)).toBe(-Infinity);
   });
+
+  test("over any field, on either side of the origin, is the highest peak of every stone whose top grid the square meets, found without the field's cells", () => {
+    const rng = seededRandom(23);
+    let found = 0, asked = 0;
+    for (let f = 0; f < 12; f++) {
+      const field = new StoneField();
+      for (let k = 0; k < 30; k++) field.add(shape, 24 * rng() - 12, 0.3 * rng(), 24 * rng() - 12);
+      // the first cell's centre to short of the last's on each axis, as the test above works it
+      const meets = (lo: number, nT: number, c: number, r: number): boolean => c + r >= lo + 0.01 && c - r < lo + (nT - 0.5) * 0.02;
+      for (let q = 0; q < 150; q++) {
+        const x = 26 * rng() - 13, z = 26 * rng() - 13, r = 2 * rng();
+        const reached = field.stones.filter(s => meets(s.tox, s.nT, x, r) && meets(s.toz, s.nT, z, r));
+        const want = reached.reduce((h, s) => Math.max(h, s.peak), -Infinity);
+        expect(field.peakNear(x, z, r)).toBe(want);
+        asked++;
+        if (reached.length > 0) found++;
+      }
+    }
+    // a good share of the squares reach a stone, so the answer is not -Infinity throughout
+    expect(found).toBeGreaterThan(asked / 10);
+  });
 });
