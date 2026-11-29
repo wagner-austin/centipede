@@ -73,10 +73,10 @@ describe("the plates' cuticle", () => {
     const game = cuticle(12), plan = referenceCuticle(12);
     expect(game.n).toBe(TILE);
     let dh = 0, dr = 0;
-    const read = (field: ArrayLike<number>, k: number): number => held(field[k], k, field.length);
-    for (let k = 0; k < TILE * TILE; k++) {
-      dh = Math.max(dh, Math.abs(read(game.height, k) - read(plan.height, k)));
-      dr = Math.max(dr, Math.abs(read(game.rough, k) - read(plan.rough, k)));
+    const texels = TILE * TILE;
+    for (let k = 0; k < texels; k++) {
+      dh = Math.max(dh, Math.abs(held(game.height[k], k, texels) - held(plan.height[k], k, texels)));
+      dr = Math.max(dr, Math.abs(held(game.rough[k], k, texels) - held(plan.rough[k], k, texels)));
     }
     // the game's field is held in single precision and the plan's in double: measured on 2026-11-28 they
     // part by at most 5.9e-8 in height and 9.4e-8 in roughness, a step or two of single precision at
