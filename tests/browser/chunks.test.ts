@@ -5,7 +5,8 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { CHUNK, ChunkField, START_STONES, fromStart } from "../../src/chunks.js";
+import { CHUNK, ChunkField, START_STONES } from "../../src/chunks.js";
+import { fromStart } from "../../src/start.js";
 import { CLEARANCE } from "../../src/steering.js";
 import { seededRandom } from "../../src/world/random.js";
 
