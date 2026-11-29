@@ -1,6 +1,6 @@
 /** Ventral diagnostic patterns. Species/form choices and primary references: docs/plans/butterfly-patterns.md. */
 import { malachitePatches, mottling, tigerBars, zebraBands } from "./wing-markings.js";
-import { FORE_VEINS, HIND_VEINS, band, dots, eyespot, fill, rootDust, veins, type WingPattern } from "./wing-paint.js";
+import { P, FORE_VEINS, HIND_VEINS, band, dots, eyespot, fill, rootDust, veins, type WingPattern } from "./wing-paint.js";
 
 export const monarchLower: WingPattern = {
   paint(g, fore): void {
@@ -123,8 +123,13 @@ export const gulfLower: WingPattern = {
     const spots = fore ? [[0.32, 0.32], [0.48, 0.29], [0.64, 0.27], [0.8, 0.24], [0.76, 0.33]] as const
       : [[0.12, 0.5], [0.27, 0.5], [0.42, 0.51], [0.58, 0.53], [0.67, 0.57], [0.61, 0.65],
         [0.49, 0.68], [0.35, 0.68], [0.23, 0.64], [0.14, 0.58], [0.36, 0.58], [0.5, 0.59]] as const;
-    dots(g, spots, 7, "#513c2d");
-    dots(g, spots, 5, "#f3f2df");
+    for (const [u, v] of spots) {
+      // Ventral silver marks are elongated patches, rather than the small round dorsal spots.
+      g.fillStyle = "#513c2d";
+      g.beginPath(); g.ellipse(...P(u, v), 8, 10, -0.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#f3f2df";
+      g.beginPath(); g.ellipse(...P(u, v), 6.5, 8.5, -0.3, 0, Math.PI * 2); g.fill();
+    }
   },
   margin: { color: "#8b6c48", width: 5, spots: null },
 };
