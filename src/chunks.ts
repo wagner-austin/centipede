@@ -19,8 +19,8 @@ import { litterCanvas, litterGeometry, LITTER_TINTS } from "./litter.js";
 import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet, type Tuft } from "./flora.js";
 import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.js";
 import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.js";
+import { fromStart } from "./start.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
-import { clamp } from "./overlay/CursorState.js";
 import { at, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
@@ -32,16 +32,6 @@ const SOLID = 1;         // a 3 x 3 block climbable: the centipede is never more
 const wrapIndex = (i: number): number => ((i % PER_SIDE) + PER_SIDE) % PER_SIDE;
 const keyOf = (ci: number, cj: number): string => `${ci},${cj}`;
 const UP = new THREE.Vector3(0, 1, 0);
-
-/** The distance from (px, pz) to the segment from (ax, az) to (bx, bz). */
-export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const vx = bx - ax, vz = bz - az;
-  const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1);
-  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
-}
-
-/** How far a point is from the starting body, which lies along -z from just ahead of the origin. */
-export const fromStart = (x: number, z: number): number => distToSegment(x, z, 0, 1, 0, -12);
 
 /** Two low stones set just ahead of where the centipede starts: world x, z and which stone shape. */
 export const START_STONES = [[0.25, 3.2, 5], [-0.4, 6.6, 11]] as const;
