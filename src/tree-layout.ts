@@ -18,7 +18,7 @@ import {
   HASH_CELL, START_CLEAR, barkTop, buildScan, mayHoldWood, nearestWall, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "./tree-shape.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
-import { at } from "./util.js";
+import { held } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 
@@ -114,8 +114,8 @@ interface Local { x: number; z: number }
 export function placeTrees(seed: number, start: StartPose): PlacedTree[] {
   const trees: PlacedTree[] = [], gap = startGap(start);
   for (const dj of FROM_START) for (const di of FROM_START) {
-    const i = di + START_CELL, j = dj + START_CELL, rng = seededRandom(fnv1a32(`tree:${i}:${j}`) ^ seed);
-    const shape = standTree(at(SCANS, (i + j) % 2), SCALE.lo + rng() * (SCALE.hi - SCALE.lo), rng() * 2 * Math.PI);
+    const i = di + START_CELL, j = dj + START_CELL, rng = seededRandom(fnv1a32(`tree:${i}:${j}`) ^ seed), which = (i + j) % 2;
+    const shape = standTree(held(SCANS[which], which, SCANS.length), SCALE.lo + rng() * (SCALE.hi - SCALE.lo), rng() * 2 * Math.PI);
     // the start tree stands off from the body's front, which the line behind it covers; no other is
     // placed by it
     const own = di === 0 && dj === 0, ahead = own ? BODY_FRONT + standOff(shape, start.heading, START_CLEAR) : NaN;
@@ -166,7 +166,8 @@ export class TreeLayout {
       this.list(this.ground, t, t.x, t.z, t.shape.ground);
       const c = t.shape.scan.columns, r = WOOD_SPAN * HASH_CELL * t.shape.k;
       for (let q = 0; q < c.length; q += 2) {
-        planFromScan(t.shape, at(c, q), at(c, q + 1), plan);
+        const v = q + 1;
+        planFromScan(t.shape, held(c[q], q, c.length), held(c[v], v, c.length), plan);
         this.list(this.wood, t, t.x + plan.x, t.z + plan.z, r);
       }
     }
@@ -176,7 +177,7 @@ export class TreeLayout {
   private list(grid: PlacedTree[][], t: PlacedTree, x: number, z: number, r: number): void {
     for (let cj = Math.floor((z - r) / REACH_CELL); cj <= Math.floor((z + r) / REACH_CELL); cj++) {
       for (let ci = Math.floor((x - r) / REACH_CELL); ci <= Math.floor((x + r) / REACH_CELL); ci++) {
-        const cell = at(grid, this.reachIndex(ci, cj));
+        const r = this.reachIndex(ci, cj), cell = held(grid[r], r, grid.length);
         if (!cell.includes(t)) cell.push(t);
       }
     }
@@ -203,7 +204,8 @@ export class TreeLayout {
 
   private near(grid: readonly PlacedTree[][], x: number, z: number): readonly PlacedTree[] {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return NO_TREES;
-    return at(grid, this.reachIndex(Math.floor(x / REACH_CELL), Math.floor(z / REACH_CELL)));
+    const r = this.reachIndex(Math.floor(x / REACH_CELL), Math.floor(z / REACH_CELL));
+    return held(grid[r], r, grid.length);
   }
 
   /** (x, z) in tree t's frame, the shortest way round the world. */
