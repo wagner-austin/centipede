@@ -50,7 +50,10 @@ describe("a path with a corner", () => {
     // facing +x: 0.5 ahead is 0.5 further along x
     t.point(-0.5, out);
     expect([out.x, out.z]).toStrictEqual([1.5, 2]);
-    // 460 points 0.03 apart: the last is 13.8 back, and past it the path holds there
+    // 460 points 0.03 apart: the last is 13.8 back, halfway along the last segment is 13.785 back, and past
+    // the last point the path holds there
+    t.point(13.785, out);
+    expect(out.x).toBeCloseTo(1 - 13.785, 9);
     for (const s of [13.8, 14, 50]) {
       t.point(s, out);
       expect(out.x).toBeCloseTo(1 - 13.8, 9);
