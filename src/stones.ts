@@ -81,6 +81,16 @@ const CELL = 4;
 const cellKey = (i: number, j: number): readonly [number, number] => [i, j];
 const NO_STONES: readonly Stone[] = [];
 
+/**
+ * Whether stone s's top grid answers any point within r of (x, z) on both axes: sample reads a point
+ * from the grid's first cell centre, half a texel in, to short of its last, so each axis's square
+ * [c - r, c + r] must meet [origin + TOP_RES / 2, origin + (nT - 1/2) TOP_RES).
+ */
+function reaches(s: Stone, x: number, z: number, r: number): boolean {
+  const lo = TOP_RES / 2, hi = (s.nT - 0.5) * TOP_RES;
+  return x + r >= s.tox + lo && x - r < s.tox + hi && z + r >= s.toz + lo && z - r < s.toz + hi;
+}
+
 export class StoneField {
   readonly stones: Stone[] = [];
   private readonly cells = new Map<number, Map<number, Stone[]>>();
@@ -109,8 +119,12 @@ export class StoneField {
     }
   }
 
+  private bucket(i: number, j: number): readonly Stone[] {
+    return this.cells.get(i)?.get(j) ?? NO_STONES;
+  }
+
   private near(x: number, z: number): readonly Stone[] {
-    return this.cells.get(Math.floor(x / CELL))?.get(Math.floor(z / CELL)) ?? NO_STONES;
+    return this.bucket(Math.floor(x / CELL), Math.floor(z / CELL));
   }
 
   /**
@@ -160,7 +174,9 @@ export class StoneField {
     }
     const br = Math.round(BLUR / BODY_RES);
     const body = blur(blur(floored, nB, br), nB, br);
-    const stone: Stone = { x, z, r, half, peak: shape.peak + y, top, tox, toz, nT, body, box, boz, nB };
+    // the top grid holds single floats, each point rounded from its height on the base, so the
+    // highest it holds is the shape's peak on the base rounded the same way (rounding keeps order)
+    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, box, boz, nB };
     this.stones.push(stone);
     this.index(stone);
     return stone;
@@ -174,6 +190,29 @@ export class StoneField {
     let h = NONE;
     for (const s of this.near(x, z)) h = Math.max(h, sample(s.top, s.tox, s.toz, s.nT, TOP_RES, x, z));
     return h > NONE ? h : -Infinity;
+  }
+
+  /**
+   * The highest any stone whose top stands anywhere within r of (x, z) on both axes stands at its
+   * peak, or -Infinity where none does: a bound on stoneTop over that square. A stone counts where
+   * its top grid answers some point of the square (reaches) and the field would ask it about that
+   * point, so each bucket under the square is asked once.
+   *
+   * Args:
+   *   x (number): the square's centre's x.
+   *   z (number): its centre's z.
+   *   r (number): half its side.
+   *
+   * Returns:
+   *   number: that height.
+   */
+  peakNear(x: number, z: number, r: number): number {
+    const i1 = Math.floor((x + r) / CELL), j0 = Math.floor((z - r) / CELL), j1 = Math.floor((z + r) / CELL);
+    let h = -Infinity;
+    for (let i = Math.floor((x - r) / CELL); i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) for (const s of this.bucket(i, j)) if (reaches(s, x, z, r)) h = Math.max(h, s.peak);
+    }
+    return h;
   }
 
   /** What a foot stands on at (x, z). */
