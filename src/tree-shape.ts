@@ -356,10 +356,10 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
  *   Float64Array: centre x, y, z and radius, 4 a triangle.
  */
 export function boundingSpheres(tris: Float32Array): Float64Array {
-  const out = new Float64Array((tris.length / 9) * 4);
+  const out = new Float64Array((tris.length / 9) * 4), corner = (k: number): number => held(tris[k], k, tris.length);
   for (let t = 0; t < tris.length / 9; t++) {
-    const c = [0, 1, 2].map(a => (at(tris, t * 9 + a) + at(tris, t * 9 + 3 + a) + at(tris, t * 9 + 6 + a)) / 3);
-    const r = Math.max(...[0, 3, 6].map(q => Math.hypot(...c.map((m, a) => at(tris, t * 9 + q + a) - m))));
+    const b = t * 9, c = [0, 1, 2].map(a => (corner(b + a) + corner(b + 3 + a) + corner(b + 6 + a)) / 3);
+    const r = Math.max(...[0, 3, 6].map(q => Math.hypot(...c.map((m, a) => corner(b + q + a) - m))));
     out.set([...c, r], t * 4);
   }
   return out;
@@ -456,7 +456,7 @@ export function mayHoldWood(s: TreeShape, x: number, y: number, z: number, whisk
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
       const k = cellAt(m, i, j);
-      if (k !== -1 && at(m.woodCells, k) === 1) return true;
+      if (k !== -1 && held(m.woodCells[k], k, m.woodCells.length) === 1) return true;
     }
   }
   return false;
@@ -482,9 +482,9 @@ export function nearestWall(s: TreeShape, x: number, z: number, steep: boolean, 
   const { u, v } = toScan(s, x, z, _uv), m = s.scan, k = cellIndex(m, u, v);
   if (k === -1) return;
   // -1, nearestMarked's none: no wall (or bark) anywhere, or no free cell to come out by
-  const sites = steep ? m.wallSite : m.barkSite, site = at(sites, k);
+  const sites = steep ? m.wallSite : m.barkSite, site = held(sites[k], k, sites.length);
   if (site === -1) return;
-  const inside = steep && site === k, to = inside ? at(m.freeSite, k) : site;
+  const inside = steep && site === k, to = inside ? held(m.freeSite[k], k, m.freeSite.length) : site;
   if (to === -1) throw new RangeError(`TREE_NO_FREE_CELL: scan ${m.id} is wall in every cell`);
   planFromScan(s, m.ox + ((to % m.n) + 0.5) * GRID_RES, m.oz + (Math.floor(to / m.n) + 0.5) * GRID_RES, _p);
   // a point on a bark cell (not steep) is on the footprint, at no distance from it
