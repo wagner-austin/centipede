@@ -170,7 +170,7 @@ export class StoneField {
       // never blur toward the "nothing here" value: soil height is the floor the ramp blends into (a
       // cell with no ramp, NONE, stays far below any soil when raised by the base height)
       const k = j * nB + i;
-      floored[k] = Math.max(held(shape.ramped[k], k, shape.ramped.length) + y,terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
+      floored[k] = Math.max(held(shape.ramped[k], k, shape.ramped.length) + y, terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
     }
     const br = Math.round(BLUR / BODY_RES);
     const body = blur(blur(floored, nB, br), nB, br);

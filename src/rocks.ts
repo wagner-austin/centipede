@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { clamp } from "./overlay/CursorState.js";
-import { at, smoothstep, type Noise3, type Uniform } from "./util.js";
+import { held, smoothstep, type Noise3, type Uniform } from "./util.js";
 
 /** Something standing on the ground that the centipede steers round: a boulder or a seedling's stem. */
 export interface Obstacle {
@@ -118,8 +118,9 @@ function weld(g: THREE.BufferGeometry): void {
   for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
   g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
   const uv: number[] = [];
+  const vert = (k: number): number => held(verts[k], k, verts.length);
   for (let k = 0; k < verts.length; k += 3) {
-    const x = at(verts, k), y = at(verts, k + 1), z = at(verts, k + 2);
+    const x = vert(k), y = vert(k + 1), z = vert(k + 2);
     uv.push((x + y * 0.5) * 1.3, (z + y * 0.5) * 1.3);
   }
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
@@ -166,13 +167,13 @@ export function rockEnvelope(geo: THREE.BufferGeometry, bins: number): Envelope 
   const pos = geo.getAttribute("position");
   let rMax = 0;
   for (let i = 0; i < pos.count; i++) rMax = Math.max(rMax, Math.hypot(pos.getX(i), pos.getZ(i)));
-  const env = new Float32Array(bins).fill(-Infinity);
+  const env = new Float32Array(bins).fill(-Infinity), top = (b: number): number => held(env[b], b, bins);
   for (let i = 0; i < pos.count; i++) {
     const d = Math.hypot(pos.getX(i), pos.getZ(i));
     const b = Math.min(bins - 1, Math.floor((d / rMax) * bins));
-    env[b] = Math.max(at(env, b), pos.getY(i));
+    env[b] = Math.max(top(b), pos.getY(i));
   }
-  for (let b = bins - 2; b >= 0; b--) env[b] = Math.max(at(env, b), at(env, b + 1));
+  for (let b = bins - 2; b >= 0; b--) env[b] = Math.max(top(b), top(b + 1));
   return { rMax, env };
 }
 
@@ -191,7 +192,7 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
   const d = Math.hypot(x - rock.x, z - rock.z);
   if (d >= rock.r) return -Infinity;
   const b = Math.min(rock.env.length - 1, Math.floor((d / rock.r) * rock.env.length));
-  return rock.y + at(rock.env, b);
+  return rock.y + held(rock.env[b], b, rock.env.length);
 }
 
 /**
@@ -224,7 +225,7 @@ export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, l
   const qx = p.x - rock.x, qz = p.z - rock.z, n = rock.env.length;
   const a = d.x * d.x + d.z * d.z, b = 2 * (qx * d.x + qz * d.z), c = qx * qx + qz * qz;
   for (let k = 0; k < n; k++) {
-    const R = ((k + 1) / n) * rock.r, top = rock.y + at(rock.env, k) + gap;
+    const R = ((k + 1) / n) * rock.r, top = rock.y + held(rock.env[k], k, n) + gap;
     const root = Math.sqrt(b * b - 4 * a * (c - R * R));
     const lo = a === 0 ? (c <= R * R ? 0 : Infinity) : Math.max(0, (-b - root) / (2 * a));
     const hi = a === 0 ? len : Math.min(len, (-b + root) / (2 * a));
