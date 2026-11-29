@@ -6,11 +6,9 @@
  * kept off as boulders are.
  */
 import type * as THREE from "three";
-import { StoneField, type Stone } from "./stones.js";
+import { StoneField } from "./stones.js";
 import { terrainHeight } from "./terrain.js";
 import type { TreeLayout } from "./tree-layout.js";
-import type { BarkHit } from "./bark-nearest.js";
-import type { WallHit } from "./tree-shape.js";
 
 export class Ground {
   readonly stones = new StoneField();
@@ -32,9 +30,6 @@ export class Ground {
     return Math.max(this.stones.body(x, z), terrainHeight(x, z) + this.trees.rise(x, z));
   }
 
-  /** The stone whose top is under (x, z), or null. */
-  stoneAt(x: number, z: number): Stone | null { return this.stones.stoneAt(x, z); }
-
   /**
    * Whether p is in the ground: below the surface plus a whisker (negative: allowed that far in), or
    * inside the wood (TreeLayout.insideWood).
@@ -42,12 +37,6 @@ export class Ground {
   inside(p: THREE.Vector3, whisker: number): boolean {
     return p.y < this.surface(p.x, p.z) + whisker || this.trees.insideWood(p.x, p.y, p.z, 0);
   }
-
-  /** The nearest wall to (x, z): bark too tall or steep to stand on. */
-  wall(x: number, z: number, hit: WallHit): WallHit { return this.trees.wall(x, z, true, hit); }
-
-  /** The nearest bark to p within reach, read from the trees' own meshes (TreeLayout.woodNearest). */
-  bark(p: THREE.Vector3, reach: number, hit: BarkHit): BarkHit { return this.trees.woodNearest(p.x, p.y, p.z, reach, hit); }
 
   /**
    * How far p is clear of the trees' bark: above walkable bark's top, or outside the wood; Infinity
