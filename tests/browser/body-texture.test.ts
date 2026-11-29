@@ -17,7 +17,13 @@ import { referencePlateCanvas } from "./reference-plate.js";
 const W = 320, H = 240;
 
 /** The game's picture of its centipede's back, from a fixed camera, light, exposure and pixel ratio. */
-interface Shot { readonly g: Game; readonly camera: THREE.PerspectiveCamera; readonly plates: THREE.MeshPhysicalMaterial }
+interface Shot {
+  readonly g: Game;
+  readonly camera: THREE.PerspectiveCamera;
+  /** The back plates, as the scene holds them. */
+  readonly tergites: THREE.InstancedMesh;
+  readonly plates: THREE.MeshPhysicalMaterial;
+}
 
 function shot(): Shot {
   const g = makeGame(), r = g.renderer;
@@ -34,9 +40,11 @@ function shot(): Shot {
   g.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
   g.world.sun.target.position.copy(target);
   g.world.sun.target.updateMatrixWorld();
-  const plates = g.bug.model.tergites.material;
+  const tergites = g.scene.getObjectByName("tergites");
+  if (!(tergites instanceof THREE.InstancedMesh)) throw new Error("NO_TERGITES: the scene holds no instanced mesh named tergites");
+  const plates = tergites.material;
   if (!(plates instanceof THREE.MeshPhysicalMaterial)) throw new Error("PLATES_NOT_PHYSICAL");
-  return { g, camera, plates };
+  return { g, camera, tergites, plates };
 }
 
 /** Draw the shot and read its pixels back, RGBA. */
@@ -59,9 +67,9 @@ function meanDiff(a: Uint8ClampedArray, b: Uint8ClampedArray, mask: readonly num
 /** The pixels the back plates cover: those that hiding the plates changes. */
 function bodyMask(s: Shot): number[] {
   const seen = pixels(s);
-  s.g.bug.model.tergites.visible = false;
+  s.tergites.visible = false;
   const without = pixels(s);
-  s.g.bug.model.tergites.visible = true;
+  s.tergites.visible = true;
   const mask: number[] = [];
   for (let p = 0; p < W * H; p++) if ([0, 1, 2].some(c => at(seen, 4 * p + c) !== at(without, 4 * p + c))) mask.push(p);
   return mask;
