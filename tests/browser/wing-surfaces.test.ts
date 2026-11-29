@@ -58,7 +58,10 @@ test("the buckeye forewing has two separated eyespots", () => {
   let regions = 0;
   const violet = (p: number): boolean => {
     const i = p * 4;
-    return pixels.data[i] === 92 && pixels.data[i + 1] === 74 && pixels.data[i + 2] === 168;
+    const r = held(pixels.data[i], i, pixels.data.length), g = held(pixels.data[i + 1], i + 1, pixels.data.length);
+    const b = held(pixels.data[i + 2], i + 2, pixels.data.length);
+    // Upheld claim 56c979a9: exact RGB fragments the small eye's antialiased violet annulus.
+    return b > r * 1.2 && b > g * 1.3;
   };
   for (let p = 0; p < pixels.width * pixels.height; p++) {
     if (visited.has(p) || !violet(p)) continue;
