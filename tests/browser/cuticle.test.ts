@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { context2d } from "../../src/canvas.js";
 import { buildModel, cuticle } from "../../src/model.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { referenceCuticle, referenceNormalBytes, referenceRoughBytes, TILE, type Readable } from "./reference-cuticle.js";
 
 /** The RGBA bytes of a texture's canvas. */
@@ -23,7 +23,7 @@ function bytesOf(t: THREE.Texture | null): Uint8Array {
 /** How many bytes two maps differ in; a count, so a failure reports at once rather than diffing every byte. */
 function mismatches(a: Uint8Array, b: Uint8Array): number {
   let n = Math.abs(a.length - b.length);
-  for (let i = 0; i < Math.min(a.length, b.length); i++) if (at(a, i) !== at(b, i)) n++;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (held(a[i], i, a.length) !== held(b[i], i, b.length)) n++;
   return n;
 }
 
@@ -73,9 +73,10 @@ describe("the plates' cuticle", () => {
     const game = cuticle(12), plan = referenceCuticle(12);
     expect(game.n).toBe(TILE);
     let dh = 0, dr = 0;
+    const read = (field: ArrayLike<number>, k: number): number => held(field[k], k, field.length);
     for (let k = 0; k < TILE * TILE; k++) {
-      dh = Math.max(dh, Math.abs(at(game.height, k) - at(plan.height, k)));
-      dr = Math.max(dr, Math.abs(at(game.rough, k) - at(plan.rough, k)));
+      dh = Math.max(dh, Math.abs(read(game.height, k) - read(plan.height, k)));
+      dr = Math.max(dr, Math.abs(read(game.rough, k) - read(plan.rough, k)));
     }
     // the game's field is held in single precision and the plan's in double: measured on 2026-11-28 they
     // part by at most 5.9e-8 in height and 9.4e-8 in roughness, a step or two of single precision at

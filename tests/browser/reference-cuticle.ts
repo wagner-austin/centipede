@@ -5,7 +5,7 @@
  * precision. The maps are packed from a field as the same section says. The cuticle test checks the
  * packing against values worked by hand, then requires the game's field and maps to match these.
  */
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 
 /** The tile's side, in texels. */
@@ -46,7 +46,10 @@ export function referenceCuticle(seed: number): Field {
     let h = 0;
     for (const { cells, amp, lattice } of octaves) {
       const u = (tx / n) * cells, v = (ty / n) * cells, i = Math.floor(u), j = Math.floor(v), fu = ease(u - i), fv = ease(v - j);
-      const c = (a: number, b: number): number => at(lattice, wrap(b, cells) * cells + wrap(a, cells));
+      const c = (a: number, b: number): number => {
+        const k = wrap(b, cells) * cells + wrap(a, cells);
+        return held(lattice[k], k, lattice.length);
+      };
       h += amp * (c(i, j) * (1 - fu) * (1 - fv) + c(i + 1, j) * fu * (1 - fv) + c(i, j + 1) * (1 - fu) * fv + c(i + 1, j + 1) * fu * fv);
     }
     let r = 0.5 - 0.2 * h;
@@ -80,7 +83,10 @@ export interface Readable { readonly height: ArrayLike<number>; readonly rough: 
  *   Uint8Array: n * n * 4 bytes.
  */
 export function referenceNormalBytes(f: Readable, relief: number): Uint8Array {
-  const { n } = f, out = new Uint8Array(n * n * 4), h = (x: number, y: number): number => at(f.height, wrap(y, n) * n + wrap(x, n));
+  const { n } = f, out = new Uint8Array(n * n * 4), h = (x: number, y: number): number => {
+    const k = wrap(y, n) * n + wrap(x, n);
+    return held(f.height[k], k, f.height.length);
+  };
   const pack = (c: number): number => Math.round((c / 2 + 1 / 2) * 255);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const sx = (h(x + 1, y) - h(x - 1, y)) * relief, sy = (h(x, y + 1) - h(x, y - 1)) * relief, len = Math.hypot(sx, sy, 1);
@@ -102,7 +108,7 @@ export function referenceNormalBytes(f: Readable, relief: number): Uint8Array {
 export function referenceRoughBytes(f: Readable): Uint8Array {
   const { n } = f, out = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const g = Math.round(at(f.rough, y * n + x) * 255);
+    const k = y * n + x, g = Math.round(held(f.rough[k], k, f.rough.length) * 255);
     out.set([g, g, g, 255], ((n - 1 - y) * n + x) * 4);
   }
   return out;
