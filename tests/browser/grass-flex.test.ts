@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { grassMaterial, type Grass } from "../../src/flora.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 
 const disposables: { dispose(): void }[] = [];
 afterEach(() => {
@@ -42,7 +42,7 @@ function blade(origin: number): BladeView {
       for (let i = 0; i < pixels.length; i += 4) {
         // Orthographic camera covers x=-0.6..0.6 and y=-0.1..1.1 metres.
         const y = (Math.floor(i / 4 / 512) + 0.5) / 512 * 1.2 - 0.1;
-        if (y >= bottom && y <= top && at(pixels, i) > 20) {
+        if (y >= bottom && y <= top && held(pixels[i], i, pixels.length) > 20) {
           sum += ((i / 4) % 512 + 0.5) / 512 * 1.2 - 0.6;
           count++;
         }
@@ -59,7 +59,7 @@ test.each([0, 17, -31].flatMap(origin => [-1, 1].map(side => ({ origin, side }))
   view.draw();
   const lowerRest = view.band(0.15, 0.25), upperRest = view.band(0.6, 0.7);
   const rootRest = view.band(0, 0.015);
-  at(view.grass.pressers, 0).set(origin - side * 0.5, 0, 0, 0.6);
+  held(view.grass.pressers[0], 0, view.grass.pressers.length).set(origin - side * 0.5, 0, 0, 0.6);
   view.grass.pressed(1);
   view.draw();
   // A rigid rotation gives equal horizontal displacement per unit height.
@@ -73,7 +73,7 @@ test.each([0, 17, -31].flatMap(origin => [-1, 1].map(side => ({ origin, side }))
 
 test("a pressed blade retains gentle wind motion without moving its root", () => {
   const view = blade(0);
-  at(view.grass.pressers, 0).set(-0.15, 0, 0, 0.6);
+  held(view.grass.pressers[0], 0, view.grass.pressers.length).set(-0.15, 0, 0, 0.6);
   view.grass.pressed(1);
   view.grass.sway(0);
   view.draw();

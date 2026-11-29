@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { Flight, type Butterfly } from "../../src/butterfly.js";
 import type { Game } from "../../src/game.js";
 import { SPECIES } from "../../src/species.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -23,13 +23,13 @@ const speed = (b: Butterfly): number => b.vel.length();
 const flatSpeed = (b: Butterfly): number => Math.hypot(b.vel.x, b.vel.z);
 
 function wildAt(g: Game, x: number, z: number): Butterfly {
-  return g.flock.spawnAt(x, z, at(SPECIES, 0));
+  return g.flock.spawnAt(x, z, held(SPECIES[0], 0, SPECIES.length));
 }
 
 describe("a companion", () => {
   test("flying to somewhere far off goes at its top speed, quickened with the centipede", () => {
     const g = makeGame();
-    const b = at(g.flock.companions, 0);
+    const b = held(g.flock.companions[0], 0, g.flock.companions.length);
     b.state = Flight.Fly; b.timer = 100; b.goalTimer = 100;
     b.pos.set(b.pos.x + 30, b.pos.y, b.pos.z);
     b.goal.set(b.pos.x + 200, b.pos.y, b.pos.z);

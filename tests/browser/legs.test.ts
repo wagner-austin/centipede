@@ -11,7 +11,7 @@ import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { writeLegs } from "../../src/skeleton.js";
 import { newStats } from "../../src/stats.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -21,7 +21,7 @@ describe("a leg past its reach", () => {
   test("is counted as stretched, and drawn reaching straight from the hip as far as femur and tibia go", () => {
     const g = makeGame();
     run(g, 0.5);
-    const legs = g.bug.gait.legs, leg = at(legs, 9);
+    const legs = g.bug.gait.legs, leg = held(legs[9], 9, legs.length);
     leg.foot.set(leg.foot.x + Math.sign(leg.side) * 4, leg.foot.y, leg.foot.z);
     const stats = newStats();
     writeLegs(buildModel(new THREE.Scene()), g.bug.body, legs, stats);

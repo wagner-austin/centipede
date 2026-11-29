@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { canvasTexture, context2d } from "../../src/canvas.js";
 import type { Game } from "../../src/game.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 import { referencePlateCanvas } from "./reference-plate.js";
 
@@ -60,7 +60,7 @@ function pixels(s: Shot): Uint8ClampedArray {
 /** The mean difference of two pictures' red, green and blue over the masked pixels, in levels of 255. */
 function meanDiff(a: Uint8ClampedArray, b: Uint8ClampedArray, mask: readonly number[]): number {
   let sum = 0;
-  for (const p of mask) for (let c = 0; c < 3; c++) sum += Math.abs(at(a, 4 * p + c) - at(b, 4 * p + c));
+  for (const p of mask) for (let c = 0; c < 3; c++) sum += Math.abs(held(a[4 * p + c], 4 * p + c, a.length) - held(b[4 * p + c], 4 * p + c, b.length));
   return sum / (3 * mask.length);
 }
 
@@ -71,7 +71,7 @@ function bodyMask(s: Shot): number[] {
   const without = pixels(s);
   s.tergites.visible = true;
   const mask: number[] = [];
-  for (let p = 0; p < W * H; p++) if ([0, 1, 2].some(c => at(seen, 4 * p + c) !== at(without, 4 * p + c))) mask.push(p);
+  for (let p = 0; p < W * H; p++) if ([0, 1, 2].some(c => held(seen[4 * p + c], 4 * p + c, seen.length) !== held(without[4 * p + c], 4 * p + c, without.length))) mask.push(p);
   return mask;
 }
 
@@ -92,7 +92,7 @@ function meanGreen(t: THREE.Texture): number {
   if (!(img instanceof HTMLCanvasElement)) throw new Error("ROUGHNESS_NOT_CANVAS");
   const d = context2d(img).getImageData(0, 0, img.width, img.height).data;
   let sum = 0;
-  for (let k = 1; k < d.length; k += 4) sum += at(d, k);
+  for (let k = 1; k < d.length; k += 4) sum += held(d[k], k, d.length);
   return sum / (255 * d.length / 4);
 }
 
@@ -129,7 +129,7 @@ describe("the textured back", () => {
     const got = context2d(img).getImageData(0, 0, img.width, img.height).data;
     // counted, so a failure reports at once rather than diffing every byte
     let differ = Math.abs(got.length - ref.length);
-    for (let i = 0; i < Math.min(got.length, ref.length); i++) if (at(got, i) !== at(ref, i)) differ++;
+    for (let i = 0; i < Math.min(got.length, ref.length); i++) if (held(got[i], i, got.length) !== held(ref[i], i, ref.length)) differ++;
     expect(differ).toBe(0);
     expect(s.plates.bumpMap).toBe(null);
     expect(s.plates.normalMap).not.toBe(null);

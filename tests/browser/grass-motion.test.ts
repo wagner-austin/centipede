@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { grassMaterial } from "../../src/flora.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const disposables: { dispose(): void }[] = [];
@@ -33,31 +33,31 @@ test.each([0, 17, -31].flatMap(origin => [1, 2].flatMap(contacts => [0, 0.063].m
     renderer.readRenderTargetPixels(target, 0, 0, 512, 512, pixels);
     let sum = 0, count = 0;
     for (let i = 0; i < pixels.length; i += 4) {
-      if (at(pixels, i) > 20) { sum += (i / 4) % 512; count++; }
+      if (held(pixels[i], i, pixels.length) > 20) { sum += (i / 4) % 512; count++; }
     }
     expect(count).toBeGreaterThan(100);
     return sum / count;
   };
   grass.pressed(0);
   const rest = centroid();
-  at(grass.pressers, 1).set(origin + 0.3, 0, 0, 0.6);
+  held(grass.pressers[1], 1, grass.pressers.length).set(origin + 0.3, 0, 0, 0.6);
   grass.pressed(contacts);
   const positions: number[] = [];
   for (let step = -10; step <= 10; step++) {
-    at(grass.pressers, 0).set(origin + step * 0.001, 0, z, 0.6);
+    held(grass.pressers[0], 0, grass.pressers.length).set(origin + step * 0.001, 0, z, 0.6);
     positions.push(centroid());
   }
   // A 1 mm step is 0.17 pixels at this projection. Allow 3 pixels for bend
   // magnification and raster edges, but never the old cross-root jump.
   for (let i = 1; i < positions.length; i++) {
-    expect(Math.abs(at(positions, i) - at(positions, i - 1))).toBeLessThan(3);
+    expect(Math.abs(held(positions[i], i, positions.length) - held(positions[i - 1], i - 1, positions.length))).toBeLessThan(3);
   }
   grass.pressed(1);
-  at(grass.pressers, 0).set(origin - 0.3, 0, 0, 0.6);
+  held(grass.pressers[0], 0, grass.pressers.length).set(origin - 0.3, 0, 0, 0.6);
   expect(centroid() - rest).toBeGreaterThan(10);
-  at(grass.pressers, 0).set(origin + 0.3, 0, 0, 0.6);
+  held(grass.pressers[0], 0, grass.pressers.length).set(origin + 0.3, 0, 0, 0.6);
   expect(rest - centroid()).toBeGreaterThan(10);
-  at(grass.pressers, 0).set(origin, 2, 0, 0.6);
+  held(grass.pressers[0], 0, grass.pressers.length).set(origin, 2, 0, 0.6);
   expect(centroid()).toBeCloseTo(rest, 6);
   grass.pressed(0);
   expect(centroid()).toBeCloseTo(rest, 6);

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SPECIES, SpeciesId } from "../../src/species.js";
 import { BrowserStore, STORE_KEY, decodeCounts, emptyCounts, encodeCounts } from "../../src/store.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 
 const DRAWS = 300;
@@ -64,8 +64,8 @@ describe("encodeCounts and decodeCounts", () => {
     ["null", null, "null"],
   ])("decode refuses a species' count that is %s", (_, value, shown) => {
     const o = asObject(emptyCounts());
-    o[at(ids, 2)] = value;
-    expect(() => decodeCounts(JSON.stringify(o))).toThrow(`STORED_COUNT_INVALID: the stored count for "${at(ids, 2)}" is ${shown}`);
+    o[held(ids[2], 2, ids.length)] = value;
+    expect(() => decodeCounts(JSON.stringify(o))).toThrow(`STORED_COUNT_INVALID: the stored count for "${held(ids[2], 2, ids.length)}" is ${shown}`);
   });
 
   test("decode refuses a species there is none of, naming each", () => {
@@ -77,7 +77,7 @@ describe("encodeCounts and decodeCounts", () => {
     const next = seededRandom(11);
     for (let k = 0; k < DRAWS; k++) {
       const o = asObject(drawCounts(next));
-      const id = at(ids, Math.floor(next() * ids.length));
+      const id = held(ids[Math.floor(next() * ids.length)], Math.floor(next() * ids.length), ids.length);
       const how = Math.floor(next() * 4);
       if (how === 0) o[id] = -1 - Math.floor(next() * 50);
       else if (how === 1) o[id] = Math.floor(next() * 50) + 0.25;
@@ -97,7 +97,7 @@ describe("BrowserStore over the browser's localStorage", () => {
   });
 
   test("keeps what one store saved for another made later on the same storage", () => {
-    const c = { ...emptyCounts(), monarch: 2, [at(ids, 4)]: 9 };
+    const c = { ...emptyCounts(), monarch: 2, [held(ids[4], 4, ids.length)]: 9 };
     new BrowserStore(localStorage).save(c);
     expect(localStorage.getItem(STORE_KEY)).toBe(encodeCounts(c));
     expect(new BrowserStore(localStorage).load()).toStrictEqual(c);

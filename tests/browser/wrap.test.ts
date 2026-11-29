@@ -7,7 +7,7 @@
 import { describe, expect, test } from "vitest";
 import { wrapOffset, type Game } from "../../src/game.js";
 import { WORLD_HALF, WORLD_SIZE } from "../../src/terrain.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -27,7 +27,7 @@ function snapshot(g: Game): number[] {
 
 function expectSame(a: number[], b: number[]): void {
   expect(b.length).toBe(a.length);
-  const worst = Math.max(...a.map((v, k) => Math.abs(v - at(b, k))));
+  const worst = Math.max(...a.map((v, k) => Math.abs(v - held(b[k], k, b.length))));
   expect(worst).toBeLessThan(1e-6);
 }
 
