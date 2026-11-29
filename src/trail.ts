@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { BODY_H } from "./dimensions.js";
-import { at, smoothstep } from "./util.js";
+import { held, smoothstep } from "./util.js";
 
 const STEP = 0.03;
 const MAX_POINTS = 460;
@@ -50,8 +50,10 @@ export class Trail {
   rear = 0;
   readonly head: Point2;
   heading: number;
+  /** MAX_POINTS points back from the head, each STEP from the one before it (the first `lead` from the head). */
   private readonly pts: Point2[] = [];
-  private readonly cum = new Float64Array(MAX_POINTS);
+  /** How far the first point lies behind the head: STEP at most, since advance lays a point past that. */
+  private lead = STEP;
   /** Lateral undulation amplitude (grows with speed). */
   undA = 0;
   undPhase = 0;
@@ -75,7 +77,6 @@ export class Trail {
     for (let k = 1; k <= MAX_POINTS; k++) {
       this.pts.push({ x: x - Math.sin(heading) * k * STEP, z: z - Math.cos(heading) * k * STEP });
     }
-    this.recompute();
   }
 
   /**
@@ -91,9 +92,9 @@ export class Trail {
     const angleAt = (s: number): number => r * REAR_ANGLE * smoothstep(0, 1, 1 - s / REAR_PIVOT);
     c.along[REAR_SAMPLES] = REAR_PIVOT; c.lift[REAR_SAMPLES] = 0; c.angle[REAR_SAMPLES] = 0;
     for (let k = REAR_SAMPLES - 1; k >= 0; k--) {
-      const a = angleAt((k + 0.5) * ds);
-      c.along[k] = at(c.along, k + 1) - Math.cos(a) * ds;
-      c.lift[k] = at(c.lift, k + 1) + Math.sin(a) * ds;
+      const a = angleAt((k + 0.5) * ds), next = k + 1;
+      c.along[k] = held(c.along[next], next, c.along.length) - Math.cos(a) * ds;
+      c.lift[k] = held(c.lift[next], next, c.lift.length) + Math.sin(a) * ds;
       c.angle[k] = angleAt(k * ds);
     }
     return c;
@@ -114,13 +115,17 @@ export class Trail {
     const c = this.curlTable();
     if (s <= 0) {
       // ahead of the head (sampling for the head's own tangent): straight on along the last angle
-      out.angle = at(c.angle, 0);
-      out.along = at(c.along, 0) + s * Math.cos(out.angle);
-      out.lift = at(c.lift, 0) - s * Math.sin(out.angle);
+      out.angle = held(c.angle[0], 0, c.angle.length);
+      out.along = held(c.along[0], 0, c.along.length) + s * Math.cos(out.angle);
+      out.lift = held(c.lift[0], 0, c.lift.length) - s * Math.sin(out.angle);
       return out;
     }
-    const f = (s / REAR_PIVOT) * REAR_SAMPLES, k = Math.min(Math.floor(f), REAR_SAMPLES - 1), w = f - k;
-    const mix = (t: Float64Array): number => at(t, k) + (at(t, k + 1) - at(t, k)) * w;
+    // s is under REAR_PIVOT, so f is under REAR_SAMPLES, and the sample after k is in the table
+    const f = (s / REAR_PIVOT) * REAR_SAMPLES, k = Math.floor(f), w = f - k, next = k + 1;
+    const mix = (t: Float64Array): number => {
+      const a = held(t[k], k, t.length);
+      return a + (held(t[next], next, t.length) - a) * w;
+    };
     out.along = mix(c.along);
     out.lift = mix(c.lift);
     out.angle = mix(c.angle);
@@ -136,7 +141,7 @@ export class Trail {
    */
   advance(nx: number, nz: number): void {
     this.head.x = nx; this.head.z = nz;
-    let first = at(this.pts, 0);
+    let first = held(this.pts[0], 0, this.pts.length);
     let d = Math.hypot(nx - first.x, nz - first.z);
     while (d > STEP) {
       const f = STEP / d;
@@ -145,7 +150,7 @@ export class Trail {
       d -= STEP;
     }
     if (this.pts.length > MAX_POINTS) this.pts.length = MAX_POINTS;
-    this.recompute();
+    this.lead = d;
   }
 
   /**
@@ -158,16 +163,6 @@ export class Trail {
   shift(dx: number, dz: number): void {
     this.head.x += dx; this.head.z += dz;
     for (const p of this.pts) { p.x += dx; p.z += dz; }
-  }
-
-  private recompute(): void {
-    let prev = this.head, acc = 0;
-    for (let k = 0; k < this.pts.length; k++) {
-      const p = at(this.pts, k);
-      acc += Math.hypot(p.x - prev.x, p.z - prev.z);
-      this.cum[k] = acc;
-      prev = p;
-    }
   }
 
   /**
@@ -186,15 +181,12 @@ export class Trail {
       out.z = this.head.z - Math.cos(this.heading) * s;
       return out;
     }
-    const cum = this.cum, n = this.pts.length;
-    if (s >= at(cum, n - 1)) { const last = at(this.pts, n - 1); out.x = last.x; out.z = last.z; return out; }
-    let lo = 0, hi = n - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (at(cum, mid) < s) lo = mid + 1; else hi = mid; }
-    const prev = lo === 0 ? this.head : at(this.pts, lo - 1);
-    const s0 = lo === 0 ? 0 : at(cum, lo - 1);
-    const seg = at(cum, lo) - s0;
-    const f = (s - s0) / seg;
-    const p = at(this.pts, lo);
+    // point k lies lead + k STEP back: s is u STEPs past the first point, on the segment ending at point
+    // lo = ceil(u) (the head's own segment for u up to 0), and past the last point it is the last point
+    const lead = this.lead, n = this.pts.length, u = Math.min((s - lead) / STEP, n - 1), lo = Math.ceil(u);
+    const before = lo - 1, prev = lo === 0 ? this.head : held(this.pts[before], before, n);
+    const f = lo === 0 ? s / lead : u - before;
+    const p = held(this.pts[lo], lo, n);
     out.x = prev.x + (p.x - prev.x) * f;
     out.z = prev.z + (p.z - prev.z) * f;
     return out;
