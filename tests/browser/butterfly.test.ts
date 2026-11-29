@@ -97,6 +97,16 @@ describe("left to themselves", () => {
 });
 
 describe("a companion", () => {
+  test("let go to make room takes off from its plate, perched or hopping, and counts no takeoff from the air", () => {
+    const g = makeGame();
+    for (const [state, takeoffs] of [[Flight.Perch, 1], [Flight.Hop, 1], [Flight.Fly, 0], [Flight.Land, 0]] as const) {
+      const b = at(g.flock.companions, 0), before = b.stats.takeoffs;
+      b.state = state;
+      b.release();
+      expect([b.stats.takeoffs - before, b.state, b.wild, b.leaving]).toStrictEqual([takeoffs, Flight.Flee, true, true]);
+    }
+  });
+
   test("perched on a plate that rears up is startled off it", () => {
     const g = makeGame();
     const b = at(g.flock.companions, 0);

@@ -17,6 +17,7 @@ import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import { writeLegs } from "../../src/skeleton.js";
+import { ORIGIN_START } from "../../src/start.js";
 import { newStats } from "../../src/stats.js";
 import { BERTH, boulderBeside } from "./boulders.js";
 import { legAt, makeGame } from "./page.js";
@@ -80,7 +81,7 @@ describe("a new centipede", () => {
   test("is refused where the body lies inside a boulder too wide for any foot to reach past", () => {
     const g = makeGame();
     const rock: Obstacle = { kind: "rock", x: 0, z: -2, y: 0, r: 20, env: new Float32Array(8).fill(1) };
-    expect(() => new Gait(new Body(g.world.ground, [rock]))).toThrow(/^NO_FOOTHOLD_AT_START: leg 0 on side -1 /);
+    expect(() => new Gait(new Body(g.world.ground, [rock], ORIGIN_START))).toThrow(/^NO_FOOTHOLD_AT_START: leg 0 on side -1 /);
   });
 });
 
