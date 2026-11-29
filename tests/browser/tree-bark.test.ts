@@ -1,0 +1,55 @@
+/**
+ * The trees' bark set (src/tree-bark.ts), loading the page's real static files in Chromium: it says
+ * when every bark texture is in, so nothing is drawn or photographed with bark that still draws black,
+ * and it fails by name when a file is missing rather than drawing black for good. A game's handling
+ * of that fault is tests/browser/bark-fault.test.ts's.
+ */
+import * as THREE from "three";
+import { describe, expect, test } from "vitest";
+import { barkSet } from "../../src/tree-bark.js";
+import { SCANS } from "../../src/tree-layout.js";
+
+/** Whether a texture's image is in: an image element with its pixels. */
+const loaded = (t: THREE.Texture | null): boolean => t !== null && t.image instanceof HTMLImageElement && t.image.naturalWidth > 0;
+
+describe("the bark set", () => {
+  test("is loaded once every scan's colour, normal and ARM maps are in, and not before", async () => {
+    const set = barkSet(SCANS.map(s => s.id), import.meta.env.BASE_URL, 1, new THREE.Texture());
+    const materials = [...set.materials.values()];
+    expect([...set.materials.keys()]).toStrictEqual(["island_tree_01", "island_tree_02"]);
+    // just made, none of its maps is in yet
+    expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap]).some(loaded)).toBe(false);
+    expect(await set.loaded).toBe(null);
+    expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap].map(loaded))).toStrictEqual([true, true, true, true, true, true]);
+  });
+
+  test("settles naming every texture that is not there, sorted, once every one has", async () => {
+    const set = barkSet(["no_such_scan"], import.meta.env.BASE_URL, 1, new THREE.Texture());
+    const fault = await set.loaded, m = [...set.materials.values()];
+    // its colour, normal and ARM maps; the close-up bark it shares with every scan is there
+    expect(fault).toBe("BARK_TEXTURE_FAILED: /trees/no_such_scan_arm.jpg, /trees/no_such_scan_diff.jpg, /trees/no_such_scan_nor.jpg");
+    // none of the missing scan's own maps came in
+    expect(m.flatMap(t => [t.map, t.normalMap, t.aoMap].map(loaded))).toStrictEqual([false, false, false]);
+  });
+
+  test("is dressed by the bark shader when the renderer compiles it, its close-up bark and the soil bound, front faces only", async () => {
+    const soil = new THREE.Texture(), set = barkSet(["island_tree_01"], import.meta.env.BASE_URL, 1, soil);
+    expect(await set.loaded).toBe(null);
+    const bark = set.materials.get("island_tree_01");
+    if (bark === undefined) throw new Error("no bark for island_tree_01");
+    expect(bark.side).toBe(THREE.FrontSide);
+    const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(), bark));
+    renderer.compile(scene, new THREE.PerspectiveCamera());
+    // three.js keeps the uniforms a material's compile hook left, as the program it built was given them
+    const kept: unknown = renderer.properties.get(bark);
+    const uniforms: unknown = typeof kept === "object" && kept !== null && "uniforms" in kept ? kept.uniforms : null;
+    const value = (name: string): unknown => {
+      const u: unknown = typeof uniforms === "object" && uniforms !== null && name in uniforms ? Reflect.get(uniforms, name) : null;
+      return typeof u === "object" && u !== null && "value" in u ? u.value : null;
+    };
+    const url = (t: unknown): string => t instanceof THREE.Texture && t.image instanceof HTMLImageElement ? new URL(t.image.src).pathname : "";
+    expect([url(value("barkDetail")), url(value("barkDetailNormal")), value("barkSoil")]).toStrictEqual(["/trees/bark_brown_02_diff.jpg", "/trees/bark_brown_02_nor.jpg", soil]);
+    renderer.dispose();
+  });
+});
