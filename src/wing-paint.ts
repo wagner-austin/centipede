@@ -3,7 +3,7 @@
  * hind wing, root at the left edge, leading edge at the top), the wing outlines it is clipped to, and
  * the strokes species are painted with. Coordinates are (u, v) shares of the canvas.
  */
-import { at } from "./util.js";
+import { held } from "./util.js";
 
 export const W = 256, H = 296;
 /** A point on the wing canvas, from shares of its width and height. */
@@ -14,11 +14,11 @@ export interface UV extends ReadonlyArray<number> { readonly 0: number; readonly
 
 /** A closed outline through points[0], then quadratic curves through each following pair (control, end). */
 export function quadPath(points: readonly UV[]): Path2D {
-  const p = new Path2D();
-  const [u0, v0] = at(points, 0);
+  const p = new Path2D(), point = (k: number): UV => held(points[k], k, points.length);
+  const [u0, v0] = point(0);
   p.moveTo(...P(u0, v0));
   for (let k = 1; k + 1 < points.length; k += 2) {
-    const [cu, cv] = at(points, k), [eu, ev] = at(points, k + 1);
+    const [cu, cv] = point(k), [eu, ev] = point(k + 1);
     p.quadraticCurveTo(...P(cu, cv), ...P(eu, ev));
   }
   p.closePath();
