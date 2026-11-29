@@ -13,8 +13,8 @@ describe("the routes", () => {
     expect([...ROUTES.keys()]).toStrictEqual(["open", "foot", "between", "crossing"]);
     expect(routeStart("?route=open")).toStrictEqual({ x: 490, z: -420, heading: 0 });
     expect(routeStart("?fps&route=foot")).toStrictEqual({ x: -102.6, z: 223, heading: 2.093 });
-    expect(routeStart("?route=between")).toBe(ROUTES.get("between"));
-    expect(routeStart("?route=crossing&fps")).toBe(ROUTES.get("crossing"));
+    expect(routeStart("?route=between")).toStrictEqual({ x: 87.7, z: 587.5, heading: 4.778 });
+    expect(routeStart("?route=crossing&fps")).toStrictEqual({ x: 239.4, z: 150, heading: 3.647 });
   });
 
   test("give the game's own start when none is named", () => {

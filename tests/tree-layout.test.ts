@@ -346,6 +346,12 @@ describe("the ground", () => {
   test("holds a point inside under its surface, or in the wood", () => {
     expect(ground.inside(v(X, TOP - 0.01, Z), 0)).toBe(true);
     expect(ground.inside(v(X, TOP + 0.01, Z), 0)).toBe(false);
+    // on the bare soil far from every tree, a point on the surface is not under it, nor one a whisker
+    // under it when that whisker is allowed in
+    const soil = Math.max(terrainHeight(-800, -800), ground.stones.stoneTop(-800, -800));
+    expect(ground.inside(v(-800, soil, -800), 0)).toBe(false);
+    expect(ground.inside(v(-800, soil - 0.25, -800), -0.25)).toBe(false);
+    expect(ground.inside(v(-800, soil - 0.26, -800), -0.25)).toBe(true);
     expect(ground.inside(v(X, TOP + 0.01, Z), 0.02)).toBe(true);
     // the box is 26.7 units tall, its -x face 6.67 from its middle: 1 inside that face 20 up is in the
     // wood, and 1 outside it, or 30 up, is not
@@ -358,6 +364,11 @@ describe("the ground", () => {
   test("measures bark clearance above the ramp's top or outside the wood, and none far from every tree", () => {
     // 0.5 over the ramp's top: its face lies 0.5 / sqrt(1 + 0.2^2) away across the slope
     expect(ground.barkClearance(v(X, TOP + 0.5, Z))).toBeCloseTo(0.5 / Math.hypot(1, 0.2), 4);
+    // 0.25 under it, inside the ramp: the depth under the walkable top, less than any clearance across
+    // the slope; 4 cm along, where the ramp stands 0.4 cm (0.53 units) over its foot, likewise
+    expect(ground.barkClearance(v(X, TOP - 0.25, Z))).toBeCloseTo(-0.25, 4);
+    const x4 = 100 + 0.04 * METRE, top4 = terrainHeight(100, 50) + 0.004 * METRE;
+    expect(ground.barkClearance(v(x4, top4 - 0.25, Z))).toBeCloseTo(-0.25, 4);
     // 0.5 over the box's top, 26.67 up
     expect(ground.barkClearance(v(300, box.y + 0.2 * METRE + 0.5, 300))).toBeCloseTo(0.5, 4);
     expect(ground.barkClearance(v(-800, 1, -800))).toBe(Infinity);
