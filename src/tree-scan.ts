@@ -122,8 +122,8 @@ export function standInSoil(mesh: TrunkMesh, soil: number, buried: number): Trun
     const y = (c: number): number => at(p, at(ix, t + c) * 3 + 1);
     if (Math.max(y(0), y(1), y(2)) > soil - buried) kept.push(at(ix, t), at(ix, t + 1), at(ix, t + 2));
   }
-  // each kept vertex's new index, by its old one: as many entries as the highest kept vertex needs
-  const used = [...new Set(kept)].sort((a, b) => a - b), renumber = new Uint32Array(used.reduce((top, v) => Math.max(top, v), -1) + 1);
+  // each kept vertex's new index, at its old one (a dropped vertex's entry is never read)
+  const used = [...new Set(kept)].sort((a, b) => a - b), renumber: number[] = [];
   used.forEach((v, k) => { renumber[v] = k; });
   const pick = (src: Float32Array, width: number, shift: (a: number, x: number) => number): Float32Array =>
     Float32Array.from({ length: used.length * width }, (_, q) => shift(q % width, at(src, at(used, Math.floor(q / width)) * width + (q % width))));
