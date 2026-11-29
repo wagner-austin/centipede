@@ -15,7 +15,9 @@ import type { Obstacle } from "./rocks.js";
 import { writeBody, writeLegs } from "./skeleton.js";
 import { newStats, type BugStats } from "./stats.js";
 import { Pace, Steering } from "./steering.js";
-import type { Stone, StoneField } from "./stones.js";
+import type { Ground } from "./ground.js";
+import type { StartPose } from "./start.js";
+import type { Stone } from "./stones.js";
 import { newPose, poseMatrix, type Pose } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { at, lerp, smoothstep } from "./util.js";
@@ -53,17 +55,18 @@ export class Centipede {
   private lastStone: Stone | null = null;
 
   /**
-   * A centipede lying straight along -z from its head at the origin.
+   * A centipede lying straight behind its head.
    *
    * Args:
    *   model (Model): its meshes.
-   *   ground (StoneField): soil and stones.
+   *   ground (Ground): soil, stones and trees.
    *   rocks (readonly Obstacle[]): the obstacles, shared with the world.
+   *   start (StartPose): where its head is and which way it faces.
    */
-  constructor(model: Model, ground: StoneField, rocks: readonly Obstacle[]) {
+  constructor(model: Model, ground: Ground, rocks: readonly Obstacle[], start: StartPose) {
     this.m = model;
-    this.body = new Body(ground, rocks);
-    this.steer = new Steering(rocks, seededRandom(99));
+    this.body = new Body(ground, rocks, start);
+    this.steer = new Steering(rocks, ground.trees, seededRandom(99));
     this.gait = new Gait(this.body);
   }
 

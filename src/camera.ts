@@ -1,6 +1,6 @@
 /**
  * Touch orbit camera: one finger orbits, two fingers pinch to zoom, the wheel zooms; follows the
- * body's middle.
+ * body's middle, and draws in along its arm rather than sit in a tree's bark.
  */
 import * as THREE from "three";
 import { TEMPO } from "./centipede.js";
@@ -15,6 +15,14 @@ export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2
 export const MIN_DIST = 0.8;
 export const MAX_DIST = 26;   // furthest pinch-out: the whole walk area with the backdrop behind it
 const MIN_EL = 0.06, MAX_EL = 1.45;
+/** The camera keeps this far clear of a tree's bark, measured along its arm. */
+export const BARK_MARGIN = 0.25;
+/** The arm is tested for bark from this far out (the followed body's own footing nearer in), in steps of this. */
+const ARM_START = 1, ARM_STEP = 0.2;
+const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
+
+/** What the camera keeps clear of: how far a point is from a tree's bark. */
+export interface Bark { barkClearance(p: THREE.Vector3): number }
 
 export class OrbitCam {
   /** Remove input subscriptions and release any captured pointers. */
@@ -28,16 +36,19 @@ export class OrbitCam {
   follow = true;
   /** Told of every touch on the view. */
   private readonly onTouch: () => void;
+  private readonly bark: Bark;
 
   /**
    * Args:
    *   camera (THREE.PerspectiveCamera): the camera it places.
    *   el (HTMLElement): the element whose pointer and wheel events drive it.
    *   onTouch (() => void): told of every touch on it.
+   *   bark (Bark): the trees' bark, which the camera never sits in.
    */
-  constructor(camera: THREE.PerspectiveCamera, el: HTMLElement, onTouch: () => void) {
+  constructor(camera: THREE.PerspectiveCamera, el: HTMLElement, onTouch: () => void, bark: Bark) {
     this.camera = camera;
     this.onTouch = onTouch;
+    this.bark = bark;
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const pointers = new Map<number, { x: number; y: number }>();
@@ -96,10 +107,20 @@ export class OrbitCam {
     if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2 * TEMPO));
     // Keep the body legible in a short landscape viewport; the user's zoom remains unchanged.
     const distance = this.dist * clamp(1 / Math.sqrt(this.camera.aspect), 0.65, 1);
-    this.camera.position.set(
-      this.target.x + distance * Math.cos(this.el) * Math.sin(this.az),
-      this.target.y + distance * Math.sin(this.el),
-      this.target.z + distance * Math.cos(this.el) * Math.cos(this.az));
+    _arm.set(Math.cos(this.el) * Math.sin(this.az), Math.sin(this.el), Math.cos(this.el) * Math.cos(this.az));
+    this.camera.position.copy(this.target).addScaledVector(_arm, this.reach(distance));
     this.camera.lookAt(this.target);
+  }
+
+  /**
+   * How far out along the arm the camera may sit, up to `distance`: short of the first point where
+   * it would come within BARK_MARGIN of a tree's bark, the arm's first unit (the followed body's
+   * own footing) aside.
+   */
+  private reach(distance: number): number {
+    for (let t = ARM_START; t <= distance; t += ARM_STEP) {
+      if (this.bark.barkClearance(_probe.copy(this.target).addScaledVector(_arm, t)) < BARK_MARGIN) return t - ARM_STEP;
+    }
+    return distance;
   }
 }

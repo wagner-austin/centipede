@@ -16,6 +16,7 @@ import { TEMPO } from "./centipede.js";
 import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.js";
 import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
+import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { at, lerp, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
@@ -31,6 +32,8 @@ const FLEE_SPEED = 2.0 * TEMPO;    // a startled wild one: slower than the centi
 const ROAM_SPEED = 1.8;
 export const CLOSED = 1.45, BASK = 0.22;   // wing angles above level: held together over the back, spread to the sun
 const BODY_BERTH = 0.6;            // in flight a companion keeps this far from any segment's middle
+/** A butterfly keeps this far off a trunk's foot or a root's steep face, as off a boulder's side. */
+export const WALL_BERTH = 0.18;
 export const WARY = 2.6, WARY_RESTING = 2.0;   // how close the head may come before a wild one flies off
 /**
  * Caught by a touch: within this of the head or of any point along an antenna, or the body walking
@@ -73,6 +76,7 @@ interface Posture { readonly flapping: boolean; readonly wingGoal: number; reado
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _e = new THREE.Euler(0, 0, 0, "YXZ");
+const _hit = newWallHit();
 
 export class Butterfly {
   private readonly bug: Host;
@@ -174,8 +178,12 @@ export class Butterfly {
     this.vel.y = Math.max(this.vel.y, 1.2);
   }
 
-  /** Let go to make room: it flies off and away, out of reach of catching. */
+  /**
+   * Let go to make room: it flies off and away, out of reach of catching. One on the body, perched or
+   * hopping, takes off from its plate to go, and that is counted as any takeoff is.
+   */
   release(): void {
+    if (this.state === Flight.Perch || this.state === Flight.Hop) this.stats.takeoffs++;
     this.wild = true;
     this.leaving = true;
     this.state = Flight.Flee;
@@ -196,8 +204,9 @@ export class Butterfly {
     const r = this.rng;
     if (this.wild) {
       const a = r() * Math.PI * 2, d = r() * 2.4;
-      const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
-      this.goal.set(x, this.world.ground.surface(x, z) + 0.35 + r() * 0.8, z);
+      this.goal.set(this.home.x + Math.cos(a) * d, 0, this.home.z + Math.sin(a) * d);
+      this.offWalls(this.goal);
+      this.goal.y = this.world.ground.surface(this.goal.x, this.goal.z) + 0.35 + r() * 0.8;
       this.goalTimer = 0.6 + r() * 1.2;
       return;
     }
@@ -227,8 +236,15 @@ export class Butterfly {
     this.keepClear(!this.wild && this.state === Flight.Fly, this.state === Flight.RestLand ? 0.02 : 0.12);
   }
 
+  /** Slide p sideways off a trunk's foot or a root's steep face, to WALL_BERTH outside it, as off a boulder's side. */
+  private offWalls(p: THREE.Vector3): void {
+    const w = this.world.ground.trees.wall(p.x, p.z, true, _hit);
+    if (w.dist < WALL_BERTH) { p.x += w.nx * (WALL_BERTH - w.dist); p.z += w.nz * (WALL_BERTH - w.dist); }
+  }
+
   private keepClear(avoidBody: boolean, floorGap: number): void {
     const p = this.pos;
+    this.offWalls(p);
     const floor = this.world.ground.surface(p.x, p.z) + floorGap;
     if (p.y < floor) { p.y = floor; this.vel.y = Math.max(this.vel.y, 0); }
     for (const r of this.world.rocks) {
@@ -333,8 +349,9 @@ export class Butterfly {
       this.restSpot.set(tuft.x + Math.cos(a) * d, tuft.y + tuft.h * 0.62, tuft.z + Math.sin(a) * d);
     } else {
       const a = r() * Math.PI * 2, d = r() * 2;
-      const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
-      this.restSpot.set(x, this.world.ground.surface(x, z) + 0.02, z);
+      this.restSpot.set(this.home.x + Math.cos(a) * d, 0, this.home.z + Math.sin(a) * d);
+      this.offWalls(this.restSpot);
+      this.restSpot.y = this.world.ground.surface(this.restSpot.x, this.restSpot.z) + 0.02;
     }
     this.state = Flight.RestLand; this.landTime = 0;
   }
