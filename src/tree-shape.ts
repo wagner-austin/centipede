@@ -47,13 +47,6 @@ export interface ScanModel {
   readonly floor: Float32Array;
   readonly wallSite: Int32Array;
   readonly barkSite: Int32Array;
-  /** Each cell's nearest cell that is not a wall, which a point inside a wall is pushed out to. */
-  readonly freeSite: Int32Array;
-  /**
-   * 1 for each cell some triangle under CONTACT_CAP covers in plan, at any height (its centre, or one of
-   * its edges through the cell), else 0: the only cells over which wood can lie at or under the cap.
-   */
-  readonly woodCells: Uint8Array;
   /** The farthest any bark cell is from the foot in plan (metres). */
   readonly footprint: number;
   /** The farthest any of the contact grid's corners is from the foot in plan (metres). */
@@ -283,19 +276,11 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   // the floor is the walkable bark's top at its own height, below the foot's soil too: the tree stands
   // where the soil may lie lower than at its foot, and the bark runs on down into it, so a foot steps
   // from the soil onto the bark where the two meet. A wall is no floor, and neither is bare soil: the
-  // soil beside a trunk is sampled from the soil, never raised to the wall's top. A triangle meets a
-  // cell in plan only by covering its centre, by an edge through it, or by lying wholly inside it, edges
-  // and all; and what those cells ring round is a trunk's open base seen from above, the wood over it
-  const free = new Uint8Array(n * n), floor = new Float32Array(n * n), woodCells = new Uint8Array(n * n);
-  for (const [k, w] of wall.entries()) {
-    const open = w === 0, c = held(centre[k], k, centre.length);
-    free[k] = Number(open);
-    floor[k] = open ? c : NONE;
-    woodCells[k] = Number(c > NONE || held(edges[k], k, edges.length) > NONE);
-  }
+  // soil beside a trunk is sampled from the soil, never raised to the wall's top
+  const floor = new Float32Array(n * n);
+  for (const [k, w] of wall.entries()) floor[k] = w === 0 ? held(centre[k], k, centre.length) : NONE;
   const corners = [[ox, oz], [ox + n * GRID_RES, oz], [ox, oz + n * GRID_RES], [ox + n * GRID_RES, oz + n * GRID_RES]] as const;
-  enclose(woodCells, woodCells, n);
-  return { id, mesh, normals, ox, oz, n, floor, wallSite: nearestMarked(wall, n), barkSite: nearestMarked(bark, n), freeSite: nearestMarked(free, n), woodCells, footprint,
+  return { id, mesh, normals, ox, oz, n, floor, wallSite: nearestMarked(wall, n), barkSite: nearestMarked(bark, n), footprint,
     ground: Math.max(...corners.map(([cx, cz]) => Math.hypot(cx, cz))), lo, hi,
     columns: Float32Array.from([...columns.values()].flat()) };
 }
