@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { NONE } from "../src/grid.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
 import { CONTACT_CAP, GRID_RES, HASH_BIAS, HASH_REACH, ROOT_SLOPE_MAX, buildScan, hashKey, type ScanModel } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { ANCHOR, box, boxMesh, cellOf, f32Step, isBark, isWall, mergeMeshes, ridgeMesh, triangles } from "./tree-fixtures.js";
 
@@ -23,7 +23,7 @@ describe("a scan's grid", () => {
       const corner = (): [number, number, number] => [rng() * 0.1 - 0.05, rng() * 0.06 - 0.01, rng() * 0.1 - 0.05];
       const tri = [corner(), corner(), corner()], m = buildScan("one", triangles(tri));
       // the corners as the mesh holds them, float32
-      const f = tri.map(p => p.map(v => Math.fround(v))), axis = (a: number): number[] => f.map(p => at(p, a));
+      const f = tri.map(p => p.map(v => Math.fround(v))), axis = (a: number): number[] => f.map(p => held(p[a], a, p.length));
       const xz = [...axis(0), ...axis(2)], ox = Math.min(...xz) - 0.06;
       expect([m.ox, m.oz]).toStrictEqual([ox, ox]);
       const n = Math.ceil((Math.max(...xz) + 0.06 - ox) / 0.002), side = ox + n * 0.002;
@@ -50,14 +50,20 @@ describe("a scan's grid", () => {
   test("gives each triangle its unit normal by its winding, and a triangle with no area none", () => {
     // the box's faces are wound counter-clockwise seen from outside: each triangle's corners share its
     // face's coordinate, and its normal points out of the box along that axis (its middle 0, 0.095, 0)
-    const BOX = box(), corners = (t: number): number[][] => [0, 1, 2].map(q => [0, 1, 2].map(a => at(BOX.mesh.positions, at(BOX.mesh.indices, t * 3 + q) * 3 + a)));
-    for (let t = 0; t < BOX.mesh.indices.length / 3; t++) {
-      const c = corners(t), axis = [0, 1, 2].find(a => c.every(p => at(p, a) === at(at(c, 0), a)));
+    const BOX = box(), { positions, indices } = BOX.mesh, MIDDLE = [0, 0.095, 0];
+    // corner q of triangle t, x y z
+    const corner = (t: number, q: number): number[] => {
+      const k = t * 3 + q, v = held(indices[k], k, indices.length) * 3;
+      return [0, 1, 2].map(a => held(positions[v + a], v + a, positions.length));
+    };
+    for (let t = 0; t < indices.length / 3; t++) {
+      const first = corner(t, 0), c = [first, corner(t, 1), corner(t, 2)];
+      const axis = [0, 1, 2].find(a => c.every(p => held(p[a], a, p.length) === held(first[a], a, first.length)));
       if (axis === undefined) throw new Error(`triangle ${t} lies on no face`);
       const want = [0, 0, 0];
-      want[axis] = Math.sign(at(at(c, 0), axis) - at([0, 0.095, 0], axis));
+      want[axis] = Math.sign(held(first[axis], axis, first.length) - held(MIDDLE[axis], axis, MIDDLE.length));
       // + 0 reads a -0 as 0
-      expect([0, 1, 2].map(a => at(BOX.normals, t * 3 + a) + 0)).toStrictEqual(want);
+      expect([0, 1, 2].map(a => held(BOX.normals[t * 3 + a], t * 3 + a, BOX.normals.length) + 0)).toStrictEqual(want);
     }
     const point = buildScan("point", triangles(ANCHOR, [[0.1, 0, 0.1], [0.1, 0, 0.1], [0.1, 0, 0.1]]));
     expect([...point.normals.subarray(3, 6)]).toStrictEqual([0, 0, 0]);
@@ -87,10 +93,10 @@ describe("a scan's walls at their rules' edges", () => {
     // a ridge along x, its flanks rising at 0.3 (under ROOT_SLOPE_MAX) from the soil 25 cm either side to
     // its crest at 0.3 x 0.25 = 0.075 m: the crest's corners stand exactly at the cap
     const mesh = ridgeMesh(-0.1, 0.1, 0.25, 0.3, -0.01);
-    expect([at(mesh.positions, 13), at(mesh.positions, 16)]).toStrictEqual([CONTACT_CAP, CONTACT_CAP]);
+    expect([held(mesh.positions[13], 13, mesh.positions.length), held(mesh.positions[16], 16, mesh.positions.length)]).toStrictEqual([CONTACT_CAP, CONTACT_CAP]);
     const level = buildScan("crest", mesh), k = cellOf(level, 0.0013, 0);
     expect(isWall(level, k)).toBe(false);
-    expect(at(level.floor, k)).toBeGreaterThan(CONTACT_CAP - 0.001);
+    expect(held(level.floor[k], k, level.floor.length)).toBeGreaterThan(CONTACT_CAP - 0.001);
     const raised = Float32Array.from(mesh.positions);
     raised[13] = f32Step(CONTACT_CAP, 1);
     raised[16] = f32Step(CONTACT_CAP, 1);
@@ -104,8 +110,8 @@ describe("a scan's walls at their rules' edges", () => {
     const rise = Math.fround(ROOT_SLOPE_MAX * GRID_RES);
     const plate = (y: number): ScanModel => buildScan("step", mergeMeshes(triangles(ANCHOR), boxMesh(0.0005, 0.05, -0.01, y, -0.05, 0.05)));
     const level = plate(rise), k = cellOf(level, 0.0005, 0);
-    expect(at(level.floor, k - 1)).toBe(NONE);
-    expect(at(level.floor, k)).toBe(rise);
+    expect(held(level.floor[k - 1], k - 1, level.floor.length)).toBe(NONE);
+    expect(held(level.floor[k], k, level.floor.length)).toBe(rise);
     const over = plate(f32Step(rise, 1));
     expect(isWall(over, cellOf(over, 0.0005, 0))).toBe(true);
   });
@@ -121,7 +127,7 @@ describe("a scan's walls at their rules' edges", () => {
       const k = cellOf(level, x, z);
       // a wall is no floor
       const w = cellOf(over, x, z);
-      expect([at(level.floor, k), isWall(level, k), isWall(over, w), at(over.floor, w)]).toStrictEqual([rise, false, true, NONE]);
+      expect([held(level.floor[k], k, level.floor.length), isWall(level, k), isWall(over, w), held(over.floor[w], w, over.floor.length)]).toStrictEqual([rise, false, true, NONE]);
     }
   });
 
@@ -139,7 +145,7 @@ describe("a scan's walls at their rules' edges", () => {
   test("count bark lying exactly at the soil as no bark", () => {
     const m = buildScan("soil", triangles(ANCHOR)), k = cellOf(m, -0.297, -0.297);
     // its centre is covered, at height 0
-    expect(at(m.floor, k)).toBe(0);
+    expect(held(m.floor[k], k, m.floor.length)).toBe(0);
     expect(isBark(m, k)).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import { describe, expect, test } from "vitest";
 import { readSeedling, seedlingLeaves, SEEDLING, SEEDLING_LOOK, type PlacedLeaf } from "../src/flora.js";
 import { BlockMaterial, rgbOfHex, type Block, type Rgb } from "../src/world/prop-blocks.js";
 import { rngFor } from "../src/world/random.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { generateTree } from "../src/world/tree-gen.js";
 
 const WOOD: Rgb = { r: 107, g: 74, b: 46 };
@@ -88,16 +88,16 @@ describe("readSeedling", () => {
       const cores = tree.blocks.filter(b => b.material === BlockMaterial.Wood && b.collidable);
       const branchWood = tree.blocks.filter(b => b.material === BlockMaterial.Wood && !b.collidable);
       expect(s.stem).toHaveLength(cores.length + 2);
-      for (let k = 1; k < s.stem.length; k++) expect(at(s.stem, k).y).toBeGreaterThan(at(s.stem, k - 1).y);
+      for (let k = 1; k < s.stem.length; k++) expect(held(s.stem[k], k, s.stem.length).y).toBeGreaterThan(held(s.stem[k - 1], k - 1, s.stem.length).y);
       // every branch block is in exactly one twig, after its root
       expect(s.twigs.reduce((n, t) => n + t.length - 1, 0)).toBe(branchWood.length);
       for (const t of s.twigs) {
-        const root = at(t, 0);
+        const root = held(t[0], 0, t.length);
         expect(s.stem.some(p => p.equals(root))).toBe(true);
         expect(t.length - 1).toBeGreaterThanOrEqual(SEEDLING.minBranchLength);
         expect(t.length - 1).toBeLessThanOrEqual(SEEDLING.maxBranchLength);
         for (let k = 1; k < t.length; k++) {
-          const p = at(t, k);
+          const p = held(t[k], k, t.length);
           expect(Math.hypot(p.x - root.x, p.z - root.z)).toBeCloseTo(k * blockM, 9);
           expect(p.y - root.y).toBeCloseTo(Math.floor((k - 1) / 2) * blockM, 9);
           // one cardinal axis: the block moved out along x or along z, never both
@@ -147,7 +147,7 @@ function readLeaf(leaf: PlacedLeaf): { at: number[]; len: number; length: number
 /** Each number within half of 10^-digits of the wanted one. */
 const closeTo = (got: readonly number[], want: readonly number[], digits = 6): void => {
   expect(got).toHaveLength(want.length);
-  got.forEach((v, i) => expect(v).toBeCloseTo(at(want, i), digits));
+  got.forEach((v, i) => expect(v).toBeCloseTo(held(want[i], i, want.length), digits));
 };
 
 describe("seedlingLeaves", () => {
@@ -171,7 +171,7 @@ describe("seedlingLeaves", () => {
     const leaves = seedlingLeaves(seedling, 1, () => 0.5).map(readLeaf);
     expect(leaves).toHaveLength(WANT.length);
     leaves.forEach((got, i) => {
-      const want = at(WANT, i), dir = axes(want.h, want.t, 0);
+      const want = held(WANT[i], i, WANT.length), dir = axes(want.h, want.t, 0);
       closeTo(got.at, want.at);
       expect(got.len).toBeCloseTo(want.len, 6);
       closeTo(got.length, dir.length);
@@ -189,8 +189,8 @@ describe("seedlingLeaves", () => {
     const leaves = seedlingLeaves(readSeedling(moved, 1, ACCENT), 1, () => 0.5).map(readLeaf);
     expect(leaves).toHaveLength(WANT.length);
     leaves.forEach((got, i) => {
-      const want = at(WANT, i), dir = axes(want.h, want.t, 0);
-      closeTo(got.at, [at(want.at, 0) - 10, at(want.at, 1), at(want.at, 2) + 3]);
+      const want = held(WANT[i], i, WANT.length), dir = axes(want.h, want.t, 0);
+      closeTo(got.at, [held(want.at[0], 0, want.at.length) - 10, held(want.at[1], 1, want.at.length), held(want.at[2], 2, want.at.length) + 3]);
       closeTo(got.length, dir.length);
       closeTo(got.width, dir.width);
     });
@@ -200,7 +200,7 @@ describe("seedlingLeaves", () => {
     for (const [draw, sign] of [[0, -1], [1, 1]] as const) {
       const leaves = seedlingLeaves(seedling, 1, () => draw).map(readLeaf);
       leaves.forEach((got, i) => {
-        const want = at(WANT, i), dir = axes(want.h + sign * 0.45, want.t + sign * 0.2, sign * 0.25);
+        const want = held(WANT[i], i, WANT.length), dir = axes(want.h + sign * 0.45, want.t + sign * 0.2, sign * 0.25);
         closeTo(got.length, dir.length);
         closeTo(got.width, dir.width);
       });
@@ -208,7 +208,11 @@ describe("seedlingLeaves", () => {
     // a different value at each of the three draws shows which draw feeds which angle
     const draws = [0.9, 0.2, 0.7];
     let k = 0;
-    const got = readLeaf(at(seedlingLeaves(seedling, 1, () => at(draws, k++ % 3)), 0));
+    const leaves = seedlingLeaves(seedling, 1, () => {
+      const d = k++ % 3;
+      return held(draws[d], d, draws.length);
+    });
+    const got = readLeaf(held(leaves[0], 0, leaves.length));
     const dir = axes(Math.PI / 4 + 0.4 * 0.9, 0.15 + 0.6 * Math.SQRT1_2 - 0.3 * 0.4, 0.2 * 0.5);
     closeTo(got.length, dir.length);
     closeTo(got.width, dir.width);

@@ -5,13 +5,13 @@
  */
 import { describe, expect, test } from "vitest";
 import { TABLE_KEY_MAX, intTable, tableSlot, type IntTable } from "../src/int-table.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 /** The list a key's slot holds, or null where the key is not found. */
 function listOf(t: IntTable, key: number): number[] | null {
   const s = tableSlot(t, key);
-  return s === -1 ? null : [...t.items.subarray(at(t.start, s), at(t.end, s))];
+  return s === -1 ? null : [...t.items.subarray(held(t.start[s], s, t.start.length), held(t.end[s], s, t.end.length))];
 }
 
 describe("an integer table", () => {

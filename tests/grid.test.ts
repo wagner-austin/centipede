@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { blur, dilate, rasterTop, sample, slopeLimit } from "../src/grid.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 const NONE = -1e9;
@@ -22,7 +22,7 @@ function grid(next: () => number, n: number, empty = 0): Float32Array {
 function highestOver(tris: Float32Array, px: number, pz: number): number | null {
   let best = NONE;
   for (let t = 0; t < tris.length; t += 9) {
-    const v = (k: number): number => at(tris, t + k);
+    const v = (k: number): number => held(tris[t + k], t + k, tris.length);
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = [v(0), v(1), v(2), v(3), v(4), v(5), v(6), v(7), v(8)];
     const edge = (x0: number, z0: number, x1: number, z1: number): number => (x1 - x0) * (pz - z0) - (z1 - z0) * (px - x0);
     const e = [edge(ax, az, bx, bz), edge(bx, bz, cx, cz), edge(cx, cz, ax, az)];
@@ -50,7 +50,7 @@ describe("rasterTop", () => {
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const want = highestOver(tris, ox + (i + 0.5) * res, oz + (j + 0.5) * res);
         if (want === null) continue;
-        if (want === NONE) { expect(at(got, j * n + i)).toBe(NONE); empty++; } else { expect(at(got, j * n + i)).toBeCloseTo(want, 4); covered++; }
+        if (want === NONE) { expect(held(got[j * n + i], j * n + i, got.length)).toBe(NONE); empty++; } else { expect(held(got[j * n + i], j * n + i, got.length)).toBeCloseTo(want, 4); covered++; }
       }
     }
     expect(covered).toBeGreaterThan(500);
@@ -70,8 +70,9 @@ describe("rasterTop at its tolerances", () => {
   ] as const;
 
   test.each(cases)("a centre exactly a millionth outside in %s still counts, and two millionths out does not", (_, tris, ox, oz, farOx, farOz) => {
-    expect(at(rasterTop(tris, ox, oz, 1, 2e-6), 0)).toBeCloseTo(0.25, 6);
-    expect(at(rasterTop(tris, farOx, farOz, 1, 2e-6), 0)).toBe(NONE);
+    // one cell, so the grid's only height
+    expect(rasterTop(tris, ox, oz, 1, 2e-6)[0]).toBeCloseTo(0.25, 6);
+    expect(rasterTop(tris, farOx, farOz, 1, 2e-6)[0]).toBe(NONE);
   });
 
   // the same right triangle in its own order, and a centre half a millionth past each side of its box:
@@ -85,7 +86,7 @@ describe("rasterTop at its tolerances", () => {
     expect(Math.min(1 - x - z, x, z)).toBeGreaterThan(-1e-6);
     const tris = right([[0, 0], [1, 0], [0, 1]]);
     // one cell of 2e-6 whose centre is (x, z)
-    expect(at(rasterTop(tris, x - 1e-6, z - 1e-6, 1, 2e-6), 0)).toBe(NONE);
+    expect(rasterTop(tris, x - 1e-6, z - 1e-6, 1, 2e-6)[0]).toBe(NONE);
   });
 
   test("a sliver standing nearly on edge covers the centres along its footprint at its own height", () => {
@@ -112,8 +113,11 @@ describe("dilate", () => {
       const got = dilate(src, n, r);
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         let m = NONE;
-        for (let jj = Math.max(0, j - r); jj <= Math.min(n - 1, j + r); jj++) for (let ii = Math.max(0, i - r); ii <= Math.min(n - 1, i + r); ii++) m = Math.max(m, at(src, jj * n + ii));
-        expect(at(got, j * n + i)).toBe(m);
+        for (let jj = Math.max(0, j - r); jj <= Math.min(n - 1, j + r); jj++) for (let ii = Math.max(0, i - r); ii <= Math.min(n - 1, i + r); ii++) {
+          const k = jj * n + ii;
+          m = Math.max(m, held(src[k], k, src.length));
+        }
+        expect(held(got[j * n + i], j * n + i, got.length)).toBe(m);
       }
     }
   });
@@ -131,12 +135,12 @@ describe("slopeLimit", () => {
         let m = NONE;
         for (let q = 0; q < n * n; q++) {
           const di = Math.abs(q % n - i), dj = Math.abs(Math.floor(q / n) - j), lo = Math.min(di, dj), hi = Math.max(di, dj);
-          m = Math.max(m, at(src, q) - slope * res * (hi - lo + Math.SQRT2 * lo));
+          m = Math.max(m, held(src[q], q, src.length) - slope * res * (hi - lo + Math.SQRT2 * lo));
         }
         return m;
       });
       const got = slopeLimit(Float32Array.from(src), n, res, slope);
-      for (let k = 0; k < n * n; k++) expect(at(got, k)).toBeCloseTo(at(want, k), 4);
+      for (let k = 0; k < n * n; k++) expect(held(got[k], k, got.length)).toBeCloseTo(held(want[k], k, want.length), 4);
     }
   });
 });
@@ -152,10 +156,10 @@ describe("blur", () => {
         return s / (hi - lo + 1);
       };
       const lo = (i: number): number => Math.max(0, i - r), hi = (i: number): number => Math.min(n - 1, i + r);
-      const rows = Array.from({ length: n * n }, (_, k) => mean(lo(k % n), hi(k % n), ii => at(src, Math.floor(k / n) * n + ii)));
+      const rows = Array.from({ length: n * n }, (_, k) => mean(lo(k % n), hi(k % n), ii => held(src[Math.floor(k / n) * n + ii], Math.floor(k / n) * n + ii, src.length)));
       const got = blur(src, n, r);
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        expect(at(got, j * n + i)).toBeCloseTo(mean(lo(j), hi(j), jj => at(rows, jj * n + i)), 5);
+        expect(held(got[j * n + i], j * n + i, got.length)).toBeCloseTo(mean(lo(j), hi(j), jj => held(rows[jj * n + i], jj * n + i, rows.length)), 5);
       }
     }
   });
@@ -183,9 +187,9 @@ describe("sample", () => {
   test("with any one corner empty, takes the highest of the others", () => {
     // in the cell from centre (1, 2): corners 21, 22 / 31, 32, the point a quarter and a half across
     const [x, z] = point(1.25, 2.5);
-    for (let corner = 0; corner < 4; corner++) {
+    for (const [corner, k] of [2 * n + 1, 2 * n + 2, 3 * n + 1, 3 * n + 2].entries()) {
       const g = Float32Array.from(linear);
-      g[at([2 * n + 1, 2 * n + 2, 3 * n + 1, 3 * n + 2], corner)] = NONE;
+      g[k] = NONE;
       expect(sample(g, ox, oz, n, res, x, z)).toBe(corner === 3 ? 31 : 32);
     }
   });

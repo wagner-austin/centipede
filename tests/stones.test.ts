@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 import { rasterTop, sample } from "../src/grid.js";
 import { StoneField, stoneShape } from "../src/stones.js";
 import { terrainHeight } from "../src/terrain.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 const NONE = -1e9;
@@ -62,7 +62,7 @@ describe("a stone shape's grids", () => {
   test("ramp the body field down to 0.2 under the stone's base by the field's border", () => {
     const n = shape.nB;
     for (let k = 0; k < n; k++) {
-      for (const cell of [k, (n - 1) * n + k, k * n, k * n + n - 1]) expect(at(shape.ramped, cell)).toBeLessThan(-0.2 + 0.03);
+      for (const cell of [k, (n - 1) * n + k, k * n, k * n + n - 1]) expect(held(shape.ramped[cell], cell, shape.ramped.length)).toBeLessThan(-0.2 + 0.03);
     }
   });
 });
@@ -126,11 +126,11 @@ describe("a stone in the field", () => {
         for (let k = Math.max(0, i - br); k <= Math.min(n - 1, i + br); k++) { sum += v(k); cnt++; }
         return sum / cnt;
       };
-      const rows = Array.from({ length: n * n }, (_, k) => along(ii => at(h, Math.floor(k / n) * n + ii), k % n));
-      return Array.from({ length: n * n }, (_, k) => along(jj => at(rows, jj * n + k % n), Math.floor(k / n)));
+      const rows = Array.from({ length: n * n }, (_, k) => along(ii => held(h[Math.floor(k / n) * n + ii], Math.floor(k / n) * n + ii, h.length), k % n));
+      return Array.from({ length: n * n }, (_, k) => along(jj => held(rows[jj * n + k % n], jj * n + k % n, rows.length), Math.floor(k / n)));
     };
     const want = once(once(soil));
-    for (let k = 0; k < n * n; k += 7) expect(at(s.body, k)).toBeCloseTo(at(want, k), 5);
+    for (let k = 0; k < n * n; k += 7) expect(held(s.body[k], k, s.body.length)).toBeCloseTo(held(want[k], k, want.length), 5);
   });
 
   test("is stood on at its top, and the soil elsewhere", () => {

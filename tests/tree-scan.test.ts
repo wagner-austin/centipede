@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { dataUrlBytes, decodeTrunk, encodeTrunk, standInSoil, type TrunkMesh } from "../src/tree-scan.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 /** A generated mesh: n vertices of random floats (float32-exact) and m triangles of indices into them. */
@@ -63,7 +63,7 @@ describe("the trunk binary", () => {
     const good = encodeTrunk(randomMesh(seededRandom(3), 3, 1));
     for (let k = 0; k < 4; k++) {
       const bad = Uint8Array.from(good);
-      bad[k] = at(bad, k) ^ 1;
+      bad[k] = held(bad[k], k, bad.length) ^ 1;
       expect(() => decodeTrunk(bad)).toThrow("TRUNK_MAGIC: the bytes are not a trunk mesh");
     }
     expect(() => decodeTrunk(good.subarray(0, 11))).toThrow("TRUNK_MAGIC");
@@ -122,12 +122,15 @@ describe("a data URL", () => {
 /** The rule as the docstring states it, written plainly: keep a triangle whose highest corner is above soil - buried. */
 function referenceStand(mesh: TrunkMesh, soil: number, buried: number): { triangles: number[][]; uvs: number[][] } {
   const triangles: number[][] = [], uvs: number[][] = [];
-  const p = (v: number): number[] => [at(mesh.positions, v * 3), at(mesh.positions, v * 3 + 1) - soil, at(mesh.positions, v * 3 + 2)];
+  const p = (v: number): number[] => [0, 1, 2].map(a => {
+    const k = v * 3 + a, x = held(mesh.positions[k], k, mesh.positions.length);
+    return a === 1 ? x - soil : x;
+  });
   for (let t = 0; t < mesh.indices.length; t += 3) {
-    const vs = [0, 1, 2].map(c => at(mesh.indices, t + c));
-    if (Math.max(...vs.map(v => at(mesh.positions, v * 3 + 1))) > soil - buried) {
+    const vs = [0, 1, 2].map(c => held(mesh.indices[t + c], t + c, mesh.indices.length));
+    if (Math.max(...vs.map(v => held(mesh.positions[v * 3 + 1], v * 3 + 1, mesh.positions.length))) > soil - buried) {
       triangles.push(vs.flatMap(p));
-      uvs.push(vs.flatMap(v => [at(mesh.uvs, v * 2), at(mesh.uvs, v * 2 + 1)]));
+      uvs.push(vs.flatMap(v => [held(mesh.uvs[v * 2], v * 2, mesh.uvs.length), held(mesh.uvs[v * 2 + 1], v * 2 + 1, mesh.uvs.length)]));
     }
   }
   return { triangles, uvs };
@@ -141,13 +144,16 @@ describe("a trunk stood in its soil", () => {
       const soil = rng() * 4 - 2, buried = rng() * 0.5, stood = standInSoil(mesh, soil, buried), want = referenceStand(mesh, soil, buried);
       const got: number[][] = [], gotUv: number[][] = [];
       for (let t = 0; t < stood.indices.length; t += 3) {
-        const vs = [0, 1, 2].map(k => at(stood.indices, t + k));
-        got.push(vs.flatMap(v => [0, 1, 2].map(a => at(stood.positions, v * 3 + a))));
-        gotUv.push(vs.flatMap(v => [at(stood.uvs, v * 2), at(stood.uvs, v * 2 + 1)]));
+        const vs = [0, 1, 2].map(k => held(stood.indices[t + k], t + k, stood.indices.length));
+        got.push(vs.flatMap(v => [0, 1, 2].map(a => held(stood.positions[v * 3 + a], v * 3 + a, stood.positions.length))));
+        gotUv.push(vs.flatMap(v => [held(stood.uvs[v * 2], v * 2, stood.uvs.length), held(stood.uvs[v * 2 + 1], v * 2 + 1, stood.uvs.length)]));
       }
       // float32 storage: the lowered y is rounded once
       expect(got.length).toBe(want.triangles.length);
-      got.forEach((tri, t) => tri.forEach((x, q) => expect(x).toBeCloseTo(at(at(want.triangles, t), q), 5)));
+      got.forEach((tri, t) => {
+        const wanted = held(want.triangles[t], t, want.triangles.length);
+        tri.forEach((x, q) => expect(x).toBeCloseTo(held(wanted[q], q, wanted.length), 5));
+      });
       expect(gotUv).toStrictEqual(want.uvs.map(u => u.map(x => Math.fround(x))));
       // every vertex kept is used, and the arrays agree on the count
       const n = stood.positions.length / 3;

@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { NONE, raiseEdges } from "../src/grid.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 /** The part of segment (x0, z0)-(x1, z1) inside [sx, sx + res] x [sz, sz + res], as its parameter range, or null; length in plan alongside. */
@@ -35,7 +35,7 @@ describe("raiseEdges", () => {
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         let want = NONE, grazed = false;
         for (let t = 0; t < tris.length; t += 9) for (const [a, b] of [[0, 3], [3, 6], [6, 0]] as const) {
-          const v = (q: number): number => at(tris, t + q);
+          const v = (q: number): number => held(tris[t + q], t + q, tris.length);
           const part = clip(v(a), v(a + 2), v(b), v(b + 2), ox + i * res, oz + j * res, res);
           if (part === null) continue;
           // an edge that only touches the square's side or corner is the walk's to take or leave
@@ -44,9 +44,9 @@ describe("raiseEdges", () => {
           want = Math.max(want, y(part.t0), y(part.t1));
         }
         const k = j * n + i;
-        if (want === NONE) { if (!grazed) expect(at(got, k)).toBe(NONE); continue; }
+        if (want === NONE) { if (!grazed) expect(held(got[k], k, got.length)).toBe(NONE); continue; }
         raised++;
-        expect(at(got, k)).toBeCloseTo(want, 5);
+        expect(held(got[k], k, got.length)).toBeCloseTo(want, 5);
       }
     }
     expect(raised).toBeGreaterThan(500);
@@ -58,8 +58,8 @@ describe("raiseEdges", () => {
     const got = Float32Array.of(5, 0.2);
     raiseEdges(tris, 0, 0, 2, 1, got);
     // the first cell holds 5, above the edge's 0.9 at x 1; the second rises to the edge's end at 1.8
-    expect(at(got, 0)).toBe(5);
-    expect(at(got, 1)).toBeCloseTo(1.8, 6);
+    expect(held(got[0], 0, got.length)).toBe(5);
+    expect(held(got[1], 1, got.length)).toBeCloseTo(1.8, 6);
   });
 
   test("marks the cells an upright face stands in, which no cell centre lies under", () => {
@@ -72,7 +72,7 @@ describe("raiseEdges", () => {
     const post = Float32Array.of(0.5, 0, 0.5, 0.5, 3, 0.5, 0.5, 3, 0.5);
     const one = new Float32Array(1).fill(NONE);
     raiseEdges(post, 0, 0, 1, 1, one);
-    expect(at(one, 0)).toBe(3);
+    expect(held(one[0], 0, one.length)).toBe(3);
   });
 
   test("raises all four cells round a corner the edge passes through exactly, the two beside it to its height there", () => {

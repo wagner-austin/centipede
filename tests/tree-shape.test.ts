@@ -12,7 +12,7 @@ import {
   CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
   newWallHit, standOff, standTree, type ScanModel, type TreeShape,
 } from "../src/tree-shape.js";
-import { at, held } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 // the box and the ramp, built afresh for each case (tests/tree-fixtures.ts says why)
@@ -44,13 +44,13 @@ function unreached(wall: Uint8Array, n: number): number[] {
     grew = false;
     for (let k = 0; k < n * n; k++) {
       const i = k % n, j = Math.floor(k / n);
-      if (at(wall, k) === 1 || at(soil, k) === 1) continue;
+      if (held(wall[k], k, wall.length) === 1 || held(soil[k], k, soil.length) === 1) continue;
       const besideSoil = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].some(([a, b]) =>
-        a === undefined || b === undefined || a < 0 || b < 0 || a >= n || b >= n || at(soil, b * n + a) === 1);
+        a === undefined || b === undefined || a < 0 || b < 0 || a >= n || b >= n || held(soil[b * n + a], b * n + a, soil.length) === 1);
       if (besideSoil) { soil[k] = 1; grew = true; }
     }
   }
-  return [...soil].map((s, k) => (s === 1 ? 0 : 1) | at(wall, k));
+  return [...soil].map((s, k) => (s === 1 ? 0 : 1) | held(wall[k], k, wall.length));
 }
 
 describe("enclosing", () => {
@@ -64,7 +64,7 @@ describe("enclosing", () => {
       const want = unreached(wall, n), walls = [...wall].reduce((a, b) => a + b, 0);
       enclose(bark, wall, n);
       expect([...wall]).toStrictEqual(want);
-      expect([...bark]).toStrictEqual(barkBefore.map((b, k) => b | at(want, k)));
+      expect([...bark]).toStrictEqual(barkBefore.map((b, k) => b | held(want[k], k, want.length)));
       enclosed += want.reduce((a, b) => a + b, 0) - walls;
     }
     // the masks did hold pockets the soil could not reach
@@ -81,24 +81,24 @@ describe("enclosing", () => {
   test("makes the hollow of a closed ring bark and wall, and leaves the soil round it alone", () => {
     const { bark, wall } = ring();
     enclose(bark, wall, 7);
-    expect(at(wall, 24)).toBe(1);
-    expect(at(bark, 24)).toBe(1);
+    expect(held(wall[24], 24, wall.length)).toBe(1);
+    expect(held(bark[24], 24, bark.length)).toBe(1);
     expect([...wall].reduce((a, b) => a + b, 0)).toBe(9);
-    expect(at(wall, 0)).toBe(0);
-    expect(at(bark, 1)).toBe(0);
+    expect(held(wall[0], 0, wall.length)).toBe(0);
+    expect(held(bark[1], 1, bark.length)).toBe(0);
   });
 
   test("leaves a hollow open by an edge-neighbour gap as floor, and steps only between edge neighbours", () => {
     const open = ring();
     open.wall[2 * 7 + 3] = 0;
     enclose(open.bark, open.wall, 7);
-    expect(at(open.wall, 24)).toBe(0);
+    expect(held(open.wall[24], 24, open.wall.length)).toBe(0);
     // a missing corner leaves the middle reachable only diagonally: still enclosed
     const corner = ring();
     corner.wall[2 * 7 + 2] = 0;
     enclose(corner.bark, corner.wall, 7);
-    expect(at(corner.wall, 24)).toBe(1);
-    expect(at(corner.wall, 2 * 7 + 2)).toBe(0);
+    expect(held(corner.wall[24], 24, corner.wall.length)).toBe(1);
+    expect(held(corner.wall[2 * 7 + 2], 2 * 7 + 2, corner.wall.length)).toBe(0);
   });
 
   test("seeds from all four edges, whichever side the soil touches", () => {
@@ -113,7 +113,7 @@ describe("enclosing", () => {
     // a 1 x 1 grid of soil is its own edge
     const one = new Uint8Array(1);
     enclose(new Uint8Array(1), one, 1);
-    expect(at(one, 0)).toBe(0);
+    expect(held(one[0], 0, one.length)).toBe(0);
   });
 });
 
@@ -126,13 +126,13 @@ describe("a scan's contact grids", () => {
     // wall over the outline and hollow: no floor, each cell a wall
     for (const [u, v] of [[0, 0], [0.045, 0.045], [-0.045, 0.01], [0.049, -0.049]] as const) {
       const k = cellOf(BOX, u, v);
-      expect(at(BOX.floor, k)).toBe(NONE);
+      expect(held(BOX.floor[k], k, BOX.floor.length)).toBe(NONE);
       expect(isWall(BOX, k)).toBe(true);
     }
     // soil a cell outside: no floor either (the soil is the ground's), no wall and no bark
     for (const [u, v] of [[0.054, 0], [0, -0.054], [0.1, 0.1], [-0.054, 0.054]] as const) {
       const k = cellOf(BOX, u, v);
-      expect(at(BOX.floor, k)).toBe(NONE);
+      expect(held(BOX.floor[k], k, BOX.floor.length)).toBe(NONE);
       expect(isWall(BOX, k)).toBe(false);
       expect(isBark(BOX, k)).toBe(false);
     }
@@ -161,29 +161,29 @@ describe("a scan's contact grids", () => {
     const tris = BOX.mesh.indices.length / 3;
     expect(BOX.normals.length).toBe(tris * 3);
     for (let t = 0; t < tris; t++) {
-      const n = [0, 1, 2].map(a => at(BOX.normals, t * 3 + a));
+      const n = [0, 1, 2].map(a => held(BOX.normals[t * 3 + a], t * 3 + a, BOX.normals.length));
       expect(Math.hypot(...n)).toBeCloseTo(1, 6);
       // a box face's normal is an axis; the face's centre lies that way from the box's middle (0, 0.095, 0)
-      const ix = [0, 1, 2].map(c => at(BOX.mesh.indices, t * 3 + c));
-      const mid = [0, 1, 2].map(a => ix.reduce((s, v) => s + at(BOX.mesh.positions, v * 3 + a), 0) / 3 - (a === 1 ? 0.095 : 0));
-      expect(at(n, 0) * at(mid, 0) + at(n, 1) * at(mid, 1) + at(n, 2) * at(mid, 2)).toBeGreaterThan(0);
+      const ix = [0, 1, 2].map(c => held(BOX.mesh.indices[t * 3 + c], t * 3 + c, BOX.mesh.indices.length));
+      const mid = [0, 1, 2].map(a => ix.reduce((s, v) => s + held(BOX.mesh.positions[v * 3 + a], v * 3 + a, BOX.mesh.positions.length), 0) / 3 - (a === 1 ? 0.095 : 0));
+      expect(held(n[0], 0, n.length) * held(mid[0], 0, mid.length) + held(n[1], 1, n.length) * held(mid[1], 1, mid.length) + held(n[2], 2, n.length) * held(mid[2], 2, mid.length)).toBeGreaterThan(0);
     }
   });
 
   test("of a ramp under ROOT_SLOPE_MAX: its top is floor at its height, its upright back is wall", () => {
     // the ramp rises 0.2 a metre from u 0.02; a cell's top is its highest corner, half a cell up the slope
     for (const u of [0.03, 0.05, 0.07, 0.09, 0.11]) {
-      const h = at(RAMP.floor, cellOf(RAMP, u, 0)), centre = 0.2 * (Math.floor((u - RAMP.ox) / GRID_RES) * GRID_RES + RAMP.ox + GRID_RES / 2 - 0.02);
+      const h = held(RAMP.floor[cellOf(RAMP, u, 0)], cellOf(RAMP, u, 0), RAMP.floor.length), centre = 0.2 * (Math.floor((u - RAMP.ox) / GRID_RES) * GRID_RES + RAMP.ox + GRID_RES / 2 - 0.02);
       expect(h).toBeGreaterThan(0);
       expect(Math.abs(h - centre)).toBeLessThanOrEqual(0.2 * GRID_RES / 2 + 1e-6);
     }
     // its last cell meets the 2 cm drop at its back, and is wall; past the drop and before its foot, soil
     const back = cellOf(RAMP, 0.1195, 0);
-    expect(at(RAMP.floor, back)).toBe(NONE);
+    expect(held(RAMP.floor[back], back, RAMP.floor.length)).toBe(NONE);
     expect(isWall(RAMP, back)).toBe(true);
     for (const u of [0.125, 0.0]) {
       const k = cellOf(RAMP, u, 0);
-      expect(at(RAMP.floor, k)).toBe(NONE);
+      expect(held(RAMP.floor[k], k, RAMP.floor.length)).toBe(NONE);
       expect(isWall(RAMP, k)).toBe(false);
     }
   });
@@ -194,11 +194,11 @@ describe("a scan's contact grids", () => {
     const ridge = buildScan("ridge", ridgeMesh(-0.05, 0.05, 0.03, 0.2, -0.01));
     for (const v of [0.035, 0.045, 0.06, -0.05]) {
       const k = cellOf(ridge, 0, v), centre = ridge.oz + (Math.floor((v - ridge.oz) / GRID_RES) + 0.5) * GRID_RES;
-      expect(at(ridge.floor, k)).toBeCloseTo(0.2 * (0.03 - Math.abs(centre)), 6);
-      expect(at(ridge.floor, k)).toBeLessThan(0);
+      expect(held(ridge.floor[k], k, ridge.floor.length)).toBeCloseTo(0.2 * (0.03 - Math.abs(centre)), 6);
+      expect(held(ridge.floor[k], k, ridge.floor.length)).toBeLessThan(0);
     }
     // past the flank's foot, 8 cm out, the soil
-    expect(at(ridge.floor, cellOf(ridge, 0, 0.085))).toBe(NONE);
+    expect(held(ridge.floor[cellOf(ridge, 0, 0.085)], cellOf(ridge, 0, 0.085), ridge.floor.length)).toBe(NONE);
     // and a tree of it reads that bark below its foot, so the ground stands a foot on whichever is higher
     const tree = standTree(ridge, 1, 0);
     expect(barkTop(tree, 0, 0.045 * METRE)).toBeCloseTo(0.2 * (0.03 - 0.045) * METRE, 1);
@@ -210,13 +210,13 @@ describe("a scan's contact grids", () => {
     const turned = (slope: number): ScanModel => {
       const flat = wedgeMesh(0.02, 0.12, 0.1 * slope, -0.03, 0.03, -0.01), c = Math.SQRT1_2;
       const positions = Float32Array.from(flat.positions, (q, a) => {
-        const v = Math.floor(a / 3) * 3, x = at(flat.positions, v), z = at(flat.positions, v + 2);
+        const v = Math.floor(a / 3) * 3, x = held(flat.positions[v], v, flat.positions.length), z = held(flat.positions[v + 2], v + 2, flat.positions.length);
         return a % 3 === 0 ? c * x - c * z : a % 3 === 2 ? c * x + c * z : q;
       });
       return buildScan(`turned ${slope}`, { ...flat, positions });
     };
     // the middle of the ramp's top, 7 cm along it
-    const middle = (m: ScanModel): number => at(m.floor, cellOf(m, 0.07 * Math.SQRT1_2, 0.07 * Math.SQRT1_2));
+    const middle = (m: ScanModel): number => held(m.floor[cellOf(m, 0.07 * Math.SQRT1_2, 0.07 * Math.SQRT1_2)], cellOf(m, 0.07 * Math.SQRT1_2, 0.07 * Math.SQRT1_2), m.floor.length);
     for (const slope of [0.38, 0.42, 0.48]) expect(middle(turned(slope))).toBe(NONE);
     for (const slope of [0.3, 0.34]) expect(middle(turned(slope))).toBeGreaterThan(0);
   });
@@ -225,13 +225,13 @@ describe("a scan's contact grids", () => {
     // 0.5 a metre, steeper than 0.36
     expect(ROOT_SLOPE_MAX).toBe(0.36);
     const steep = buildScan("steep", wedgeMesh(0.02, 0.06, 0.02, -0.03, 0.03, -0.01));
-    for (const u of [0.03, 0.04, 0.05]) expect(at(steep.floor, cellOf(steep, u, 0))).toBe(NONE);
+    for (const u of [0.03, 0.04, 0.05]) expect(held(steep.floor[cellOf(steep, u, 0)], cellOf(steep, u, 0), steep.floor.length)).toBe(NONE);
     // 0.2 a metre rising to 0.1, past the cap at 0.075 (u 0.395), the cap a float32 like the mesh
     expect(CONTACT_CAP).toBe(Math.fround(0.075));
     const tall = buildScan("tall", wedgeMesh(0.02, 0.52, 0.1, -0.03, 0.03, -0.01));
-    expect(at(tall.floor, cellOf(tall, 0.3, 0))).toBeGreaterThan(0);
-    expect(at(tall.floor, cellOf(tall, 0.38, 0))).toBeGreaterThan(0);
-    for (const u of [0.41, 0.45, 0.5]) expect(at(tall.floor, cellOf(tall, u, 0))).toBe(NONE);
+    expect(held(tall.floor[cellOf(tall, 0.3, 0)], cellOf(tall, 0.3, 0), tall.floor.length)).toBeGreaterThan(0);
+    expect(held(tall.floor[cellOf(tall, 0.38, 0)], cellOf(tall, 0.38, 0), tall.floor.length)).toBeGreaterThan(0);
+    for (const u of [0.41, 0.45, 0.5]) expect(held(tall.floor[cellOf(tall, u, 0)], cellOf(tall, u, 0), tall.floor.length)).toBe(NONE);
   });
 });
 
