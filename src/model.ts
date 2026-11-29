@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.js";
 import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
-import { articleGeometry, at, boneGeometry, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
+import { articleGeometry, boneGeometry, held, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
@@ -87,12 +87,16 @@ export function cuticle(seed: number): Cuticle {
   // the grain: two octaves of a smoothed random lattice, wrapped round the tile
   for (const [cells, amp] of [[64, 0.3], [128, 0.15]] as const) {
     const lattice = Float32Array.from({ length: cells * cells }, () => rng());
-    const cell = (i: number, j: number): number => at(lattice, ((j + cells) % cells) * cells + (i + cells) % cells);
+    const cell = (i: number, j: number): number => {
+      const k = ((j + cells) % cells) * cells + (i + cells) % cells;
+      return held(lattice[k], k, lattice.length);
+    };
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const u = (x / n) * cells, v = (y / n) * cells, i = Math.floor(u), j = Math.floor(v);
       const fu = smoothstep(0, 1, u - i), fv = smoothstep(0, 1, v - j);
       const top = cell(i, j) + (cell(i + 1, j) - cell(i, j)) * fu, bottom = cell(i, j + 1) + (cell(i + 1, j + 1) - cell(i, j + 1)) * fu;
-      height[y * n + x] = at(height, y * n + x) + amp * (top + (bottom - top) * fv);
+      const k = y * n + x;
+      height[k] = held(height[k], k, height.length) + amp * (top + (bottom - top) * fv);
     }
   }
   // the grain's high points are the polished ones (its heights run 0 to 0.45, the octaves' sum)
@@ -104,8 +108,9 @@ export function cuticle(seed: number): Cuticle {
     const reach = Math.ceil(2 * r), x0 = Math.round(cx), y0 = Math.round(cy);
     for (let y = y0 - reach; y <= y0 + reach; y++) for (let x = x0 - reach; x <= x0 + reach; x++) {
       const q = Math.hypot(x - cx, y - cy) / r, k = ((y + n) % n) * n + (x + n) % n, w = Math.exp(-2 * q * q);
-      height[k] = at(height, k) + depth(q);
-      rough[k] = at(rough, k) + (dull - at(rough, k)) * w;
+      const was = held(rough[k], k, rough.length);
+      height[k] = held(height[k], k, height.length) + depth(q);
+      rough[k] = was + (dull - was) * w;
     }
   };
   for (let i = 0; i < 260; i++) feature(rng() * n, rng() * n, 1 + rng(), q => -0.25 * Math.exp(-2 * q * q), 0.75);
@@ -136,7 +141,10 @@ function dataCanvas(n: number, texel: (x: number, y: number) => readonly [number
  * wrapped), +x along u and +y along v, packed 0..255 the way three.js reads a normal map.
  */
 function normalCanvas(c: Cuticle, strength: number): HTMLCanvasElement {
-  const { n, height } = c, h = (x: number, y: number): number => at(height, ((y + n) % n) * n + (x + n) % n);
+  const { n, height } = c, h = (x: number, y: number): number => {
+    const k = ((y + n) % n) * n + (x + n) % n;
+    return held(height[k], k, height.length);
+  };
   const pack = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
   return dataCanvas(n, (x, y) => {
     const sx = (h(x + 1, y) - h(x - 1, y)) * strength, sy = (h(x, y + 1) - h(x, y - 1)) * strength, len = Math.hypot(sx, sy, 1);
@@ -147,7 +155,7 @@ function normalCanvas(c: Cuticle, strength: number): HTMLCanvasElement {
 /** The cuticle's roughness map, grey, so its green, where three.js reads roughness, is the roughness. */
 function roughnessCanvas(c: Cuticle): HTMLCanvasElement {
   return dataCanvas(c.n, (x, y) => {
-    const r = Math.round(at(c.rough, y * c.n + x) * 255);
+    const k = y * c.n + x, r = Math.round(held(c.rough[k], k, c.rough.length) * 255);
     return [r, r, r];
   });
 }
