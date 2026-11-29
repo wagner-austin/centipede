@@ -9,9 +9,9 @@
  *   through it (raiseEdges), so upright bark marks the cells it stands in. That is what a foot stands on.
  * - walls: cells whose bark rises past the cap, is steeper than ROOT_SLOPE_MAX (the steepest rise along
  *   x and along z together), or stands up inside the cell, and every cell the open soil cannot reach.
- *   The head keeps off these as it does boulders. For each cell the nearest wall cell, and the nearest bark cell, are
- *   found exactly by a separable distance transform (nearestMarked), so a nearest wall is read in
- *   constant time.
+ *   The head keeps off these as it does boulders. Down each column the wall and bark cells nearest
+ *   each cell are kept (columnMarks), from which the exact distance from any point to the nearest
+ *   wall or bark cell's square is read a column at a time (nearestSquare).
  * - the plan middle of every column of HASH_CELL cubes the triangles reach, which the wood's coarse
  *   grid is laid from.
  */
@@ -39,14 +39,15 @@ export interface ScanModel {
   readonly mesh: TrunkMesh;
   /** Each triangle's unit face normal, 3 floats a triangle. */
   readonly normals: Float32Array;
-  /** The grid's corner, cells per side and the grids: top height, nearest wall cell, nearest bark cell (-1 for none). */
+  /** The grid's corner and cells per side. */
   readonly ox: number;
   readonly oz: number;
   readonly n: number;
   /** What a foot stands on: a walkable bark cell's top above the foot (below it where the bark runs under the foot's soil), NONE on the soil and on a wall. */
   readonly floor: Float32Array;
-  readonly wallSite: Int32Array;
-  readonly barkSite: Int32Array;
+  /** The wall cells and the bark cells nearest each cell in its column, which nearestSquare reads. */
+  readonly wallMarks: ColumnMarks;
+  readonly barkMarks: ColumnMarks;
   /** The farthest any bark cell is from the foot in plan (metres). */
   readonly footprint: number;
   /** The farthest any of the contact grid's corners is from the foot in plan (metres). */
@@ -74,80 +75,88 @@ export const HASH_REACH = (HASH_BIAS - 1) * HASH_CELL;
 export const hashKey = (i: number, j: number, k: number): number => ((i + HASH_BIAS) * 2 * HASH_BIAS + (j + HASH_BIAS)) * 2 * HASH_BIAS + (k + HASH_BIAS);
 
 /**
- * For each cell of an n x n mask, the nearest marked cell, exactly, and of equally near marked cells
- * the smallest index (a brute-force search agrees cell for cell, tests/tree-shape.test.ts). It is the
- * separable transform of Felzenszwalb and Huttenlocher (Distance Transforms of Sampled Functions,
- * Theory of Computing 8, 2012), a few steps a cell: a contact grid is some 260 cells a side, every scan
- * finds three of these, and an eight-neighbour sweep took ten neighbour reads a cell, most of a scan's
- * build.
- *
- * First each cell takes the nearest marked row of its own column, of two as near the upper, whose
- * index is the smaller. Then along each row the squared distance from cell i to column q's marked cell
- * is (i - q)^2 + f(q), f(q) the square of its rows apart: a parabola in i, all of one shape, so any two
- * are level at one i and the lower envelope of a row's parabolas is each cell's nearest. The envelope
- * keeps a parabola that only touches it, level there with its neighbours, so all the marked cells as
- * near a cell stand together in it, and the cell takes the smallest index of them. The meeting points
- * are quotients of integers under 2^53, so two that are equal compare equal and two that are not differ
- * by far more than a double's rounding.
+ * Along each column of an n x n mask (cell k = j n + i, column i, row j), the marked rows nearest each
+ * cell: before[k] the last marked row at or before j, after[k] the first at or after it, -1 for none.
+ */
+export interface ColumnMarks {
+  readonly before: Int32Array;
+  readonly after: Int32Array;
+}
+
+/**
+ * A mask's ColumnMarks: down each column the last marked row seen, then up it the next.
  *
  * Args:
  *   mask (Uint8Array): 1 where a cell is marked.
  *   n (number): cells per side.
  *
  * Returns:
- *   Int32Array: each cell's nearest marked cell's index, or -1 when none is marked.
+ *   ColumnMarks: each cell's nearest marked rows in its column.
  */
-export function nearestMarked(mask: Uint8Array, n: number): Int32Array {
-  // each cell's nearest marked row in its column, or -1: down the column the last marked above, then up
-  // it the next marked below where that is strictly nearer
-  const row = new Int32Array(n * n);
+export function columnMarks(mask: Uint8Array, n: number): ColumnMarks {
+  const before = new Int32Array(n * n), after = new Int32Array(n * n);
+  const marked = (k: number): boolean => held(mask[k], k, mask.length) === 1;
   for (let i = 0; i < n; i++) {
-    let above = -1, below = -1;
-    for (let j = 0; j < n; j++) {
+    let last = -1, next = -1;
+    for (let j = 0; j < n; j++) { const k = j * n + i; if (marked(k)) last = j; before[k] = last; }
+    for (let j = n - 1; j >= 0; j--) { const k = j * n + i; if (marked(k)) next = j; after[k] = next; }
+  }
+  return { before, after };
+}
+
+/** Whether cell k is marked: its own row is the last marked at or before it in its column. */
+export const isMarked = (marks: ColumnMarks, n: number, k: number): boolean => held(marks.before[k], k, marks.before.length) === Math.floor(k / n);
+
+/**
+ * The nearest marked cell's square to a point, in cell units: d the distance to it (0 on one), x and z
+ * its point nearest, and columns how many of the mask's columns the search read.
+ */
+export interface SquareHit { d: number; x: number; z: number; columns: number }
+
+/** A SquareHit holding no square yet: no point (read only once d is finite), no column read. */
+export const newSquareHit = (): SquareHit => ({ d: Infinity, x: NaN, z: NaN, columns: 0 });
+
+/** The square of cell (i, r), its gap in x to the point gx, taken into hit if nearer than what it holds. */
+function consider(hit: SquareHit, i: number, r: number, x: number, z: number, gx: number): void {
+  if (r === -1) return;
+  const d = Math.hypot(gx, Math.max(0, r - z, z - r - 1));
+  if (d < hit.d) { hit.d = d; hit.x = Math.min(Math.max(x, i), i + 1); hit.z = Math.min(Math.max(z, r), r + 1); }
+}
+
+/**
+ * The exact distance from a point to the nearest marked cell's square, the square of cell (i, j)
+ * covering [i, i + 1] x [j, j + 1]. Its square is d^2 = gx^2 + gz^2, gx and gz the point's gaps to the
+ * square along x and along z, so in each column the nearest square is that of the marked row nearest
+ * the point's own, the one before it or the one after (ColumnMarks). The point's column is read, then
+ * the columns outward on each side, each side until a column lies at least as far off in x as the
+ * nearest square found so far, since no square in it or beyond can be nearer. Of squares as near, the
+ * first read is kept, and in a column the row before the point's comes first. Distance to a set, the
+ * answer is 1-Lipschitz: two points t apart read distances at most t apart.
+ *
+ * Args:
+ *   marks (ColumnMarks): the mask's.
+ *   n (number): cells per side.
+ *   x, z (number): the point, in cells from the grid's corner, within [0, n).
+ *   hit (SquareHit): written and returned; d Infinity when nothing is marked.
+ *
+ * Returns:
+ *   SquareHit: hit.
+ */
+export function nearestSquare(marks: ColumnMarks, n: number, x: number, z: number, hit: SquareHit): SquareHit {
+  const j = Math.floor(z), i0 = Math.floor(x), { before, after } = marks;
+  hit.d = Infinity; hit.columns = 0;
+  for (const side of [-1, 1]) {
+    // the point's column is read once, going left
+    for (let i = side === -1 ? i0 : i0 + 1; i >= 0 && i < n; i += side) {
+      const gx = Math.max(0, i - x, x - i - 1);
+      if (gx >= hit.d) break;
       const k = j * n + i;
-      if (held(mask[k], k, mask.length) === 1) above = j;
-      row[k] = above;
-    }
-    for (let j = n - 1; j >= 0; j--) {
-      const k = j * n + i, up = held(row[k], k, row.length);
-      if (up === j) below = j;
-      else if (below !== -1 && (up === -1 || below - j < j - up)) row[k] = below;
+      hit.columns++;
+      consider(hit, i, held(before[k], k, before.length), x, z, gx);
+      consider(hit, i, held(after[k], k, after.length), x, z, gx);
     }
   }
-  const site = new Int32Array(n * n).fill(-1);
-  for (let j = n - 1; j >= 0; j--) {
-    // column q's parabola is level with column p's at i = (lift(q) - lift(p)) / 2 (q - p), for p < q
-    // column q's nearest marked row, as the column pass left it
-    const marked = (q: number): number => { const k = j * n + q; return held(row[k], k, row.length); };
-    const lift = (q: number): number => (j - marked(q)) ** 2 + q * q;
-    const index = (q: number): number => marked(q) * n + q;
-    // the columns of the envelope's parabolas in order, and where each starts, pushed and popped together
-    const v: number[] = [], z: number[] = [];
-    const column = (t: number): number => held(v[t], t, v.length), start = (t: number): number => held(z[t], t, z.length);
-    for (let q = 0; q < n; q++) {
-      if (marked(q) === -1) continue;
-      // a parabola the new one is under from before its start is under it everywhere it was lowest
-      let from = -Infinity;
-      while (v.length > 0) {
-        const last = v.length - 1, p = column(last), meet = (lift(q) - lift(p)) / (2 * (q - p));
-        if (meet >= start(last)) { from = meet; break; }
-        v.pop(); z.pop();
-      }
-      v.push(q); z.push(from);
-    }
-    if (v.length === 0) continue;
-    // a start past the last parabola's, never reached
-    z.push(Infinity);
-    let e = 0;
-    for (let i = 0; i < n; i++) {
-      while (start(e + 1) < i) e++;
-      // the parabolas that start at i are as low there as the one before them
-      let best = index(column(e));
-      for (let t = e + 1; start(t) === i; t++) best = Math.min(best, index(column(t)));
-      site[j * n + i] = best;
-    }
-  }
-  return site;
+  return hit;
 }
 
 /**
@@ -174,9 +183,9 @@ export function enclose(bark: Uint8Array, wall: Uint8Array, n: number): void {
     if (walls[j]?.[i] === 0 && outside[j]?.[i] === 0) { at(outside, j)[i] = 1; stack.set([j * n + i], top++); }
   };
   // a cell with a side on the grid's edge has the open soil beyond it
-  const edge = (i: number, j: number): boolean =>
-    walls[j]?.[i - 1] === undefined || walls[j]?.[i + 1] === undefined || walls[j - 1] === undefined || walls[j + 1] === undefined;
-  for (const [j, row] of walls.entries()) for (const i of row.keys()) if (edge(i, j)) reach(i, j);
+  const edge = (row: Uint8Array, i: number, j: number): boolean =>
+    row[i - 1] === undefined || row[i + 1] === undefined || walls[j - 1] === undefined || walls[j + 1] === undefined;
+  for (const [j, row] of walls.entries()) for (const i of row.keys()) if (edge(row, i, j)) reach(i, j);
   while (top > 0) {
     top--;
     const c = held(stack[top], top, stack.length), i = c % n, j = Math.floor(c / n);
@@ -280,7 +289,7 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   const floor = new Float32Array(n * n);
   for (const [k, w] of wall.entries()) floor[k] = w === 0 ? held(centre[k], k, centre.length) : NONE;
   const corners = [[ox, oz], [ox + n * GRID_RES, oz], [ox, oz + n * GRID_RES], [ox + n * GRID_RES, oz + n * GRID_RES]] as const;
-  return { id, mesh, normals, ox, oz, n, floor, wallSite: nearestMarked(wall, n), barkSite: nearestMarked(bark, n), footprint,
+  return { id, mesh, normals, ox, oz, n, floor, wallMarks: columnMarks(wall, n), barkMarks: columnMarks(bark, n), footprint,
     ground: Math.max(...corners.map(([cx, cz]) => Math.hypot(cx, cz))), lo, hi,
     columns: Float32Array.from([...columns.values()].flat()) };
 }
