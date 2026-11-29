@@ -1,10 +1,13 @@
 /**
- * Which points a trunk's wood could hold (src/tree-shape.ts mayHoldWood, from ScanModel.woodCells).
+ * Which points a trunk's wood could hold (src/tree-shape.ts mayHoldWood, from ScanModel.woodCells), and
+ * the layout answering every other point outside the wood with no bark search (TreeLayout.insideWood).
  * Under CONTACT_CAP, wood lies over a point only where some triangle under the cap covers the point's
  * cell in plan, or where such cells ring round a trunk's open base. Each case below is worked from a
  * box or an open tube whose cells follow from its corners.
  */
 import { beforeEach, describe, expect, test } from "vitest";
+import { TreeLayout } from "../src/tree-layout.js";
+import { newBarkHit, type BarkHit } from "../src/bark-nearest.js";
 import { CONTACT_CAP, GRID_RES, buildScan, mayHoldWood, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import { box as boxScan, triangles } from "./tree-fixtures.js";
 
@@ -25,10 +28,13 @@ function tube(): [number, number, number][][] {
   return out;
 }
 
+// the box's scan, built afresh for each case (tests/tree-fixtures.ts says why)
+let BOX: ScanModel;
+beforeEach(() => { BOX = boxScan(); });
+
 describe("a point the wood could hold", () => {
-  // the box and the tube, built afresh for each case (tests/tree-fixtures.ts says why)
-  let BOX: ScanModel, box: TreeShape, open: TreeShape;
-  beforeEach(() => { BOX = boxScan(); box = standTree(BOX, SCALE, 0); open = standTree(buildScan("tube", triangles(...tube())), SCALE, 0); });
+  let box: TreeShape, open: TreeShape;
+  beforeEach(() => { box = standTree(BOX, SCALE, 0); open = standTree(buildScan("tube", triangles(...tube())), SCALE, 0); });
   const may = (s: TreeShape, x: number, y: number, z: number, whisker = 0): boolean => mayHoldWood(s, x, y, z, whisker);
 
   test("is any point over the box's footprint under the cap, and none a few cells beside it", () => {
@@ -86,5 +92,28 @@ describe("a point the wood could hold", () => {
 
   test("is any point inside a tube open at its base, whose walls cover none of the cells they ring round", () => {
     expect([may(open, 0, 0.05, 0), may(open, 0.04, -0.005, 0.04), may(open, 0.06, 0.05, 0)]).toStrictEqual([true, true, false]);
+  });
+});
+
+describe("the layout's wood", () => {
+  test("is searched for only where a tree's wood could hold the point, and found there", () => {
+    // the box's foot stood at (100, 0.5, 100): a point 1 cm inside its +x side, 5 cm up, is in the wood
+    // (within HASH_CELL of the bark, as insideWood reads), and a point 1 cm outside it, five cells off,
+    // is not. Both are under the cap from the box's foot, though 0.55 + 0.5 from the world's 0 is not
+    const layout = new TreeLayout([{ i: 0, j: 0, x: 100, y: 0.5, z: 100, shape: standTree(BOX, SCALE, 0) }]), find = layout.woodNearest.bind(layout);
+    let searches = 0;
+    layout.woodNearest = (x: number, y: number, z: number, reach: number, hit: BarkHit): BarkHit => { searches++; return find(x, y, z, reach, hit); };
+    const beside = layout.insideWood(100.06, 0.55, 100, 0), besideSearches = searches;
+    const inside = layout.insideWood(100.04, 0.55, 100, 0), insideSearches = searches;
+    expect([beside, besideSearches, inside, insideSearches]).toStrictEqual([false, 0, true, 1]);
+    // the point beside it is outside the wood by the search too, 1 cm off the box's +x side
+    expect(find(100.06, 0.55, 100, Infinity, newBarkHit()).gap).toBeCloseTo(0.01, 6);
+  });
+
+  test("counts a point within the whisker outside the bark as inside, and a negative whisker asks that much wood round it", () => {
+    // 1 cm outside the box's +x side and 1 cm inside it, as above, each searched once
+    const layout = new TreeLayout([{ i: 0, j: 0, x: 100, y: 0.5, z: 100, shape: standTree(BOX, SCALE, 0) }]);
+    expect([layout.insideWood(100.06, 0.55, 100, 0.011), layout.insideWood(100.06, 0.55, 100, 0.009),
+      layout.insideWood(100.04, 0.55, 100, -0.009), layout.insideWood(100.04, 0.55, 100, -0.011)]).toStrictEqual([true, false, true, false]);
   });
 });
