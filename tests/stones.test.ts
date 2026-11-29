@@ -103,6 +103,17 @@ describe("a stone in the field", () => {
     expect(field.stoneTop(X + R, Z + R)).toBe(-Infinity);
   });
 
+  test("set on bases that are not single floats, peaks at exactly the highest its top grid holds", () => {
+    // the top grid holds single floats, so a peak worked in doubles stands above every point it
+    // holds by up to half a single float's step, and a bound taken from it is not one
+    const field = new StoneField(), rng = seededRandom(3);
+    for (let n = 0; n < 50; n++) {
+      const s = field.add(shape, 0, 0.0413 + rng() * 0.2, 0);
+      expect(s.peak).toBe(Math.max(...s.top));
+      field.remove(s);
+    }
+  });
+
   test("buried far under the soil, carries the body on the soil sampled at each body cell's centre, blurred twice", () => {
     const field = new StoneField();
     const s = field.add(shape, X, -5, Z);
@@ -177,5 +188,47 @@ describe("a stone in the field", () => {
     expect(() => field.remove(theirs)).toThrow(/^STONE_NOT_IN_FIELD: /);
     expect(field.stones).toStrictEqual([mine]);
     expect(field.stoneAt(X, Z)).toBe(mine);
+  });
+});
+
+describe("the highest stone about a point (peakNear)", () => {
+  // the top grid's cells are 0.02 (TOP_RES); sample answers from the first cell's centre, half a
+  // cell in from the grid's corner, to short of the last's, so a stone counts from tox + 0.01 to
+  // short of tox + (nT - 0.5) 0.02 along x, and the same along z
+  test("is the peak of a stone whose top grid answers some point of the square, from its first cell's centre to short of its last's", () => {
+    const field = new StoneField(), s = field.add(shape, 5, 0.3, 7);
+    const xLo = s.tox + 0.01, xHi = s.tox + (s.nT - 0.5) * 0.02, zLo = s.toz + 0.01, zHi = s.toz + (s.nT - 0.5) * 0.02;
+    expect(field.peakNear(xLo, 7, 0)).toBe(s.peak);
+    expect(field.peakNear(xLo - 1e-9, 7, 0)).toBe(-Infinity);
+    expect(field.peakNear(xHi - 1e-9, 7, 0)).toBe(s.peak);
+    expect(field.peakNear(xHi, 7, 0)).toBe(-Infinity);
+    expect(field.peakNear(5, zLo, 0)).toBe(s.peak);
+    expect(field.peakNear(5, zLo - 1e-9, 0)).toBe(-Infinity);
+    expect(field.peakNear(5, zHi - 1e-9, 0)).toBe(s.peak);
+    expect(field.peakNear(5, zHi, 0)).toBe(-Infinity);
+    // a square reaching it from either side on either axis counts it, one falling short does not
+    expect(field.peakNear(xLo - 0.2, 7, 0.25)).toBe(s.peak);
+    expect(field.peakNear(xLo - 0.3, 7, 0.25)).toBe(-Infinity);
+    expect(field.peakNear(xHi + 0.2, 7, 0.25)).toBe(s.peak);
+    expect(field.peakNear(xHi + 0.3, 7, 0.25)).toBe(-Infinity);
+    expect(field.peakNear(5, zLo - 0.2, 0.25)).toBe(s.peak);
+    expect(field.peakNear(5, zLo - 0.3, 0.25)).toBe(-Infinity);
+    expect(field.peakNear(5, zHi + 0.2, 0.25)).toBe(s.peak);
+    expect(field.peakNear(5, zHi + 0.3, 0.25)).toBe(-Infinity);
+  });
+
+  test("finds a stone in the next cell of the field the square reaches into, either way on either axis, and takes the higher of two", () => {
+    // the field's cells are 4 across: stones whose grids start past 4 and end short of 0 lie in cells
+    // the square about (3.9, -0.1) only reaches into across a cell's edge
+    const field = new StoneField(), east = field.add(shape, 4.4, 0.1, -0.1), south = field.add(shape, 3.9, 0.2, -0.5);
+    const north = field.add(shape, 3.9, 0.15, 4.4), west = field.add(shape, -0.4, 0.05, -0.1);
+    expect(east.tox).toBeGreaterThan(4);
+    expect(north.toz).toBeGreaterThan(4);
+    expect(west.tox + west.nT * 0.02).toBeLessThan(0);
+    expect(south.toz + south.nT * 0.02).toBeLessThan(0);
+    expect(field.peakNear(3.9, -0.1, 0.25)).toBe(Math.max(east.peak, south.peak));
+    expect(field.peakNear(3.9, 4.1, 0.25)).toBe(north.peak);
+    expect(field.peakNear(0.1, -0.1, 0.25)).toBe(west.peak);
+    expect(new StoneField().peakNear(3.9, -0.1, 0.25)).toBe(-Infinity);
   });
 });
