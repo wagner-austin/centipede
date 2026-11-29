@@ -55,6 +55,37 @@ describe("the frame loop", () => {
     expect(fps.isConnected).toBe(false);
   });
 
+  test("with ?frames=<seconds>, measures frame times after the warm-up and shows the report, and takes it away when stopped", async () => {
+    history.replaceState(null, "", "?frames=0.5");
+    const loop = start(window, document);
+    expect(loop.fps).toBeNull();
+    const out = loop.frameTimes;
+    if (out === null) throw new Error("no frame-time readout with ?frames");
+    expect(out.parentElement).toBe(document.body);
+    expect(out.textContent).toBe("measuring frame times");
+    // 5 s of warm-up, half a second measured, and a little to spare
+    await wait(6500);
+    const shown = /^frames (\d+) median (\d+\.\d) ms p95 (\d+\.\d) ms calls (\d+)\/(\d+) triangles (\d+)\/(\d+)$/.exec(out.textContent);
+    if (shown === null) throw new Error(`the readout says "${out.textContent}"`);
+    const [, n, median, p95, calls] = shown.map(Number);
+    // the frames of half a second, each no shorter than a few ms, the 95th no faster than the median, and the scene drawn
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThan(loop.frames());
+    expect(Number(p95)).toBeGreaterThanOrEqual(Number(median));
+    expect(Number(median)).toBeGreaterThan(1);
+    expect(calls).toBeGreaterThan(10);
+    loop.stop();
+    expect(out.isConnected).toBe(false);
+  });
+
+  test("refuses ?frames that is not a positive number of seconds, by name", () => {
+    for (const bad of ["0", "-2", "soon", "Infinity"]) {
+      history.replaceState(null, "", `?frames=${bad}`);
+      expect(() => start(window, document)).toThrow(`FRAMES_INVALID: ?frames=${bad} is not a positive number of seconds`);
+    }
+    expect(canvases()).toBe(0);
+  });
+
   test("fades the help text after seven seconds, and not before", async () => {
     // the clock starts before the game is built: its timer is set once the game is, and the first
     // frame, which compiles every shader, runs after that and can take seconds of its own
