@@ -7,19 +7,22 @@
 import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.js";
 import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
-import { articleGeometry, boneGeometry, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
+import { articleGeometry, at, boneGeometry, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
 const AMBER = 0xa8784a;
+/** How steeply the cuticle's relief tilts its normals: the slope of a unit of height across one texel. */
+const CUTICLE_RELIEF = 2.5;
+/** A full turn, the plate's discs' sweep: a sum, so that no larger sweep (the same circle) can stand in for it. */
+const TURN = Math.PI + Math.PI;
 
 /**
- * Plate texture: slate blue, mottled darker; with marks, a pair of pale cream bars at the front
- * corners and a smaller pair beside the middle, a dark posterior margin with the slit of the dorsal
- * breathing hole at its middle, and fine punctation. u runs across the plate, v along it (v = 0 at
- * the back). Without marks it is the bump map's grain alone.
+ * Plate texture: slate blue, mottled darker, a pair of pale cream bars at the front corners and a
+ * smaller pair beside the middle, a dark posterior margin with the slit of the dorsal breathing hole
+ * at its middle, and fine punctation. u runs across the plate, v along it (v = 0 at the back).
  */
-function plateCanvas(seed: number, marks: boolean): HTMLCanvasElement {
+function plateCanvas(seed: number): HTMLCanvasElement {
   const rng = seededRandom(seed);
   const n = 256, { canvas, g } = paint(n, n);
   g.fillStyle = SLATE; g.fillRect(0, 0, n, n);
@@ -34,32 +37,118 @@ function plateCanvas(seed: number, marks: boolean): HTMLCanvasElement {
     blot.addColorStop(0, `rgba(10,12,26,${0.12 + rng() * 0.14})`); blot.addColorStop(1, "rgba(10,12,26,0)");
     g.fillStyle = blot; g.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
-  if (marks) {
-    const mark = (u: number, v: number, ru: number, rv: number, a: number, rot: number): void => {
-      g.save();
-      g.translate(n * u, n * v); g.rotate(rot); g.scale(ru / rv, 1);
-      const grad = g.createRadialGradient(0, 0, 0, 0, 0, n * rv);
-      grad.addColorStop(0, rgba(CREAM, a)); grad.addColorStop(0.55, rgba(CREAM, a * 0.85)); grad.addColorStop(1, rgba(CREAM, 0));
-      g.fillStyle = grad; g.beginPath(); g.arc(0, 0, n * rv, 0, Math.PI * 2); g.fill();
-      g.restore();
-    };
-    for (const s of [-1, 1]) {
-      mark(0.5 + s * 0.27, 0.85, 0.12, 0.055, 0.95, s * 0.25);
-      mark(0.5 + s * 0.09, 0.9, 0.035, 0.03, 0.7, 0);
-      mark(0.5 + s * 0.43, 0.55, 0.02, 0.2, 0.3, 0);
-    }
-    g.fillStyle = rgba(CREAM, 0.25); g.fillRect(n * 0.49, n * 0.15, n * 0.02, n * 0.75);
-    const rim = g.createLinearGradient(0, 0, 0, n * 0.16);
-    rim.addColorStop(0, "rgba(10,12,24,0.75)"); rim.addColorStop(1, "rgba(10,12,24,0)");
-    g.fillStyle = rim; g.fillRect(0, 0, n, n * 0.16);
-    g.fillStyle = "#0c0e18";
-    g.beginPath(); g.ellipse(n * 0.5, n * 0.07, n * 0.035, n * 0.014, 0, 0, Math.PI * 2); g.fill();
-  }
+  const mark = (u: number, v: number, ru: number, rv: number, a: number, rot: number): void => {
+    g.save();
+    g.translate(n * u, n * v); g.rotate(rot); g.scale(ru / rv, 1);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, n * rv);
+    grad.addColorStop(0, rgba(CREAM, a)); grad.addColorStop(0.55, rgba(CREAM, a * 0.85)); grad.addColorStop(1, rgba(CREAM, 0));
+    g.fillStyle = grad; g.beginPath(); g.arc(0, 0, n * rv, 0, TURN); g.fill();
+    g.restore();
+  };
+  // the left of each pair then the right, in the order they were first painted
+  mark(0.5 - 0.27, 0.85, 0.12, 0.055, 0.95, -0.25);
+  mark(0.5 - 0.09, 0.9, 0.035, 0.03, 0.7, 0);
+  mark(0.5 - 0.43, 0.55, 0.02, 0.2, 0.3, 0);
+  mark(0.5 + 0.27, 0.85, 0.12, 0.055, 0.95, 0.25);
+  mark(0.5 + 0.09, 0.9, 0.035, 0.03, 0.7, 0);
+  mark(0.5 + 0.43, 0.55, 0.02, 0.2, 0.3, 0);
+  g.fillStyle = rgba(CREAM, 0.25); g.fillRect(n * 0.49, n * 0.15, n * 0.02, n * 0.75);
+  const rim = g.createLinearGradient(0, 0, 0, n * 0.16);
+  rim.addColorStop(0, "rgba(10,12,24,0.75)"); rim.addColorStop(1, "rgba(10,12,24,0)");
+  g.fillStyle = rim; g.fillRect(0, 0, n, n * 0.16);
+  g.fillStyle = "#0c0e18";
+  g.beginPath(); g.ellipse(n * 0.5, n * 0.07, n * 0.035, n * 0.014, 0, 0, TURN); g.fill();
   for (let i = 0; i < 1500; i++) {
     g.fillStyle = rng() < 0.6 ? `rgba(10,12,22,${0.06 + rng() * 0.16})` : `rgba(150,180,220,${0.03 + rng() * 0.08})`;
-    g.beginPath(); g.arc(rng() * n, rng() * n, 0.35 + rng() * 0.7, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(rng() * n, rng() * n, 0.35 + rng() * 0.7, 0, TURN); g.fill();
   }
   return canvas;
+}
+
+/** The plate cuticle's relief and its roughness, painted from one seed: what the normal and roughness maps are made of. */
+export interface Cuticle {
+  /** Height, 0 to 1, a texel at a time, rows from v = 0. */
+  readonly height: Float32Array;
+  /** Roughness, 0 to 1, a texel at a time. */
+  readonly rough: Float32Array;
+  readonly n: number;
+}
+
+/**
+ * The plate cuticle's surface, a 256-texel tile, as docs/plans/body-antennae.md ("The cuticle") gives
+ * it: a fine grain over the whole plate, shallow round pits scattered on it, and the raised sockets of
+ * setae, each a small dome with the hair's pit at its top. The grain is polished on its high points,
+ * the pits and sockets duller. Pits and sockets have Gaussian profiles, so none has an edge. Seeded,
+ * so every plate and every game is the same.
+ */
+export function cuticle(seed: number): Cuticle {
+  const rng = seededRandom(seed), n = 256, height = new Float32Array(n * n), rough = new Float32Array(n * n);
+  // the grain: two octaves of a smoothed random lattice, wrapped round the tile
+  for (const [cells, amp] of [[64, 0.3], [128, 0.15]] as const) {
+    const lattice = Float32Array.from({ length: cells * cells }, () => rng());
+    const cell = (i: number, j: number): number => at(lattice, ((j + cells) % cells) * cells + (i + cells) % cells);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const u = (x / n) * cells, v = (y / n) * cells, i = Math.floor(u), j = Math.floor(v);
+      const fu = smoothstep(0, 1, u - i), fv = smoothstep(0, 1, v - j);
+      const top = cell(i, j) + (cell(i + 1, j) - cell(i, j)) * fu, bottom = cell(i, j + 1) + (cell(i + 1, j + 1) - cell(i, j + 1)) * fu;
+      height[y * n + x] = at(height, y * n + x) + amp * (top + (bottom - top) * fv);
+    }
+  }
+  // the grain's high points are the polished ones (its heights run 0 to 0.45, the octaves' sum)
+  height.forEach((h, k) => { rough[k] = 0.5 - 0.2 * h; });
+  // a round feature of radius r centred at (cx, cy), wrapped, over the texels within 2 r of its centre:
+  // its height added in by depth(q), q the distance over r, and its roughness drawn toward dull by
+  // exp(-2 q²), all the way at its centre
+  const feature = (cx: number, cy: number, r: number, depth: (q: number) => number, dull: number): void => {
+    const reach = Math.ceil(2 * r), x0 = Math.round(cx), y0 = Math.round(cy);
+    for (let y = y0 - reach; y <= y0 + reach; y++) for (let x = x0 - reach; x <= x0 + reach; x++) {
+      const q = Math.hypot(x - cx, y - cy) / r, k = ((y + n) % n) * n + (x + n) % n, w = Math.exp(-2 * q * q);
+      height[k] = at(height, k) + depth(q);
+      rough[k] = at(rough, k) + (dull - at(rough, k)) * w;
+    }
+  };
+  for (let i = 0; i < 260; i++) feature(rng() * n, rng() * n, 1 + rng(), q => -0.25 * Math.exp(-2 * q * q), 0.75);
+  for (let i = 0; i < 40; i++) {
+    feature(rng() * n, rng() * n, 1.5 + rng(), q => 0.25 * Math.exp(-2 * q * q) - 0.2 * Math.exp(-16 * q * q), 0.65);
+  }
+  return { height, rough, n };
+}
+
+/**
+ * A canvas of n by n texels, each packed from its texel of the tile by `texel(x, y)` as red, green and
+ * blue bytes, opaque, row y of the tile drawn at row n - 1 - y, which three.js's flipped upload puts
+ * back at v = y / n.
+ */
+function dataCanvas(n: number, texel: (x: number, y: number) => readonly [number, number, number]): HTMLCanvasElement {
+  const { canvas, g } = paint(n, n), img = g.createImageData(n, n), words = new Uint32Array(img.data.buffer);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const [r, gr, b] = texel(x, y);
+    // little-endian: red is the low byte, alpha the high; the store takes the word modulo 2^32
+    words[(n - 1 - y) * n + x] = 0xff000000 | (b << 16) | (gr << 8) | r;
+  }
+  g.putImageData(img, 0, 0);
+  return canvas;
+}
+
+/**
+ * The cuticle's normal map: tangent-space normals from the relief's slopes (central differences,
+ * wrapped), +x along u and +y along v, packed 0..255 the way three.js reads a normal map.
+ */
+function normalCanvas(c: Cuticle, strength: number): HTMLCanvasElement {
+  const { n, height } = c, h = (x: number, y: number): number => at(height, ((y + n) % n) * n + (x + n) % n);
+  const pack = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
+  return dataCanvas(n, (x, y) => {
+    const sx = (h(x + 1, y) - h(x - 1, y)) * strength, sy = (h(x, y + 1) - h(x, y - 1)) * strength, len = Math.hypot(sx, sy, 1);
+    return [pack(-sx / len), pack(-sy / len), pack(1 / len)];
+  });
+}
+
+/** The cuticle's roughness map, grey, so its green, where three.js reads roughness, is the roughness. */
+function roughnessCanvas(c: Cuticle): HTMLCanvasElement {
+  return dataCanvas(c.n, (x, y) => {
+    const r = Math.round(at(c.rough, y * c.n + x) * 255);
+    return [r, r, r];
+  });
 }
 
 /**
@@ -294,12 +383,16 @@ export function plateTint(k: number, out: THREE.Color): THREE.Color {
  */
 export function buildModel(scene: THREE.Scene): Model {
   const legCount = WALKING * 2;
-  const plateTex = canvasTexture(plateCanvas(11, true), true);
-  const plateBump = canvasTexture(plateCanvas(11, false), false);
+  const plateTex = canvasTexture(plateCanvas(11), true);
+  const plate = cuticle(12);
 
   const tergiteGeo = plateGeometry({ n: 3.0, rim: 0.3, dome: 0.7, under: 0.3, shear: 0.12, arch: 0.4 });
-  const tergites = instanced(tergiteGeo, chitin(0xffffff, { map: plateTex, bumpMap: plateBump, bumpScale: 0.6,
-    roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.6 }), PLATES);
+  // the roughness map's green, 0.41 to 0.5 on the grain and toward 0.75 in the pits, scales the material's
+  // 1: the grain about the old plates' 0.42 and polished on its high points, the pits and sockets duller
+  const tergites = instanced(tergiteGeo, chitin(0xffffff, { map: plateTex,
+    normalMap: canvasTexture(normalCanvas(plate, CUTICLE_RELIEF), false), normalScale: new THREE.Vector2(1, 1),
+    roughnessMap: canvasTexture(roughnessCanvas(plate), false), roughness: 1,
+    clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.6 }), PLATES);
   const c = new THREE.Color();
   for (let k = 0; k < PLATES; k++) tergites.setColorAt(k, plateTint(k, c));
   const sternites = instanced(plateGeometry({ n: 3, rim: 0.4, dome: 0.6, under: 0.6, shear: 0, arch: 0 }),

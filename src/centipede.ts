@@ -33,7 +33,8 @@ export const TEMPO = 3;
 export const OWN_STEP = 1 / 60;
 
 export class Centipede {
-  private readonly m: Model;
+  /** Its meshes, as each frame leaves them drawn. */
+  readonly model: Model;
   readonly body: Body;
   readonly gait: Gait;
   readonly steer: Steering;
@@ -61,7 +62,7 @@ export class Centipede {
    *   rocks (readonly Obstacle[]): the obstacles, shared with the world.
    */
   constructor(model: Model, ground: StoneField, rocks: readonly Obstacle[]) {
-    this.m = model;
+    this.model = model;
     this.body = new Body(ground, rocks);
     this.steer = new Steering(rocks, seededRandom(99));
     this.gait = new Gait(this.body);
@@ -92,11 +93,11 @@ export class Centipede {
   update(wallDt: number): void {
     const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
     for (let k = 0; k < steps; k++) this.step(own / steps);
-    writeBody(this.m, this.body);
-    writeLegs(this.m, this.body, this.gait.legs, this.stats);
-    writeAntennae({ mesh: this.m.antennae, body: this.body, headPose: this.headPose, headMat: this.headMat,
+    writeBody(this.model, this.body);
+    writeLegs(this.model, this.body, this.gait.legs, this.stats);
+    writeAntennae({ mesh: this.model.antennae, body: this.body, headPose: this.headPose, headMat: this.headMat,
       headQuat: this.headQuat, t: this.t, v: this.steer.v, points: this.antennaPoints, tips: this.antennaTips });
-    writeUltimate(this.m.ultimate, this.body, this.t);
+    writeUltimate(this.model.ultimate, this.body, this.t);
     this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
   }
 
@@ -151,9 +152,9 @@ export class Centipede {
     // the raised trunk points steeply up; the head bends back down off it, so the open forcipules face forward
     hp.pitch += -0.05 + 0.6 * rear * rear * (3 - 2 * rear);
     poseMatrix(hp, this.headMat, this.headQuat);
-    this.m.head.matrix.copy(this.headMat);
-    this.m.head.matrixWorldNeedsUpdate = true;
-    this.m.forcipules.forEach((f, k) => {
+    this.model.head.matrix.copy(this.headMat);
+    this.model.head.matrixWorldNeedsUpdate = true;
+    this.model.forcipules.forEach((f, k) => {
       const side = k === 0 ? -1 : 1;
       f.rotation.y = side * (0.05 + 0.06 * Math.sin(this.t * 0.9 + k) + 0.55 * rear * (0.9 + 0.1 * Math.sin(this.t * 9 + k)));
       f.rotation.x = -0.25 * rear;

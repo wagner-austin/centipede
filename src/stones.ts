@@ -72,18 +72,21 @@ export interface Stone {
 
 /**
  * Stones are found through a grid of CELL-sized buckets: each stone is listed in every bucket its
- * body field overlaps, so a query looks only at the stones in the bucket under it.
+ * body field overlaps, so a query looks only at the stones in the bucket under it. The buckets are
+ * held by column i, then row j, numbers as they are: a query (the feelers make thousands a step)
+ * builds no key. A bucket a removal empties is kept, empty; the world's shift rebuilds them all.
  */
 const CELL = 4;
-const cellKey = (i: number, j: number): string => `${i}:${j}`;
+/** A bucket's column and row. */
+const cellKey = (i: number, j: number): readonly [number, number] => [i, j];
 const NO_STONES: readonly Stone[] = [];
 
 export class StoneField {
   readonly stones: Stone[] = [];
-  private readonly cells = new Map<string, Stone[]>();
+  private readonly cells = new Map<number, Map<number, Stone[]>>();
 
-  private bucketsOf(s: Stone): string[] {
-    const keys: string[] = [];
+  private bucketsOf(s: Stone): (readonly [number, number])[] {
+    const keys: (readonly [number, number])[] = [];
     for (let i = Math.floor((s.x - s.half) / CELL); i <= Math.floor((s.x + s.half) / CELL); i++) {
       for (let j = Math.floor((s.z - s.half) / CELL); j <= Math.floor((s.z + s.half) / CELL); j++) keys.push(cellKey(i, j));
     }
@@ -91,23 +94,23 @@ export class StoneField {
   }
 
   private index(s: Stone): void {
-    for (const key of this.bucketsOf(s)) {
-      const list = this.cells.get(key);
-      if (list) list.push(s); else this.cells.set(key, [s]);
+    for (const [i, j] of this.bucketsOf(s)) {
+      const column = this.cells.get(i) ?? new Map<number, Stone[]>();
+      this.cells.set(i, column);
+      column.set(j, [...(column.get(j) ?? NO_STONES), s]);
     }
   }
 
   private unindex(s: Stone): void {
-    for (const key of this.bucketsOf(s)) {
-      const list = this.cells.get(key);
+    for (const [i, j] of this.bucketsOf(s)) {
+      const list = this.cells.get(i)?.get(j);
       if (list === undefined || !list.includes(s)) throw new RangeError(`STONE_NOT_IN_FIELD: no stone at (${s.x}, ${s.z}) is in this field`);
       list.splice(list.indexOf(s), 1);
-      if (list.length === 0) this.cells.delete(key);
     }
   }
 
   private near(x: number, z: number): readonly Stone[] {
-    return this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NO_STONES;
+    return this.cells.get(Math.floor(x / CELL))?.get(Math.floor(z / CELL)) ?? NO_STONES;
   }
 
   /**
