@@ -14,7 +14,7 @@
  */
 import type { TrunkMesh } from "../src/tree-scan.js";
 import { buildScan } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 
 /** The most passes of moving crossing corners before the repair refuses the trunk. */
 export const RELAX_PASSES = 8;
@@ -35,9 +35,9 @@ const EDGES = [[0, 1], [1, 2], [2, 0]] as const;
 export function weld(positions: Float32Array): Uint32Array {
   const ids = new Map<string, number>(), out = new Uint32Array(positions.length / 3);
   for (let v = 0; v < out.length; v++) {
-    const key = `${at(positions, 3 * v)} ${at(positions, 3 * v + 1)} ${at(positions, 3 * v + 2)}`, id = ids.get(key);
+    const key = vertexAt(positions, v).join(" "), id = ids.get(key);
     out[v] = id === undefined ? ids.size : id;
-    ids.set(key, at(out, v));
+    ids.set(key, held(out[v], v, out.length));
   }
   return out;
 }
@@ -58,7 +58,7 @@ export function weld(positions: Float32Array): Uint32Array {
 export function dropBackToBack(indices: Uint32Array, w: Uint32Array): Uint32Array {
   const kept = new Map<string, number[]>(), dropped = new Set<number>();
   for (let t = 0; t < indices.length / 3; t++) {
-    const c = cornersOf(indices, t).map(v => at(w, v)), a = at(c, 0), b = at(c, 1), d = at(c, 2);
+    const c = cornersOf(indices, t).map(v => held(w[v], v, w.length)), a = held(c[0], 0, c.length), b = held(c[1], 1, c.length), d = held(c[2], 2, c.length);
     const against = [`${a} ${d} ${b}`, `${d} ${b} ${a}`, `${b} ${a} ${d}`].map(key => kept.get(key)).find(list => list !== undefined && list.length > 0);
     const partner = against?.pop(), mine = `${a} ${b} ${d}`, same = kept.get(mine);
     if (partner !== undefined) dropped.add(partner).add(t);
@@ -70,7 +70,12 @@ export function dropBackToBack(indices: Uint32Array, w: Uint32Array): Uint32Arra
 
 /** A triangle's three vertex indices. */
 function cornersOf(indices: Uint32Array, t: number): readonly number[] {
-  return [at(indices, 3 * t), at(indices, 3 * t + 1), at(indices, 3 * t + 2)];
+  return [0, 1, 2].map(c => { const k = 3 * t + c; return held(indices[k], k, indices.length); });
+}
+
+/** Vertex v's position, its three values. */
+function vertexAt(positions: Float32Array, v: number): readonly number[] {
+  return [0, 1, 2].map(a => { const k = 3 * v + a; return held(positions[k], k, positions.length); });
 }
 
 /**
@@ -99,12 +104,12 @@ export function trianglesCross(positions: Float32Array, indices: Uint32Array, w:
 }
 
 function edgeThrough(positions: Float32Array, w: Uint32Array, a: readonly number[], b: readonly number[]): boolean {
-  const pt = (v: number): readonly number[] => [at(positions, 3 * v), at(positions, 3 * v + 1), at(positions, 3 * v + 2)];
-  const corner = (k: number): readonly number[] => pt(at(b, k)), b0 = corner(0);
-  const n = cross(sub(corner(1), b0), sub(corner(2), b0)), welded = new Set(b.map(v => at(w, v)));
-  const side = (v: number): number => (welded.has(at(w, v)) ? 0 : dot(n, sub(pt(v), b0)));
+  const pt = (v: number): readonly number[] => vertexAt(positions, v);
+  const corner = (k: number): readonly number[] => pt(held(b[k], k, b.length)), b0 = corner(0);
+  const n = cross(sub(corner(1), b0), sub(corner(2), b0)), welded = new Set(b.map(v => held(w[v], v, w.length)));
+  const side = (v: number): number => (welded.has(held(w[v], v, w.length)) ? 0 : dot(n, sub(pt(v), b0)));
   return EDGES.some(([i, j]) => {
-    const p = at(a, i), q = at(a, j), dp = side(p), dq = side(q);
+    const p = held(a[i], i, a.length), q = held(a[j], j, a.length), dp = side(p), dq = side(q);
     // strictly opposite sides: an end on the plane is no crossing
     if (!(dp < 0 ? dq > 0 : dp > 0 && dq < 0)) return false;
     const x = lerp(pt(p), pt(q), dp / (dp - dq));
@@ -112,11 +117,11 @@ function edgeThrough(positions: Float32Array, w: Uint32Array, a: readonly number
   });
 }
 
-const sub = (p: readonly number[], q: readonly number[]): readonly number[] => p.map((v, k) => v - at(q, k));
-const dot = (p: readonly number[], q: readonly number[]): number => p.reduce((s, v, k) => s + v * at(q, k), 0);
-const lerp = (p: readonly number[], q: readonly number[], s: number): readonly number[] => p.map((v, k) => v + s * (at(q, k) - v));
+const sub = (p: readonly number[], q: readonly number[]): readonly number[] => p.map((v, k) => v - held(q[k], k, q.length));
+const dot = (p: readonly number[], q: readonly number[]): number => p.reduce((s, v, k) => s + v * held(q[k], k, q.length), 0);
+const lerp = (p: readonly number[], q: readonly number[], s: number): readonly number[] => p.map((v, k) => v + s * (held(q[k], k, q.length) - v));
 const cross = (p: readonly number[], q: readonly number[]): readonly number[] =>
-  [at(p, 1) * at(q, 2) - at(p, 2) * at(q, 1), at(p, 2) * at(q, 0) - at(p, 0) * at(q, 2), at(p, 0) * at(q, 1) - at(p, 1) * at(q, 0)];
+  [held(p[1], 1, p.length) * held(q[2], 2, q.length) - held(p[2], 2, p.length) * held(q[1], 1, q.length), held(p[2], 2, p.length) * held(q[0], 0, q.length) - held(p[0], 0, p.length) * held(q[2], 2, q.length), held(p[0], 0, p.length) * held(q[1], 1, q.length) - held(p[1], 1, p.length) * held(q[0], 0, q.length)];
 
 /**
  * Every pair of triangles that cross (trianglesCross), found among the triangles sharing a cube of the
@@ -134,7 +139,7 @@ export function crossings(mesh: TrunkMesh, w: Uint32Array): number[][] {
   const table = buildScan("repair", mesh).hash, partners = new Map<number, Set<number>>();
   table.keys.forEach((_, s) => {
     // the hash lists each cube's triangles in ascending order, so t < u for every u after t
-    const list = [...table.items.subarray(at(table.start, s), at(table.end, s))];
+    const list = [...table.items.subarray(held(table.start[s], s, table.start.length), held(table.end[s], s, table.end.length))];
     list.forEach((t, p) => {
       for (const u of list.slice(p + 1)) {
         if (!trianglesCross(mesh.positions, mesh.indices, w, t, u)) continue;
@@ -163,10 +168,10 @@ export function crossings(mesh: TrunkMesh, w: Uint32Array): number[][] {
  *   Float32Array: the new positions; the ones given are not changed.
  */
 export function relax(positions: Float32Array, indices: Uint32Array, w: Uint32Array, pairs: readonly (readonly number[])[]): Float32Array {
-  const moved = new Set(pairs.flat().flatMap(t => cornersOf(indices, t).map(v => at(w, v)))), ring = new Map<number, Set<number>>();
+  const moved = new Set(pairs.flat().flatMap(t => cornersOf(indices, t).map(v => held(w[v], v, w.length)))), ring = new Map<number, Set<number>>();
   // each position number's position, three values a number (a later vertex at it writes the same values)
   const spot: number[] = [];
-  for (let v = 0; v < w.length; v++) for (let a = 0; a < 3; a++) spot[3 * at(w, v) + a] = at(positions, 3 * v + a);
+  for (let v = 0; v < w.length; v++) for (let a = 0; a < 3; a++) { const k = 3 * v + a; spot[3 * held(w[v], v, w.length) + a] = held(positions[k], k, positions.length); }
   const link = (a: number, b: number): void => {
     if (!moved.has(a)) return;
     const r = ring.get(a);
@@ -174,13 +179,13 @@ export function relax(positions: Float32Array, indices: Uint32Array, w: Uint32Ar
     else r.add(b);
   };
   for (let t = 0; t < indices.length / 3; t++) {
-    const c = cornersOf(indices, t).map(v => at(w, v));
-    for (const [i, j] of EDGES) { link(at(c, i), at(c, j)); link(at(c, j), at(c, i)); }
+    const c = cornersOf(indices, t).map(v => held(w[v], v, w.length));
+    for (const [i, j] of EDGES) { link(held(c[i], i, c.length), held(c[j], j, c.length)); link(held(c[j], j, c.length), held(c[i], i, c.length)); }
   }
-  const mean = new Map([...ring].map(([id, r]) => [id, [0, 1, 2].map(a => [...r].reduce((s, n) => s + at(spot, 3 * n + a), 0) / r.size)]));
+  const mean = new Map([...ring].map(([id, r]) => [id, [0, 1, 2].map(a => [...r].reduce((s, n) => { const k = 3 * n + a; return s + held(spot[k], k, spot.length); }, 0) / r.size)]));
   const out = Float32Array.from(positions);
   for (let v = 0; v < w.length; v++) {
-    const m = mean.get(at(w, v));
+    const m = mean.get(held(w[v], v, w.length));
     if (m !== undefined) out.set(m, 3 * v);
   }
   return out;
@@ -201,9 +206,9 @@ export function relax(positions: Float32Array, indices: Uint32Array, w: Uint32Ar
 export function requireManifold(indices: Uint32Array, w: Uint32Array): void {
   const walked = new Set<string>();
   for (let t = 0; t < indices.length / 3; t++) {
-    const c = cornersOf(indices, t).map(v => at(w, v));
+    const c = cornersOf(indices, t).map(v => held(w[v], v, w.length));
     for (const [i, j] of EDGES) {
-      const edge = `${at(c, i)} to ${at(c, j)}`;
+      const edge = `${held(c[i], i, c.length)} to ${held(c[j], j, c.length)}`;
       if (walked.has(edge)) throw new Error(`TRUNK_REPAIR: the edge from position ${edge} is walked twice`);
       walked.add(edge);
     }
@@ -228,7 +233,10 @@ export function repairTrunk(mesh: TrunkMesh): TrunkMesh {
   const w = weld(mesh.positions), indices = dropBackToBack(mesh.indices, w);
   let out = { positions: mesh.positions, normals: mesh.normals, uvs: mesh.uvs, indices }, pairs = crossings(out, w);
   for (let pass = 0; pairs.length > 0; pass++) {
-    if (pass === RELAX_PASSES) throw new Error(`TRUNK_REPAIR: ${pairs.length} pairs of triangles still cross after ${RELAX_PASSES} passes, the first ${at(at(pairs, 0), 0)} and ${at(at(pairs, 0), 1)}`);
+    if (pass === RELAX_PASSES) {
+      const first = held(pairs[0], 0, pairs.length);
+      throw new Error(`TRUNK_REPAIR: ${pairs.length} pairs of triangles still cross after ${RELAX_PASSES} passes, the first ${held(first[0], 0, first.length)} and ${held(first[1], 1, first.length)}`);
+    }
     out = { ...out, positions: relax(out.positions, indices, w, pairs) };
     pairs = crossings(out, w);
   }
