@@ -474,8 +474,10 @@ export function mayHoldWood(s: TreeShape, x: number, y: number, z: number, whisk
  * and the normal from the point toward it, so a point pushed along the normal by (clearance - dist)
  * comes out of the wall. On the footprint (not steep), and on a wall's very edge, the distance is 0
  * and the normal +x, no direction being toward the point. The distance is that to a set of squares,
- * or to the edge of one, so two points t apart read distances at most t apart (nearestSquare). Leaves
- * hit alone, dist Infinity, off the contact grid or where there is none. Of walls exactly as near,
+ * or to the edge of one, so two points on the contact grid t apart read distances at most t apart
+ * (nearestSquare). Off the grid there is no reading at all: hit is left alone, dist Infinity, there
+ * and where there is no wall, so the bound holds only between points on the grid, whose margin keeps
+ * every wall some 32 units from its edge. Of walls exactly as near,
  * the one hit already holds is kept.
  *
  * Args:
