@@ -6,10 +6,8 @@
  */
 import { describe, expect, test } from "vitest";
 import { columnMarks, isMarked, nearestSquare, newSquareHit, type ColumnMarks } from "../src/tree-shape.js";
-import { held } from "../src/util.js";
+import { held, type Uniform } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
-
-type Uniform = () => number;
 
 /** An n x n mask: a few cells marked, or a random share of them up to 0.4. */
 function randomMask(rng: Uniform, n: number): Uint8Array {
