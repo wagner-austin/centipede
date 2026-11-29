@@ -53,9 +53,10 @@ function plateCanvas(seed: number): HTMLCanvasElement {
   mark(0.5 + 0.09, 0.9, 0.035, 0.03, 0.7, 0);
   mark(0.5 + 0.43, 0.55, 0.02, 0.2, 0.3, 0);
   g.fillStyle = rgba(CREAM, 0.25); g.fillRect(n * 0.49, n * 0.15, n * 0.02, n * 0.75);
-  const rim = g.createLinearGradient(0, 0, 0, n * 0.16);
+  // the dark margin fades out over its own depth, so one depth sets both its fade and its extent
+  const margin = n * 0.16, rim = g.createLinearGradient(0, 0, 0, margin);
   rim.addColorStop(0, "rgba(10,12,24,0.75)"); rim.addColorStop(1, "rgba(10,12,24,0)");
-  g.fillStyle = rim; g.fillRect(0, 0, n, n * 0.16);
+  g.fillStyle = rim; g.fillRect(0, 0, n, margin);
   g.fillStyle = "#0c0e18";
   g.beginPath(); g.ellipse(n * 0.5, n * 0.07, n * 0.035, n * 0.014, 0, 0, TURN); g.fill();
   for (let i = 0; i < 1500; i++) {
@@ -393,6 +394,7 @@ export function buildModel(scene: THREE.Scene): Model {
     normalMap: canvasTexture(normalCanvas(plate, CUTICLE_RELIEF), false), normalScale: new THREE.Vector2(1, 1),
     roughnessMap: canvasTexture(roughnessCanvas(plate), false), roughness: 1,
     clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.6 }), PLATES);
+  tergites.name = "tergites";
   const c = new THREE.Color();
   for (let k = 0; k < PLATES; k++) tergites.setColorAt(k, plateTint(k, c));
   const sternites = instanced(plateGeometry({ n: 3, rim: 0.4, dome: 0.6, under: 0.6, shear: 0, arch: 0 }),
