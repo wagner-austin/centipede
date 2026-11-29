@@ -11,16 +11,22 @@
  * done a piece per frame, nearest first, so walking never stalls on it.
  *
  * Every obstacle a chunk holds is kept at least half the gap from its sides, so two obstacles in
- * neighbouring chunks always leave a gap the centipede fits through, as two in one chunk do.
+ * neighbouring chunks always leave a gap the centipede fits through, as two in one chunk do. Nothing a
+ * chunk places stands on any tree's bark (tree-layout.ts), and a chunk a tree
+ * partly covers holds that much less, so its free floor is no more crowded than open floor.
  */
 import * as THREE from "three";
+import { gravelMaterial, limitGravel } from "./gravel-detail.js";
 import { canvasTexture } from "./canvas.js";
 import { litterCanvas, litterGeometry, LITTER_TINTS } from "./litter.js";
 import { grassMaterial, grassMesh, seedlingModels, type Grass, type SeedlingSet, type Tuft } from "./flora.js";
 import { rockEnvelope, rockGeometry, trianglesAt, type Obstacle } from "./rocks.js";
-import { StoneField, stoneShape, type Stone, type StoneShape } from "./stones.js";
-import { fromStart } from "./start.js";
+import type { Ground } from "./ground.js";
+import { startGap, type StartPose } from "./start.js";
+import { WALL_CLEARANCE } from "./steering.js";
+import { stoneShape, type Stone, type StoneShape } from "./stones.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
+import { newWallHit } from "./tree-shape.js";
 import { at, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
@@ -32,6 +38,10 @@ const SOLID = 1;         // a 3 x 3 block climbable: the centipede is never more
 const wrapIndex = (i: number): number => ((i % PER_SIDE) + PER_SIDE) % PER_SIDE;
 const keyOf = (ci: number, cj: number): string => `${ci},${cj}`;
 const UP = new THREE.Vector3(0, 1, 0);
+/** How far beyond its own radius a stone, or a grass tuft, keeps from any tree's bark. */
+const STONE_TREE_GAP = 0.45, TUFT_TREE_GAP = 0.3;
+/** The share of a chunk a tree leaves free is read on a grid this many cells a side (2.5 units apart). */
+export const FREE_GRID = 10;
 
 /** Two low stones set just ahead of where the centipede starts: world x, z and which stone shape. */
 export const START_STONES = [[0.25, 3.2, 5], [-0.4, 6.6, 11]] as const;
@@ -47,6 +57,8 @@ export interface ChunkPlan {
   readonly rng: Uniform;
   readonly ox: number;
   readonly oz: number;
+  /** The share of its floor outside every tree's bark, which scales how much it holds. */
+  readonly free: number;
   readonly obstacles: readonly (PlannedRock | PlannedStem)[];
   readonly stones: readonly PlannedStone[];
   readonly seedlings: readonly PlannedStem[];
@@ -80,8 +92,13 @@ export interface ChunkStats { built: number; unloaded: number; solidBuilt: numbe
 export class ChunkField {
   private readonly scene: THREE.Scene;
   private readonly rocks: Obstacle[];
-  readonly ground = new StoneField();
+  readonly ground: Ground;
+  /** How far a point is from this game's starting body. */
+  private readonly fromStart: (x: number, z: number) => number;
+  private readonly hit = newWallHit();
   private readonly gap: number;
+  /** How far an obstacle stands off a wall beyond its radius, so the head can pass between them. */
+  private readonly wallGap: number;
   private readonly edgeInset: number;
   private readonly seed: number;
   readonly chunks = new Map<string, Chunk>();
@@ -102,12 +119,18 @@ export class ChunkField {
    *   clearance (number): how far the head keeps outside an obstacle, which sets the gap two obstacles leave.
    *   bumpTex (THREE.Texture): the rocks' bump map.
    *   seed (number): which world: every chunk's layout is drawn from it and the chunk's place.
+   *   ground (Ground): soil, stones and trees: chunks add their stones to it and place nothing in a tree.
+   *   start (StartPose): where this game's centipede starts: nothing is placed on its body.
    */
-  constructor(scene: THREE.Scene, rocks: Obstacle[], clearance: number, bumpTex: THREE.Texture, seed: number) {
+  constructor(scene: THREE.Scene, rocks: Obstacle[], clearance: number, bumpTex: THREE.Texture, seed: number, ground: Ground, start: StartPose) {
     this.scene = scene;
     this.rocks = rocks;
+    this.ground = ground;
+    this.fromStart = startGap(start);
     this.seed = seed;
     this.gap = 2 * clearance + 0.25;
+    // the gap less one obstacle's clearance is the other's clearance and the spare; a wall's replaces it
+    this.wallGap = this.gap - clearance + WALL_CLEARANCE;
     this.edgeInset = this.gap / 2;
     const rng = seededRandom(20261126), noise = makeNoise3(7);
     this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0,
@@ -130,7 +153,7 @@ export class ChunkField {
     this.grass = grassMaterial();
     this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(litterCanvas(rng), true, 1), alphaTest: 0.5,
       side: THREE.DoubleSide, roughness: 0.8 }) };
-    this.grit = { geo: new THREE.DodecahedronGeometry(1, 0), mat: new THREE.MeshStandardMaterial({ roughness: 0.9 }) };
+    this.grit = { geo: new THREE.IcosahedronGeometry(1, 0), mat: gravelMaterial() };
   }
 
   /**
@@ -151,18 +174,28 @@ export class ChunkField {
     const inset = this.edgeInset;
     const obstacles: (PlannedRock | PlannedStem)[] = [], stones: PlannedStone[] = [], seedlings: PlannedStem[] = [], tufts: Tuft[] = [];
     // nothing stands on the starting body or just ahead of it
-    const startClear = (u: number, v: number, r: number): boolean => fromStart(wox + u, woz + v) >= r + this.gap / 2 + 0.4;
+    const startClear = (u: number, v: number, r: number): boolean => this.fromStart(wox + u, woz + v) >= r + this.gap / 2 + 0.4;
+    // nor on any tree's bark, by at least `margin` beyond its own radius
+    const treeClear = (u: number, v: number, r: number, margin: number): boolean =>
+      this.ground.trees.wall(ox + u, oz + v, false, this.hit).dist >= r + margin;
+    // and an obstacle leaves the head a way between it and a wall (bark too tall or steep to stand on), as
+    // between two obstacles: its own clearance and the wall's, with the same to spare
+    const wallClear = (u: number, v: number, r: number): boolean => this.ground.trees.wall(ox + u, oz + v, true, this.hit).dist >= r + this.wallGap;
     const gapClear = (u: number, v: number, r: number): boolean => !obstacles.some(o => Math.hypot(o.u - u, o.v - v) < o.r + r + this.gap);
     const inside = (u: number, v: number, r: number): boolean => u - r >= inset && v - r >= inset && u + r <= CHUNK - inset && v + r <= CHUNK - inset;
-    const placeable = (u: number, v: number, r: number): boolean => inside(u, v, r) && startClear(u, v, r) && gapClear(u, v, r);
+    const placeable = (u: number, v: number, r: number): boolean =>
+      inside(u, v, r) && startClear(u, v, r) && treeClear(u, v, r, this.gap / 2) && wallClear(u, v, r) && gapClear(u, v, r);
 
-    const nBoulders = 3 + Math.floor(rng() * 3);
+    // a tree's footprint takes its share of the chunk's floor and the chunk holds that much less, so
+    // every unit of free floor holds as many boulders, seedlings and stones as an open chunk's does
+    const free = this.freeShare(ox, oz), share = (n: number): number => Math.round(n * free);
+    const nBoulders = share(3 + Math.floor(rng() * 3));
     for (let tries = 0; obstacles.length < nBoulders && tries < 200; tries++) {
       const shape = Math.floor(rng() * this.boulders.length), scale = 0.7 + Math.pow(rng(), 2.2) * 1.6;
       const r = at(this.boulders, shape).rMax * scale, u = rng() * CHUNK, v = rng() * CHUNK, turn = rng() * Math.PI * 2;
       if (placeable(u, v, r)) obstacles.push({ kind: "rock", u, v, r, shape, scale, turn });
     }
-    const nSeedlings = 2 + Math.floor(rng() * 3);
+    const nSeedlings = share(2 + Math.floor(rng() * 3));
     for (let tries = 0; seedlings.length < nSeedlings && tries < 200; tries++) {
       const u = rng() * CHUNK, v = rng() * CHUNK, r = 0.07, model = Math.floor(rng() * this.seedlings.models.length);
       if (!placeable(u, v, r)) continue;
@@ -175,30 +208,47 @@ export class ChunkField {
         stones.push({ u: x - wox, v: z - woz, r: at(this.stoneModels, shape).rMax, shape });
       }
     }
-    const nStones = stones.length + 8 + Math.floor(rng() * 5);
+    const nStones = stones.length + share(8 + Math.floor(rng() * 5));
     for (let tries = 0; stones.length < nStones && tries < 400; tries++) {
       const shape = Math.floor(rng() * this.stoneModels.length), r = at(this.stoneModels, shape).rMax;
       const u = rng() * CHUNK, v = rng() * CHUNK;
       if (u - r < 0.1 || v - r < 0.1 || u + r > CHUNK - 0.1 || v + r > CHUNK - 0.1) continue;
-      if (fromStart(wox + u, woz + v) < r + 0.45) continue;
+      if (this.fromStart(wox + u, woz + v) < r + 0.45) continue;
+      if (!treeClear(u, v, r, STONE_TREE_GAP)) continue;
       if (stones.some(s => Math.hypot(s.u - u, s.v - v) < s.r + r + 0.15)) continue;
       if (obstacles.some(o => Math.hypot(o.u - u, o.v - v) < o.r + r + (o.kind === "stem" ? 0.2 : 0.3))) continue;
       stones.push({ u, v, r, shape });
     }
-    // grass: tufts at the foot of every boulder, and patches scattered between
+    // grass: tufts at the foot of every boulder, and patches scattered between, each kept only where it
+    // stands TUFT_TREE_GAP off every tree's bark. A boulder already stands half the gap off it, so a tuft
+    // at its foot reaches the bark only round the largest boulders, and none did in 30,000 chunks round
+    // trees: the one rule for both kinds is what the scattered patches, which often meet bark, test
+    const grow = (tuft: Tuft): void => { if (treeClear(tuft.x, tuft.z, tuft.r, TUFT_TREE_GAP)) tufts.push(tuft); };
     for (const o of obstacles) {
       if (o.kind !== "rock") continue;
       for (let k = 3 + Math.floor(rng() * 3); k > 0; k--) {
         const a = rng() * Math.PI * 2, d = o.r * (0.85 + rng() * 0.25);
-        tufts.push({ x: o.u + Math.cos(a) * d, z: o.v + Math.sin(a) * d, r: 0.18 + rng() * 0.22, n: 26 + Math.floor(rng() * 30), h: 0.7 + rng() * 0.7 });
+        grow({ x: o.u + Math.cos(a) * d, z: o.v + Math.sin(a) * d, r: 0.18 + rng() * 0.22, n: 26 + Math.floor(rng() * 30), h: 0.7 + rng() * 0.7 });
       }
     }
     for (let k = 14 + Math.floor(rng() * 11); k > 0; k--) {
       const u = rng() * CHUNK, v = rng() * CHUNK;
-      if (fromStart(wox + u, woz + v) < 0.8) continue;
-      tufts.push({ x: u, z: v, r: 0.2 + rng() * 0.35, n: 30 + Math.floor(rng() * 40), h: 0.8 + rng() * 0.9 });
+      if (this.fromStart(wox + u, woz + v) < 0.8) continue;
+      grow({ x: u, z: v, r: 0.2 + rng() * 0.35, n: 30 + Math.floor(rng() * 40), h: 0.8 + rng() * 0.9 });
     }
-    return { rng, ox, oz, obstacles, stones, seedlings, tufts };
+    return { rng, ox, oz, free, obstacles, stones, seedlings, tufts };
+  }
+
+  /**
+   * The share of the chunk with corner (ox, oz) outside every tree's bark, read at the
+   * middles of a FREE_GRID by FREE_GRID grid of its cells: 1 for a chunk no tree reaches.
+   */
+  private freeShare(ox: number, oz: number): number {
+    let free = 0;
+    for (let i = 0; i < FREE_GRID; i++) for (let j = 0; j < FREE_GRID; j++) {
+      if (this.ground.trees.wall(ox + ((i + 0.5) * CHUNK) / FREE_GRID, oz + ((j + 0.5) * CHUNK) / FREE_GRID, false, this.hit).dist > 0) free++;
+    }
+    return free / (FREE_GRID * FREE_GRID);
   }
 
   /** Build chunk (ci, cj), add it to the scene and its obstacles to the shared list. */
@@ -291,6 +341,7 @@ export class ChunkField {
     }
     grit.receiveShadow = true;
     grit.computeBoundingSphere();
+    limitGravel(grit, CHUNK);
     group.add(grit);
     chunk.disposables.push(grit);
 
@@ -305,7 +356,7 @@ export class ChunkField {
   private solidifyOne(chunk: Chunk): boolean {
     const st = chunk.stones.find(x => !x.record);
     if (!st) return false;
-    st.record = this.ground.add(at(this.stoneModels, st.shape).grids, st.x, st.y, st.z);
+    st.record = this.ground.stones.add(at(this.stoneModels, st.shape).grids, st.x, st.y, st.z);
     this.stats.solidBuilt++;
     return true;
   }
@@ -314,7 +365,7 @@ export class ChunkField {
     this.scene.remove(chunk.group);
     for (const d of chunk.disposables) d.dispose();
     for (const o of chunk.obstacles) this.rocks.splice(this.rocks.indexOf(o), 1);
-    for (const st of chunk.stones) if (st.record) this.ground.remove(st.record);
+    for (const st of chunk.stones) if (st.record) this.ground.stones.remove(st.record);
     this.chunks.delete(keyOf(chunk.ci, chunk.cj));
     this.stats.unloaded++;
   }
@@ -375,7 +426,7 @@ export class ChunkField {
       for (const t of chunk.tufts) { t.x += dx; t.z += dz; }
       this.chunks.set(keyOf(chunk.ci, chunk.cj), chunk);
     }
-    this.ground.shift(dx, dz);
+    this.ground.stones.shift(dx, dz);
     this.stats.shifts++;
   }
 

@@ -42,6 +42,14 @@ export function segWidth(i: number): number {
 /** How much longer walking leg i is than the first: 1 at the front, 1.75 at the back. */
 export function legScale(i: number): number { return 1 + 0.75 * Math.pow(i / (WALKING - 1), 1.15); }
 
+/**
+ * The farthest any part of a walking leg can lie, across the ground, from its segment's centre: its
+ * hip lies within the trunk's widest half-width, and the longest leg's articles laid out straight
+ * reach no further than their lengths together.
+ */
+export const LEG_SPAN = Math.max(...Array.from({ length: SEGMENTS }, (_, i) => segWidth(i)))
+  + (LEG.femur + LEG.tibia + LEG.tarsus + LEG.tip) * legScale(WALKING - 1);
+
 /** Arc length from the head back to segment i's middle. */
 export function segS(i: number): number { return HEAD_TO_SEG0 + i * SPACING; }
 

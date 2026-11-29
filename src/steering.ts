@@ -5,11 +5,15 @@
  *  - the player: a wanted heading and speed from the joystick or keys, steered toward at the rate
  *    the legs can follow.
  * Either way the head may never come inside an obstacle's clearance ring or onto its own body. Low
- * stones are not obstacles: the centipede walks over them. The world has no edge (it wraps round),
- * so neither driver is ever held in.
+ * stones are not obstacles: the centipede walks over them. A tree's bark too tall or steep to stand on
+ * is wall, kept WALL_CLEARANCE off; walkable bark is walked over like a stone. The world
+ * has no edge (it wraps round), so neither driver is ever held in.
  */
+import { LEG_SPAN } from "./dimensions.js";
 import type { Obstacle } from "./rocks.js";
 import type { Point2 } from "./trail.js";
+import type { TreeLayout } from "./tree-layout.js";
+import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
 
@@ -25,6 +29,36 @@ export const DRIVEN_WALK = 1.35;
 export const AUTO_DASH = 4.5, DRIVEN_DASH = 5.2;
 export const REAR_CREEP = 0.6;         // top speed while reared, as a share of the walk
 const SELF_CLEAR = 0.42;         // the head never comes closer than this to a segment's spine
+/**
+ * The head's path keeps this far off a wall: a trunk's bark rises far above the knees,
+ * so the body stays further off it than any leg reaches (LEG_SPAN), and so every segment does, lying
+ * on the path; the slack covers a segment drawn on the chord between two of the path's points.
+ */
+export const WALL_CLEARANCE = LEG_SPAN + 0.05;
+/**
+ * A wall is steered from as a circle this wide touching it at its nearest point: wide enough that a
+ * straight face reads as straight over the head's look-ahead.
+ */
+export const WALL_CIRCLE = 40;
+/**
+ * How near WALL_CLEARANCE a pushed head counts as on it, in world units. A push sets the head exactly
+ * WALL_CLEARANCE off its nearest wall, but the distance read back from the pushed point is rounded: a
+ * world coordinate up to 1000 has an ulp of 1.1e-13, so the reading can fall 2.2e-15 short, and a push
+ * by that much moves nothing, so without this the pushes ran on to WALL_PASSES for every such head
+ * (1500 of 5971 heads stepped in from clear round the world's trunks, 2026-11-29). This is ten thousand
+ * times that rounding and twenty million times under the bark oracle's 0.02.
+ */
+export const WALL_ROUNDING = 1e-9;
+/**
+ * Pushes off walls in turn, for a head in a concave corner of a trunk: each push sets the head
+ * WALL_CLEARANCE off its nearest wall and may bring it inside another's, and the pushes stop as soon as
+ * it is clear of every wall (to WALL_ROUNDING). Round the world's four trunks, of 20,000 heads each a
+ * step of up to half a unit in from where it was clear, 19,940 needed one push and the most needed 16,
+ * in narrow wedges of bark (measured 2026-11-29); tests/steering-walls.test.ts holds every one of them
+ * clear before the pushes run out. A head is only ever a step in, being constrained every frame: a slot
+ * of bark narrower than twice the clearance holds no clear point, and no clear head can step into one.
+ */
+export const WALL_PASSES = 64;
 
 /** What the autopilot or the player is doing. */
 export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }
@@ -71,6 +105,10 @@ export class Steering {
   contacts = 0;
   /** Frames the hard limit had to push the head off its own body. */
   selfContacts = 0;
+  /** Times the hard limit had to push the head out of a wall's clearance. */
+  wallContacts = 0;
+  private readonly trees: TreeLayout;
+  private readonly hit = newWallHit();
   private follow: Follow | null = null;
   private lastFollowed: Obstacle | null = null;
   private check: Check = { t: 0, x: 0, z: 0, expected: 0 };
@@ -84,10 +122,12 @@ export class Steering {
    *
    * Args:
    *   rocks (readonly Obstacle[]): what the head must keep clear of.
+   *   trees (TreeLayout): the world's trees, whose walls (bark too tall or steep to stand on) the head
+   *     must keep clear of.
    *   rng (Uniform): the autopilot's draws in [0, 1), each a chance taken when the draw is under it:
    *     pause or dash, follow a rock or not, how long, and which way to turn round.
    */
-  constructor(rocks: readonly Obstacle[], rng: Uniform) { this.rocks = rocks; this.rng = rng; }
+  constructor(rocks: readonly Obstacle[], trees: TreeLayout, rng: Uniform) { this.rocks = rocks; this.trees = trees; this.rng = rng; }
 
   /** Move the wedge check's reference point with the world when it wraps round. */
   shift(dx: number, dz: number): void { this.check.x += dx; this.check.z += dz; }
@@ -146,6 +186,14 @@ export class Steering {
     return -side * urgency * 4 * weight;
   }
 
+  /** The turn contribution steering away from the nearest wall, read as a wide circle touching it there. */
+  private avoidWall(x: number, z: number, heading: number, weight: number): number {
+    const w = this.trees.wall(x, z, true, this.hit);
+    // no tree near: no edge point to read
+    if (w.dist === Infinity) return 0;
+    return this.avoid(x, z, heading, w.x - w.nx * WALL_CIRCLE, w.z - w.nz * WALL_CIRCLE, WALL_CIRCLE + WALL_CLEARANCE, weight);
+  }
+
   /**
    * The turn rate for the head, never tighter than the legs can follow.
    *
@@ -176,6 +224,7 @@ export class Steering {
     let turn = 3.4 * diff;
     // a little of the autopilot's caution, so it bends round a boulder rather than scraping it
     for (const r of this.rocks) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 0.3);
+    turn += this.avoidWall(x, z, heading, 0.3);
     for (const p of body.slice(6)) turn += this.avoid(x, z, heading, p.x, p.z, 0.95, 0.5);
     return turn;
   }
@@ -236,6 +285,7 @@ export class Steering {
     }
 
     for (const r of this.rocks) if (follow?.rock !== r) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 1);
+    turn += this.avoidWall(x, z, heading, 1);
     for (const p of body.slice(6)) turn += this.avoid(x, z, heading, p.x, p.z, 0.95, 0.7);
     this.hugging = follow ? 1 : 0;
     return turn;
@@ -263,6 +313,13 @@ export class Steering {
       const nx = dx / d, nz = dz / d;
       pos.x = r.x + nx * min; pos.z = r.z + nz * min;
       h = slide(h, nx, nz);
+    }
+    for (let k = 0; k < WALL_PASSES; k++) {
+      const w = this.trees.wall(pos.x, pos.z, true, this.hit);
+      if (w.dist >= WALL_CLEARANCE - WALL_ROUNDING) break;
+      this.wallContacts++;
+      pos.x += w.nx * (WALL_CLEARANCE - w.dist); pos.z += w.nz * (WALL_CLEARANCE - w.dist);
+      h = slide(h, w.nx, w.nz);
     }
     for (const p of body.slice(5)) {
       const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz);

@@ -2,14 +2,17 @@
  * The house centipede's two pairs of feelers: the antennae, longer than the body and never still
  * (each sweeps and flicks, and a wave runs out along it to the tip, faster when the animal stops to
  * feel about), and the ultimate legs, trailing far behind it like a second pair of antennae. Both
- * are chains of thin articles posed every frame, kept off the ground and the rocks.
+ * are chains of thin articles posed every frame, kept off the ground, the rocks and the trees.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "./dimensions.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
-import type { StoneField } from "./stones.js";
+import type { Ground } from "./ground.js";
 import type { Pose } from "./trail.js";
+import { SCALE } from "./tree-layout.js";
+import { newBarkHit } from "./bark-nearest.js";
+import { GRID_RES, METRE, newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { at, setBone, smoothstep } from "./util.js";
 
@@ -20,9 +23,30 @@ const FEEL = 1.8;                   // a rock this close to the head draws an an
 const POINT_EVERY = 4;              // every 4th article's end is kept as a touch point
 export const ANTENNA_POINTS = 2 * ANTENNA_ARTICLES / POINT_EVERY;
 
-/** Lift a point to clear the ground and any of the rocks by gap. */
-function clear(ground: StoneField, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
+const _hit = newWallHit(), _bark = newBarkHit();
+
+/**
+ * How near bark is looked for round a feeler point once the contact grid has kept it clear: the grid's
+ * widest cell (GRID_RES at the largest SCALE, 1.17 units). The grid is sampled at cell middles, so the
+ * bark it misses lies within its cell, where bark rises from the soil beside a wall (measured on the
+ * contact sweep: antenna points up to 0.1 units in, all within 0.81 of a wall cell).
+ */
+export const BARK_REACH = GRID_RES * SCALE.hi * METRE;
+
+/**
+ * Keep a point clear by gap: slid off a wall (bark too tall or steep to stand on, which no feeler
+ * reaches over), lifted over the ground (soil, stone or walkable bark) and any of the rocks, then
+ * moved out along the bark's own way out of any bark the grid missed, read from the trees' meshes.
+ */
+function clear(ground: Ground, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
+  const w = ground.trees.wall(p.x, p.z, true, _hit);
+  if (w.dist < gap) { p.x += w.nx * (gap - w.dist); p.z += w.nz * (gap - w.dist); }
   p.y = Math.max(p.y, ground.surface(p.x, p.z) + gap, ...rocks.map(r => rockTopAt(r, p.x, p.z) + gap));
+  const b = ground.trees.woodNearest(p.x, p.y, p.z, BARK_REACH, _bark);
+  if (b.gap !== Infinity) {
+    const out = Math.max(0, gap - b.gap);
+    p.x += b.nx * out; p.y += b.ny * out; p.z += b.nz * out;
+  }
 }
 
 const nearRocks = (rocks: readonly Obstacle[], x: number, z: number): Obstacle[] =>

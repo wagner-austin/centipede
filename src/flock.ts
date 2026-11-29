@@ -12,6 +12,7 @@ import { Butterfly, type Host, type PlateClaims } from "./butterfly.js";
 import { SPECIES, SpeciesId, type Species } from "./species.js";
 import { emptyCounts, type CollectionStore } from "./store.js";
 import type { Point2 } from "./trail.js";
+import { newWallHit } from "./tree-shape.js";
 import { at, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 import type { World } from "./world.js";
@@ -36,6 +37,7 @@ export class Flock implements PlateClaims {
   private readonly onCatch: OnCatch;
   private readonly store: CollectionStore;
   private readonly rng: Uniform;
+  private readonly hit = newWallHit();
   readonly counts: Record<SpeciesId, number>;
   readonly companions: Butterfly[];
   wild: Butterfly[] = [];
@@ -87,10 +89,11 @@ export class Flock implements PlateClaims {
 
   /**
    * A new wild one somewhere round the centipede: at first anywhere in range, later out ahead or to
-   * the side, where the centipede is going, so it comes upon them. Never on a boulder.
+   * the side, where the centipede is going, so it comes upon them. Never on a boulder or on bark too
+   * tall or steep to stand on.
    *
    * Returns:
-   *   Butterfly | null: the new one, or null when twelve tries all fell on rocks.
+   *   Butterfly | null: the new one, or null when twelve tries all fell on rocks or walls.
    */
   spawn(start: boolean): Butterfly | null {
     const tr = this.bug.trail, h = tr.head;
@@ -100,6 +103,7 @@ export class Flock implements PlateClaims {
       const d = near + this.rng() * (SPAWN_FAR - near);
       const x = h.x + Math.sin(a) * d, z = h.z + Math.cos(a) * d;
       if (this.world.rocks.some(r => Math.hypot(r.x - x, r.z - z) < r.r + 0.6)) continue;
+      if (this.world.ground.trees.wall(x, z, true, this.hit).dist < 0.6) continue;
       const b = this.spawnAt(x, z, this.pickSpecies());
       this.wild.push(b);
       return b;

@@ -4,8 +4,8 @@
  */
 import * as THREE from "three";
 import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
+import type { Ground } from "./ground.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
-import type { StoneField } from "./stones.js";
 import type { StartPose } from "./start.js";
 import { Trail, newPose, poseMatrix, type Pose } from "./trail.js";
 import { at } from "./util.js";
@@ -14,7 +14,7 @@ const NEAR_ROCKS = 4.5;    // boulders and stems this far from the body's middle
 
 export class Body {
   readonly trail: Trail;
-  readonly ground: StoneField;
+  readonly ground: Ground;
   readonly rocks: readonly Obstacle[];
   readonly segPoses: Pose[] = Array.from({ length: SEGMENTS }, newPose);
   readonly segMats: THREE.Matrix4[] = Array.from({ length: SEGMENTS }, () => new THREE.Matrix4());
@@ -29,11 +29,11 @@ export class Body {
    * A body lying straight behind its head.
    *
    * Args:
-   *   ground (StoneField): soil and stones.
+   *   ground (Ground): soil, stones and trees.
    *   rocks (readonly Obstacle[]): the obstacles, shared with the world.
    *   start (StartPose): where the head is and which way it faces.
    */
-  constructor(ground: StoneField, rocks: readonly Obstacle[], start: StartPose) {
+  constructor(ground: Ground, rocks: readonly Obstacle[], start: StartPose) {
     this.ground = ground;
     this.rocks = rocks;
     this.trail = new Trail(start.x, start.z, start.heading, ground);
@@ -69,13 +69,16 @@ export class Body {
     for (const r of this.rocks) if (Math.hypot(r.x - mid.x, r.z - mid.z) - r.r < NEAR_ROCKS) this.nearRocks.push(r);
   }
 
-  /** Whether p is under the soil, a stone or a nearby boulder's top (within a whisker). */
+  /** Whether p is under the soil, a stone, walkable bark or a nearby boulder's top (within a whisker), or in the wood. */
   under(p: THREE.Vector3): boolean {
-    if (p.y < this.ground.surface(p.x, p.z) + 0.006) return true;
+    if (this.ground.inside(p, 0.006)) return true;
     return this.nearRocks.some(r => p.y < rockTopAt(r, p.x, p.z) + 0.006);
   }
 
-  /** Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. */
+  /**
+   * Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. Walls
+   * (the trees' bark) need no slide: the head keeps WALL_CLEARANCE off them, farther than any leg reaches.
+   */
   offRocks(p: THREE.Vector3): void {
     for (const r of this.nearRocks) {
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;

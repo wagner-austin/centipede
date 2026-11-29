@@ -1,7 +1,8 @@
 /**
  * The invariants a walk keeps, measured once a frame into the statistics: every number finite, no
- * knee over a neighbouring plate, feet on the surface and out of rocks, no leg inside the ground, the
- * body clear of boulders and its belly above the surface, and the head off its own body.
+ * knee over a neighbouring plate, feet on the surface and out of rocks, no leg inside the ground or a
+ * tree's bark, the body clear of boulders and walls and its belly above the surface, and the head off
+ * its own body.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
@@ -10,11 +11,13 @@ import type { Leg } from "./gait.js";
 import { rockTopAt } from "./rocks.js";
 import type { BugStats } from "./stats.js";
 import type { Stone } from "./stones.js";
+import { newWallHit } from "./tree-shape.js";
 
 const _v = new THREE.Vector3();
+const _hit = newWallHit();
 
 /** The belly's sample points in a segment's frame, scaled by its half-width w. */
-const bellyPoints = (w: number): readonly [number, number, number][] => {
+export const bellyPoints = (w: number): readonly [number, number, number][] => {
   const belly = BODY.sterniteY - BODY.sterniteHalfThick * 0.6;
   return [[0, belly, 0], [0, belly, 0.15], [0, belly, -0.15], [0.65 * w, belly + 0.015, 0], [-0.65 * w, belly + 0.015, 0]];
 };
@@ -50,14 +53,14 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
       s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);
       if (leg.knee.y < rockTopAt(r, leg.knee.x, leg.knee.z)) s.kneeInRock++;
     }
-    // femur and tibia sampled along their length: none of it may be inside soil or stone
+    // femur and tibia sampled along their length: none of it may be inside soil, stone or bark
     const inside = [0.35, 0.7, 1].some(f =>
-      _v.lerpVectors(leg.hip, leg.knee, f).y < g.surface(_v.x, _v.z) - 0.005
-      || _v.lerpVectors(leg.knee, leg.ankle, f).y < g.surface(_v.x, _v.z) - 0.005);
+      g.inside(_v.lerpVectors(leg.hip, leg.knee, f), -0.005) || g.inside(_v.lerpVectors(leg.knee, leg.ankle, f), -0.005));
     if (inside) s.legInSurface++;
   }
-  for (const p of body.segPoses) for (const r of body.rocks) {
-    s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28);
+  for (const p of body.segPoses) {
+    for (const r of body.rocks) s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28);
+    s.minBodyWall = Math.min(s.minBodyWall, g.trees.wall(p.x, p.z, true, _hit).dist);
   }
   // the belly (sternites) and the sides of the plates must stay above soil and stone
   let depth = 0;
@@ -69,7 +72,7 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
   }
   s.maxBellyDepth = Math.max(s.maxBellyDepth, depth);
   if (depth > 0.01) s.bellyClip++;
-  const stone = g.stoneAt(tr.head.x, tr.head.z);
+  const stone = g.stones.stoneAt(tr.head.x, tr.head.z);
   if (stone) {
     s.headOnStone++;
     if (stone !== lastStone) s.stonesClimbed++;

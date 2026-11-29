@@ -1,21 +1,26 @@
 /**
- * The forest floor: light and sky, a ground that is everywhere, and the chunks of boulders,
- * seedlings, stones, grass, grit and leaf litter made around the centipede as it goes (chunks.ts).
- * The world is WORLD_SIZE across and wraps round seamlessly (terrain.ts).
+ * The forest floor: light and sky, a ground that is everywhere, the chunks of boulders, seedlings,
+ * stones, grass, grit and leaf litter made around the centipede as it goes (chunks.ts), and the
+ * world's great scanned trees (tree-layout.ts, tree-field.ts), stood round the game's own start
+ * wherever this centipede starts. The world is WORLD_SIZE across and wraps round seamlessly
+ * (terrain.ts).
  */
 import * as THREE from "three";
 import { canvasTexture, paint } from "./canvas.js";
 import { CHUNK, ChunkField } from "./chunks.js";
+import { Ground } from "./ground.js";
+import { groundGeometry } from "./ground-mesh.js";
 import type { Obstacle } from "./rocks.js";
-import type { StoneField } from "./stones.js";
-import { TERRAIN_GLSL, glslFloat, wrapK } from "./terrain.js";
+import { ORIGIN_START, type StartPose } from "./start.js";
+import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
+import { TERRAIN_GLSL } from "./terrain.js";
+import { barkSet } from "./tree-bark.js";
+import { TreeField } from "./tree-field.js";
+import { SCANS, TreeLayout, placeTrees } from "./tree-layout.js";
 import type { Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 export const FOG_DENSITY = 0.012;      // light haze: about 6% at 20 m and 30% at 50 m
-const SOIL_TILE = 8;                   // metres per repeat of the soil texture (250 across the world)
-const GROUND_SPAN = 260;               // the ground mesh, re-centred under the camera's target
-const GROUND_CELLS = 312;              // so a cell is 1/30 of a chunk, and re-centring never shifts the grid
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
 
 /** The soil: a warm brown tile of damp and dry blotches, crumbs and rootlets, drawn so it repeats seamlessly. */
@@ -75,15 +80,6 @@ function soilCanvas(rng: Uniform): HTMLCanvasElement {
   return canvas;
 }
 
-/** Damp and dry patches over the soil, on the GPU: a sum of waves with whole cycles across the world. */
-const SOIL_SHADE_GLSL = `
-float soilShade(vec2 p) {
-  float damp = 0.6 * (0.7 * sin(${glslFloat(wrapK(0.18))} * p.x + 1.3) * sin(${glslFloat(wrapK(0.21))} * p.y + 0.4)
-      + 0.3 * sin(${glslFloat(wrapK(0.13))} * p.x - ${glslFloat(wrapK(0.16))} * p.y + 2.2))
-    + 0.25 * sin(${glslFloat(wrapK(0.6))} * p.x + 2.1) * sin(${glslFloat(wrapK(0.55))} * p.y + 0.9);
-  return clamp(0.92 + damp * 0.35, 0.6, 1.15);
-}
-`;
 
 /** The world as the rest of the game sees it. */
 export interface World {
@@ -91,7 +87,15 @@ export interface World {
   /** Every obstacle in the chunks that exist, shared with steering, legs and butterflies. */
   readonly rocks: Obstacle[];
   readonly chunks: ChunkField;
-  readonly ground: StoneField;
+  /** The trees as drawn, built round the centipede as it goes. */
+  readonly trees: TreeField;
+  /**
+   * When the trees' bark textures are in (tree-bark.ts's BarkSet), until which the bark draws black:
+   * null, or BARK_TEXTURE_FAILED naming every one that failed.
+   */
+  readonly barkLoaded: Promise<string | null>;
+  /** Soil, stones and trees: what everything touches. */
+  readonly ground: Ground;
   /** Keep the ground under the camera's target and the sky round the camera. */
   place(camera: THREE.Camera, focus: THREE.Vector3): void;
 }
@@ -103,11 +107,13 @@ export interface World {
  *   scene (THREE.Scene): where everything goes.
  *   renderer (THREE.WebGLRenderer): for the reflection environment and texture filtering.
  *   clearance (number): how far the head keeps outside an obstacle.
+ *   start (StartPose): where the centipede starts: the chunks place nothing on its body.
+ *   assets (string): where the page's static files are served from (Vite's BASE_URL): the bark's textures.
  *
  * Returns:
  *   World: the world.
  */
-export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number): World {
+export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string): World {
   const rng = seededRandom(20261126);
 
   // sky gradient, used as the reflection environment
@@ -166,9 +172,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   bumpTex.repeat.set(43, 43);
   const groundBump = canvasTexture(soil, false, 1);
   groundBump.wrapS = groundBump.wrapT = THREE.RepeatWrapping;
-  const groundGeo = new THREE.PlaneGeometry(GROUND_SPAN, GROUND_SPAN, GROUND_CELLS, GROUND_CELLS);
-  groundGeo.rotateX(-Math.PI / 2);
-  groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(groundGeo.getAttribute("position").count * 3).fill(1), 3));
+  const groundGeo = groundGeometry();
   const groundMat = new THREE.MeshStandardMaterial({ map: soilTex, bumpMap: groundBump, bumpScale: 2.2, roughness: 0.96, vertexColors: true });
   groundMat.onBeforeCompile = (shader): void => {
     shader.vertexShader = shader.vertexShader
@@ -179,7 +183,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
         `vMapUv = wxz / ${SOIL_TILE.toFixed(1)};`,
         "vBumpMapUv = vMapUv;",
       ].join("\n"))
-      .replace("#include <color_vertex>", "#include <color_vertex>\nvColor = vec3( soilShade( wxz ) ) * vec3( 1.0, 0.98, 0.95 );")
+      .replace("#include <color_vertex>", `#include <color_vertex>\nvColor = vec3( soilShade( wxz ) ) * ${SOIL_TINT_GLSL};`)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = terrainNormal( wxz );")
       .replace("#include <begin_vertex>", "vec3 transformed = vec3( position.x, terrainHeight( wxz ), position.z );");
   };
@@ -189,10 +193,14 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.add(soilMesh);
 
   const rocks: Obstacle[] = [];
-  const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED);
+  const layout = new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
+  const ground = new Ground(layout);
+  const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
+  const bark = barkSet(SCANS.map(s => s.id), assets, renderer.capabilities.getMaxAnisotropy(), soilTex);
+  const trees = new TreeField(scene, layout, bark.materials);
 
   return {
-    sun, rocks, chunks, ground: chunks.ground,
+    sun, rocks, chunks, trees, ground, barkLoaded: bark.loaded,
     place(camera, focus): void {
       soilMesh.position.set(Math.round(focus.x / CHUNK) * CHUNK, 0, Math.round(focus.z / CHUNK) * CHUNK);
       skyDome.position.copy(camera.position);

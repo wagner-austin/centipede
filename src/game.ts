@@ -4,7 +4,7 @@
  * one and step it.
  */
 import * as THREE from "three";
-import { OrbitCam } from "./camera.js";
+import { OrbitCam, START } from "./camera.js";
 import { Centipede } from "./centipede.js";
 import { CollectionUI } from "./collection.js";
 import { HeldKeys } from "./client/held-keys.js";
@@ -18,10 +18,11 @@ import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find } from "./dom.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
+import type { StartPose } from "./start.js";
 import { CLEARANCE } from "./steering.js";
-import { ORIGIN_START } from "./start.js";
 import type { CollectionStore } from "./store.js";
 import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
+import { LOAD_MARGIN, UNLOAD_SLACK } from "./tree-field.js";
 import { buildWorld, type World } from "./world.js";
 
 /** Left alone this long (seconds), the centipede wanders on its own; any control hands it straight back. */
@@ -36,6 +37,10 @@ export interface GameDeps {
   readonly haptics: HapticService;
   /** Keep each frame readable after it is drawn (for screenshots in tests). */
   readonly preserveDrawingBuffer: boolean;
+  /** Where the centipede starts (ORIGIN_START, or a route's). */
+  readonly start: StartPose;
+  /** Where the page's static files are served from (Vite's BASE_URL): the bark's textures. */
+  readonly assets: string;
 }
 
 /** The two held buttons. */
@@ -72,6 +77,7 @@ export class Game {
   private readonly events = new AbortController();
   private readonly inputDisposers: (() => void)[] = [];
   private disposed = false;
+  private faultText: string | null = null;
 
   /**
    * Build everything and add the canvas to the page.
@@ -95,18 +101,28 @@ export class Game {
     this.renderer.toneMappingExposure = 1.05;
     doc.body.prepend(this.renderer.domElement);
 
-    this.camera = new THREE.PerspectiveCamera(42, win.innerWidth / win.innerHeight, 0.03, 160);
-    this.world = buildWorld(this.scene, this.renderer, CLEARANCE);
-    // the ground round the start, made before the centipede stands on it (its body lies along -z from the origin)
-    this.world.chunks.fill(0, -4);
-    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, ORIGIN_START);
+    // drawn as far as any tree is kept: the ground is lost to the scene's haze long before, and bark
+    // to its own; a far plane farther back costs depth precision next to nothing, which the near sets
+    this.camera = new THREE.PerspectiveCamera(42, win.innerWidth / win.innerHeight, 0.03, LOAD_MARGIN + UNLOAD_SLACK);
+    const { start } = deps;
+    this.world = buildWorld(this.scene, this.renderer, CLEARANCE, start, deps.assets);
+    // a bark texture that failed to load is named on the page, and stays there
+    void this.world.barkLoaded.then(fault => { if (fault !== null) this.showFault(fault); });
+    // the ground and trees round the start, made before the centipede stands on it (its body lies
+    // behind its head, its middle about 4 back)
+    const midX = start.x - Math.sin(start.heading) * 4, midZ = start.z - Math.cos(start.heading) * 4;
+    this.world.chunks.fill(midX, midZ);
+    this.world.trees.fill(midX, midZ);
+    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, start);
     this.collection = new CollectionUI(find(doc, "#collection", HTMLElement), find(doc, "#toast", HTMLElement), deps.haptics);
     this.flock = new Flock(this.scene, this.bug, this.world, deps.store, (sp, n, isNew) => {
       this.hideHint();
       this.collection.caught(sp, n, isNew);
     });
     this.collection.show(this.flock.counts);
-    this.cam = new OrbitCam(this.camera, this.renderer.domElement, () => this.hideHint());
+    this.cam = new OrbitCam(this.camera, this.renderer.domElement, () => this.hideHint(), this.world.ground);
+    // behind the tail whichever way the centipede starts facing
+    this.cam.az = START.az + start.heading;
 
     this.inputDisposers.push(wireKeys(win, this.held));
     const stickEl = find(doc, "#stick", HTMLElement);
@@ -129,8 +145,18 @@ export class Game {
     this.bug.centre(this.cam.target);
   }
 
-  /** Fade the help text out. */
-  hideHint(): void { this.hint.style.opacity = "0"; }
+  /** What failed in this game's page (a bark texture's BARK_TEXTURE_FAILED), or null. */
+  get fault(): string | null { return this.faultText; }
+
+  /** Fade the help text out, unless it names a fault. */
+  hideHint(): void { if (this.faultText === null) this.hint.style.opacity = "0"; }
+
+  /** Name a fault in the help text, shown and kept, and as fault. */
+  showFault(message: string): void {
+    this.faultText = message;
+    this.hint.textContent = message;
+    this.hint.style.opacity = "1";
+  }
 
   /** Release this game's input, window subscriptions and renderer when its page is replaced. */
   dispose(): void {
@@ -180,6 +206,7 @@ export class Game {
     if (dx === 0 && dz === 0) return;
     this.carry(dx, dz);
     this.world.chunks.shift(dx, dz);
+    this.world.trees.shift(dx, dz);
     this.wraps++;
   }
 
@@ -190,10 +217,12 @@ export class Game {
     this.bug.update(dt);
     this.flock.update(dt);
     this.wrapRound();
-    // keep the chunks round the body's middle, and build one queued piece of them
+    // keep the chunks and trees round the body's middle, and build one queued piece of each
     const c = this.bug.centre(this.centreV);
     this.world.chunks.update(c.x, c.z);
     this.world.chunks.work();
+    this.world.trees.update(c.x, c.z);
+    this.world.trees.work();
   }
 
   /** Draw a frame, the camera having eased for `dt` seconds. */
