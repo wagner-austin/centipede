@@ -3,7 +3,8 @@
  * frame drops whenever he walked. On main at 47bda65 (repo centipede) every swinging leg reran the full
  * foothold search each of the three own steps a frame lives, and the rock push-offs looped over every
  * obstacle in the world. This case counts what the time went on: the ground's surface reads, which every
- * pose of a judged leg, every spot and every drawn leg makes. frame-time.timing.test.ts times it.
+ * pose of a judged leg, every spot and every drawn leg makes. It is counted, not timed: a case that
+ * timed the walk was removed under test claim 50549b92 (board task efb1203f).
  *
  * The same walk runs twice on one run and one world: down today's path, and down the 47bda65 path
  * (old-path.ts). Today's makes at most half the reference's surface reads a frame. A swing still lands

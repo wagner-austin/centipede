@@ -1,7 +1,6 @@
 /**
- * Today's code run down the 47bda65 (repo centipede) path, the reference frame-cost.test.ts and
- * frame-time.timing.test.ts measure a walk against on the same run and the same world (board task
- * a77014ca). At 47bda65 every swinging leg reran the full foothold search on each own step and the rock
+ * Today's code run down the 47bda65 (repo centipede) path, the reference frame-cost.test.ts measures a
+ * walk against on the same run and the same world (board task a77014ca). At 47bda65 every swinging leg reran the full foothold search on each own step and the rock
  * push-offs looped over every obstacle in the world. Here, before each own step every swinging leg's
  * step is replaced by a copy, so the aim stored for it is gone and the step runs the full search; and
  * the push-offs run today's methods over every obstacle in the world instead of those near the body.
