@@ -415,6 +415,7 @@ export const planFromScan = (s: TreeShape, u: number, v: number, out: { x: numbe
 /** Scratch for the queries below, written before each read. */
 const _uv = { u: NaN, v: NaN };
 const _p = { x: NaN, z: NaN };
+const _square = newSquareHit();
 
 /**
  * The bark a foot stands on at (x, z), units from the foot: the walkable bark's height above the
@@ -463,46 +464,50 @@ export function mayHoldWood(s: TreeShape, x: number, y: number, z: number, whisk
 }
 
 /**
- * The nearest wall to (x, z), units from the foot: a cell of bark too tall or too steep to stand on
- * (steep), or any bark at all (not steep). Outside, hit holds the nearest wall cell, the distance to
- * it and the normal from it toward the point. Inside a wall (steep), the distance is negative, how
- * far in, and hit holds the nearest cell that is not a wall and the normal from the point toward it,
- * so a point pushed along the normal by (clearance - dist) comes out of the wall. Inside the
- * footprint (not steep) the distance is 0, and at a cell's very middle, where no direction is toward
- * the point, the normal is +x. Leaves hit alone, dist Infinity, off the contact grid or where there is
- * none. Of walls exactly as near, the one hit already holds is kept.
+ * The nearest wall to (x, z), units from the foot: the squares of the cells of bark too tall or too
+ * steep to stand on (steep), or of all the bark (not steep). Outside them, hit holds the wall's point
+ * nearest, the exact distance to it and the normal from it toward the point. Inside a wall (steep),
+ * the distance is negative, how far in, and hit holds the nearest point of a cell that is not a wall
+ * and the normal from the point toward it, so a point pushed along the normal by (clearance - dist)
+ * comes out of the wall. On the footprint (not steep), and on a wall's very edge, the distance is 0
+ * and the normal +x, no direction being toward the point. The distance is that to a set of squares,
+ * or to the edge of one, so two points t apart read distances at most t apart (nearestSquare). Leaves
+ * hit alone, dist Infinity, off the contact grid or where there is none. Of walls exactly as near,
+ * the one hit already holds is kept.
  *
  * Args:
  *   s (TreeShape): the tree.
  *   x, z (number): the point.
  *   steep (boolean): walls only, or the whole footprint.
  *   hit (WallHit): written when this wall is nearer than what it holds.
+ *
+ * Raises:
+ *   RangeError: TREE_NO_FREE_CELL inside a wall of a scan that is wall in every cell.
  */
 export function nearestWall(s: TreeShape, x: number, z: number, steep: boolean, hit: WallHit): void {
   const { u, v } = toScan(s, x, z, _uv), m = s.scan, k = cellIndex(m, u, v);
   if (k === -1) return;
-  // -1, nearestMarked's none: no wall (or bark) anywhere, or no free cell to come out by
-  const sites = steep ? m.wallSite : m.barkSite, site = held(sites[k], k, sites.length);
-  if (site === -1) return;
-  const inside = steep && site === k, to = inside ? held(m.freeSite[k], k, m.freeSite.length) : site;
-  if (to === -1) throw new RangeError(`TREE_NO_FREE_CELL: scan ${m.id} is wall in every cell`);
-  planFromScan(s, m.ox + ((to % m.n) + 0.5) * GRID_RES, m.oz + (Math.floor(to / m.n) + 0.5) * GRID_RES, _p);
-  // a point on a bark cell (not steep) is on the footprint, at no distance from it
-  const dx = x - _p.x, dz = z - _p.z, d = Math.hypot(dx, dz), depth = to === k ? 0 : Math.max(0, d - (GRID_RES / 2) * s.k);
-  const dist = inside ? -depth : depth;
+  const inside = steep && isMarked(m.wallMarks, m.n, k), marks = inside ? m.freeMarks : steep ? m.wallMarks : m.barkMarks;
+  nearestSquare(marks, m.n, (u - m.ox) / GRID_RES, (v - m.oz) / GRID_RES, _square);
+  if (_square.d === Infinity && inside) throw new RangeError(`TREE_NO_FREE_CELL: scan ${m.id} is wall in every cell`);
+  const depth = _square.d * GRID_RES * s.k, dist = inside ? -depth : depth;
   if (dist >= hit.dist) return;
+  planFromScan(s, m.ox + _square.x * GRID_RES, m.oz + _square.z * GRID_RES, _p);
   hit.dist = dist;
   hit.x = _p.x; hit.z = _p.z;
-  const out = inside ? -1 : 1;
-  hit.nx = d > 0 ? (out * dx) / d : 1; hit.nz = d > 0 ? (out * dz) / d : 0;
+  // from the wall toward the point outside it, from the point toward the way out inside; at no distance,
+  // where the point is its own nearest and any direction is as good, +x
+  const out = inside ? -1 : 1, dx = x - _p.x, dz = z - _p.z, d = Math.hypot(dx, dz), apart = _square.d > 0;
+  hit.nx = apart ? (out * dx) / d : 1; hit.nz = apart ? (out * dz) / d : 0;
 }
 
 /**
- * How far ahead of a point, along a heading, a tree's foot can stand with every cell of its bark at
- * least `clear` from that point and from the line running back behind it, each cell's distance taken
- * as nearestWall takes it (to the cell's middle, less half a cell). A cell ahead within `clear` of
- * the line must lie at least sqrt(clear'^2 - b^2) ahead, b its distance off the line; a cell farther
- * off the line than that is clear of all of it.
+ * How far ahead of a point, along a heading, a tree's foot can stand with every bark cell's square at
+ * least `clear` from that point and from the line running back behind it, as nearestWall measures it.
+ * Each square is taken as the disc round it, its middle and half its diagonal, so every point of it
+ * keeps clear when the disc does; that stands the foot at most (sqrt 2 - 1) / 2 of a cell farther
+ * ahead than the squares alone need. A disc of reach r within r of the line must lie at least
+ * sqrt(r^2 - b^2) ahead, b its middle's distance off the line; one farther off is clear of all of it.
  *
  * Args:
  *   s (TreeShape): the tree.
@@ -516,10 +521,10 @@ export function nearestWall(s: TreeShape, x: number, z: number, steep: boolean, 
  *   RangeError: TREE_NO_BARK when no bark cell lies within the cleared band of the line.
  */
 export function standOff(s: TreeShape, heading: number, clear: number): number {
-  const m = s.scan, fx = Math.sin(heading), fz = Math.cos(heading), reach = clear + (GRID_RES / 2) * s.k;
+  const m = s.scan, fx = Math.sin(heading), fz = Math.cos(heading), reach = clear + GRID_RES * Math.SQRT1_2 * s.k;
   let ahead = -Infinity;
-  for (const [k, site] of m.barkSite.entries()) {
-    if (site !== k) continue;
+  for (let k = 0; k < m.n * m.n; k++) {
+    if (!isMarked(m.barkMarks, m.n, k)) continue;
     planFromScan(s, m.ox + ((k % m.n) + 0.5) * GRID_RES, m.oz + (Math.floor(k / m.n) + 0.5) * GRID_RES, _p);
     const off = fz * _p.x - fx * _p.z;
     if (Math.abs(off) < reach) ahead = Math.max(ahead, Math.sqrt(reach * reach - off * off) - (fx * _p.x + fz * _p.z));
