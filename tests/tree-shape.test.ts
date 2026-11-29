@@ -1,18 +1,37 @@
 /**
  * The tree's authoritative shape (src/tree-shape.ts) over meshes worked by hand (tests/tree-fixtures.ts):
- * enclosing what the soil cannot reach, and the contact grids a box and a ramp give. The nearest
- * marked square is tests/tree-shape.marks.test.ts's.
+ * enclosing what the soil cannot reach, the contact grids a box and a ramp give, the walkable top, the
+ * signed nearest wall, the start's stand-off and the signed distance to the bark against a brute-force
+ * search over every triangle. The nearest marked square is tests/tree-shape.marks.test.ts's.
  */
 import { beforeEach, describe, expect, test } from "vitest";
 import { NONE } from "../src/grid.js";
 import { box, boxMesh, cellOf, isBark, isWall, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
-import { CONTACT_CAP, GRID_RES, ROOT_SLOPE_MAX, buildScan, enclose, type ScanModel } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
+import {
+  CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, enclose, fromScan, nearestWall,
+  newWallHit, standOff, standTree, type ScanModel, type TreeShape,
+} from "../src/tree-shape.js";
+import { at, held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 // the box and the ramp, built afresh for each case (tests/tree-fixtures.ts says why)
 let BOX: ScanModel, RAMP: ScanModel;
 beforeEach(() => { BOX = box(); RAMP = ramp(); });
+
+describe("the shape's sizes", () => {
+  test("are the plan's: a unit is 0.75 cm, the start keeps every tree's bark 25 units off, and the wood's gap is read within 2 cm of scan", () => {
+    // docs/plans/trees.md, Scale: the centipede sets 1 unit at 0.75 cm, so 400/3 units to the metre
+    expect(METRE).toBe(400 / 3);
+    // docs/plans/trees.md, Placement (revision 4): "every cell of its bark 25 units from the starting body"
+    expect(START_CLEAR).toBe(25);
+    // HASH_CELL is chosen: 2 cm of scan (some 11 units drawn), past which no query needs the wood's gap.
+    // Beside the box's +u face at 1.95 cm the gap is read; at 2.05 cm it is past the hash
+    const s = standTree(BOX, 1, 0);
+    expect(barkGap(s, 0.0695 * METRE, 0.1 * METRE, 0)).toBeCloseTo(0.0195 * METRE, 6);
+    expect(barkGap(s, 0.0705 * METRE, 0.1 * METRE, 0)).toBe(Infinity);
+  });
+});
 
 /**
  * The cells no foot reaches from the grid's edge, worked the slow way: the open soil beyond the edge
@@ -180,6 +199,9 @@ describe("a scan's contact grids", () => {
     }
     // past the flank's foot, 8 cm out, the soil
     expect(at(ridge.floor, cellOf(ridge, 0, 0.085))).toBe(NONE);
+    // and a tree of it reads that bark below its foot, so the ground stands a foot on whichever is higher
+    const tree = standTree(ridge, 1, 0);
+    expect(barkTop(tree, 0, 0.045 * METRE)).toBeCloseTo(0.2 * (0.03 - 0.045) * METRE, 1);
   });
 
   test("judge a slope by its steepest direction, not along the grid's axes: a ramp turned 45 degrees", () => {
@@ -210,5 +232,251 @@ describe("a scan's contact grids", () => {
     expect(at(tall.floor, cellOf(tall, 0.3, 0))).toBeGreaterThan(0);
     expect(at(tall.floor, cellOf(tall, 0.38, 0))).toBeGreaterThan(0);
     for (const u of [0.41, 0.45, 0.5]) expect(at(tall.floor, cellOf(tall, u, 0))).toBe(NONE);
+  });
+});
+
+describe("a tree stood from a scan", () => {
+  test("scales by scale x METRE and turns its scan's (u, v) counter-clockwise about the foot", () => {
+    const s = standTree(BOX, 2, Math.PI / 2);
+    expect(s.k).toBe(2 * METRE);
+    expect(s.footprint).toBe(BOX.footprint * 2 * METRE);
+    expect(s.ground).toBe(BOX.ground * 2 * METRE);
+    // u along +x turned a quarter: to +z
+    const p = fromScan(s, 1, 0.5, 0, { x: 0, y: 0, z: 0 });
+    expect(p.x).toBeCloseTo(0, 9);
+    expect(p.y).toBe(METRE);
+    expect(p.z).toBeCloseTo(2 * METRE, 9);
+    const q = fromScan(standTree(BOX, 1, Math.PI / 6), 0, 0, 1, { x: 0, y: 0, z: 0 });
+    expect(q.x).toBeCloseTo(-Math.sin(Math.PI / 6) * METRE, 9);
+    expect(q.z).toBeCloseTo(Math.cos(Math.PI / 6) * METRE, 9);
+  });
+
+  test("answers its walkable top the same at any turn and in proportion at any scale", () => {
+    const rng = seededRandom(5), flat = standTree(RAMP, 1, 0);
+    for (let c = 0; c < 200; c++) {
+      const scale = 1 + rng() * 4, turn = rng() * 2 * Math.PI, s = standTree(RAMP, scale, turn);
+      const x = (0.025 + rng() * 0.09) * METRE, z = (rng() - 0.5) * 0.05 * METRE;
+      const w = fromScan(s, x / METRE, 0, z / METRE, { x: 0, y: 0, z: 0 });
+      expect(barkTop(s, w.x, w.z)).toBeCloseTo(scale * barkTop(flat, x, z), 6);
+    }
+  });
+
+  test("has no walkable top on the soil, on a wall, or right beside a wall, where a foot stands on the soil", () => {
+    const s = standTree(BOX, 1, 0);
+    expect(barkTop(standTree(RAMP, 1, 0), 0.07 * METRE, 0)).toBeCloseTo(0.01 * METRE, 1);
+    expect(barkTop(s, 0.2 * METRE, 0)).toBe(-Infinity);
+    expect(barkTop(s, 0, 0)).toBe(-Infinity);
+    // half a cell to a cell and a half outside the box's wall: bilinear sampling reads the wall's cells
+    for (const off of [0.5, 0.8, 1.2, 1.5]) expect(barkTop(s, (0.05 + off * GRID_RES) * METRE, 0.01 * METRE)).toBe(-Infinity);
+  });
+});
+
+describe("the nearest wall", () => {
+  const k = METRE, half = (GRID_RES / 2) * k;
+  let s: TreeShape;
+  beforeEach(() => { s = standTree(BOX, 1, 0); });
+
+  test("outside a wall: the distance to the wall cell's edge, the wall point, and the unit normal toward the point", () => {
+    const hit = newWallHit();
+    nearestWall(s, 0.1 * k, 0.01 * k, true, hit);
+    // the box's wall cells end at u 0.05 (to within the half cell the cell distance takes off)
+    expect(Math.abs(hit.dist - 0.05 * k)).toBeLessThan(GRID_RES * k);
+    expect(hit.nx).toBeCloseTo(1, 2);
+    expect(Math.hypot(hit.nx, hit.nz)).toBeCloseTo(1, 9);
+    expect(Math.abs(hit.x - 0.05 * k)).toBeLessThan(GRID_RES * k);
+    expect(Math.hypot(0.1 * k - hit.x, 0.01 * k - hit.z) - half).toBeCloseTo(hit.dist, 9);
+  });
+
+  test("inside a wall: negative, how far in, its normal toward the nearest free cell, and a push along it by (c - dist) clears c", () => {
+    const rng = seededRandom(17);
+    for (let c = 0; c < 200; c++) {
+      const u = (rng() - 0.5) * 0.09, v = (rng() - 0.5) * 0.09, hit = newWallHit();
+      nearestWall(s, u * k, v * k, true, hit);
+      // the nearest soil is past the nearer face: the wall's edge lies on the cell grid, up to a cell past
+      // the face, and the nearest free cell is the one nearest the point's cell centre, up to half a cell's
+      // diagonal off the point, so within 1 + 0.71 cells
+      const depth = 0.05 - Math.max(Math.abs(u), Math.abs(v));
+      expect(hit.dist).toBeLessThanOrEqual(0);
+      expect(Math.abs(-hit.dist - depth * k)).toBeLessThan(2 * GRID_RES * k);
+      expect(Math.hypot(hit.nx, hit.nz)).toBeCloseTo(1, 9);
+      const clear = 1, out = newWallHit();
+      nearestWall(s, u * k + hit.nx * (clear - hit.dist), v * k + hit.nz * (clear - hit.dist), true, out);
+      expect(out.dist).toBeGreaterThan(clear - GRID_RES * k);
+    }
+  });
+
+  test("of the whole footprint (not steep): 0 on any bark cell, and the edge distance off it", () => {
+    for (const [u, v] of [[0, 0], [0.0441, 0.0441], [-0.0359, 0.0119]] as const) {
+      const hit = newWallHit();
+      nearestWall(s, u * k, v * k, false, hit);
+      expect(hit.dist).toBe(0);
+    }
+    const hit = newWallHit();
+    nearestWall(s, 0.08 * k, 0, false, hit);
+    expect(Math.abs(hit.dist - 0.03 * k)).toBeLessThan(GRID_RES * k);
+  });
+
+  test("leaves the hit alone off the grid, and where what it holds is nearer", () => {
+    const off = newWallHit();
+    nearestWall(s, 0.5 * k, 0, true, off);
+    expect(off).toStrictEqual(newWallHit());
+    nearestWall(s, -0.5 * k, 0, true, off);
+    nearestWall(s, 0, 0.5 * k, true, off);
+    nearestWall(s, 0, -0.5 * k, true, off);
+    expect(off.dist).toBe(Infinity);
+    const near = { x: 1, z: 2, nx: 0, nz: 1, dist: 0.1 };
+    nearestWall(s, 0.1 * k, 0, true, near);
+    expect(near).toStrictEqual({ x: 1, z: 2, nx: 0, nz: 1, dist: 0.1 });
+  });
+
+  test("finds no wall in a scan that has none, and refuses one that is wall in every cell", () => {
+    const none: ScanModel = { ...BOX, wallSite: new Int32Array(BOX.n * BOX.n).fill(-1) };
+    const hit = newWallHit();
+    nearestWall(standTree(none, 1, 0), 0.1 * k, 0, true, hit);
+    expect(hit.dist).toBe(Infinity);
+    const all: ScanModel = { ...BOX, wallSite: Int32Array.from({ length: BOX.n * BOX.n }, (_, q) => q), freeSite: new Int32Array(BOX.n * BOX.n).fill(-1) };
+    expect(() => nearestWall(standTree(all, 1, 0), 0.1 * k, 0, true, newWallHit())).toThrow("TREE_NO_FREE_CELL: scan box is wall in every cell");
+  });
+});
+
+describe("the start's stand-off", () => {
+  test("is the least distance ahead at which every bark cell clears the point and the line behind it", () => {
+    const rng = seededRandom(23);
+    for (let c = 0; c < 60; c++) {
+      const scale = 1 + rng() * 3, turn = rng() * 2 * Math.PI, heading = rng() * 2 * Math.PI, clear = 1 + rng() * 25, s = standTree(BOX, scale, turn);
+      const ahead = standOff(s, heading, clear), fx = Math.sin(heading), fz = Math.cos(heading), cell = (GRID_RES / 2) * s.k;
+      // the worst cell's distance from the ray running back from the point at -ahead along the heading
+      const worst = (a: number): number => {
+        let least = Infinity;
+        for (let q = 0; q < BOX.n * BOX.n; q++) {
+          if (at(BOX.barkSite, q) !== q) continue;
+          const p = fromScan(s, BOX.ox + ((q % BOX.n) + 0.5) * GRID_RES, 0, BOX.oz + (Math.floor(q / BOX.n) + 0.5) * GRID_RES, { x: 0, y: 0, z: 0 });
+          const along = fx * p.x + fz * p.z + a, off = Math.abs(fz * p.x - fx * p.z);
+          least = Math.min(least, (along > 0 ? Math.hypot(along, off) : off) - cell);
+        }
+        return least;
+      };
+      expect(worst(ahead)).toBeGreaterThanOrEqual(clear - 1e-6);
+      expect(worst(ahead - 0.01)).toBeLessThan(clear);
+    }
+  });
+
+  test("refuses a scan with no bark near the line", () => {
+    // a scrap of bark a metre off along +x, and the heading along +z: 133 units off the line
+    const far = buildScan("far", boxMesh(0.99, 1.01, -0.01, 0.01, -0.01, 0.01));
+    expect(() => standOff(standTree(far, 1, 0), 0, 25)).toThrow("TREE_NO_BARK: scan far has no bark within 25 of the line");
+    // heading along +x toward it: the nearest of its cells is on the line 0.99 m (132 units) ahead, so
+    // the foot stands that less the cleared reach behind the point, to within a cell
+    const reach = 25 + (GRID_RES / 2) * METRE;
+    expect(Math.abs(standOff(standTree(far, 1, 0), Math.PI / 2, 25) - (reach - 0.99 * METRE))).toBeLessThan(1.5 * GRID_RES * METRE);
+  });
+});
+
+/** The distance from (u, y, v) to every triangle of a mesh, by sampling each triangle finely: a reference independent of the code's closest point. */
+function bruteDistance(m: ScanModel, u: number, y: number, v: number): number {
+  let best = Infinity;
+  const p = m.mesh.positions, ix = m.mesh.indices, steps = 60;
+  for (let t = 0; t < ix.length; t += 3) {
+    const a = at(ix, t) * 3, b = at(ix, t + 1) * 3, c = at(ix, t + 2) * 3;
+    for (let i = 0; i <= steps; i++) for (let j = 0; i + j <= steps; j++) {
+      const s = i / steps, w = j / steps, r = 1 - s - w;
+      const x = r * at(p, a) + s * at(p, b) + w * at(p, c), yy = r * at(p, a + 1) + s * at(p, b + 1) + w * at(p, c + 1), z = r * at(p, a + 2) + s * at(p, b + 2) + w * at(p, c + 2);
+      best = Math.min(best, Math.hypot(u - x, y - yy, v - z));
+    }
+  }
+  return best;
+}
+
+describe("the bark gap", () => {
+  test("is the distance to the nearest triangle within HASH_CELL, negative inside the wood, Infinity farther", () => {
+    const s = standTree(BOX, 1, 0), rng = seededRandom(29);
+    // the box's faces are 10 or 21 cm across; sampled at 60 steps the reference is within 1.8 mm of the true distance
+    for (let c = 0; c < 120; c++) {
+      const u = (rng() - 0.5) * 0.16, y = -0.03 + rng() * 0.26, v = (rng() - 0.5) * 0.16;
+      const inside = Math.abs(u) < 0.05 && Math.abs(v) < 0.05 && y > -0.01 && y < 0.2;
+      const exact = inside
+        ? Math.min(0.05 - Math.abs(u), 0.05 - Math.abs(v), y + 0.01, 0.2 - y)
+        : Math.hypot(Math.max(Math.abs(u) - 0.05, 0), Math.max(-0.01 - y, 0, y - 0.2), Math.max(Math.abs(v) - 0.05, 0));
+      expect(Math.abs(bruteDistance(BOX, u, y, v) - exact)).toBeLessThan(0.0018);
+      if (Math.abs(exact - HASH_CELL) < 1e-4) continue;
+      const gap = barkGap(s, u * METRE, y * METRE, v * METRE);
+      if (exact > HASH_CELL) expect(gap).toBe(Infinity);
+      else expect(gap).toBeCloseTo((inside ? -exact : exact) * METRE, 6);
+    }
+  });
+
+  test("is the same at any turn and in proportion at any scale", () => {
+    const rng = seededRandom(31), flat = standTree(BOX, 1, 0);
+    for (let c = 0; c < 100; c++) {
+      const scale = 1 + rng() * 4, turn = rng() * 2 * Math.PI, s = standTree(BOX, scale, turn);
+      const u = (rng() - 0.5) * 0.13, y = rng() * 0.21, v = (rng() - 0.5) * 0.13, w = fromScan(s, u, y, v, { x: 0, y: 0, z: 0 });
+      const want = barkGap(flat, u * METRE, y * METRE, v * METRE);
+      if (want === Infinity) expect(barkGap(s, w.x, w.y, w.z)).toBe(Infinity);
+      else expect(barkGap(s, w.x, w.y, w.z)).toBeCloseTo(scale * want, 6);
+    }
+  });
+
+  test("is found with the bark point it is measured to, and the way out of the wood from it, at any scale and turn", () => {
+    const rng = seededRandom(37), hit = newBarkHit();
+    let found = 0, within = 0;
+    for (let c = 0; c < 300; c++) {
+      const scale = 1 + rng() * 4, turn = rng() * 2 * Math.PI, s = standTree(BOX, scale, turn), k = scale * METRE;
+      const p = fromScan(s, (rng() - 0.5) * 0.14, -0.03 + rng() * 0.25, (rng() - 0.5) * 0.14, { x: 0, y: 0, z: 0 });
+      barkNearest(s, p.x, p.y, p.z, Infinity, hit);
+      expect(hit.gap).toBe(barkGap(s, p.x, p.y, p.z));
+      if (hit.gap === Infinity) continue;
+      found++;
+      // the bark point is on the box (10 by 21 by 10 cm, its floor 1 cm under the foot): back in the
+      // scan's frame, within every face and on one of them, to the mesh's own float32 precision (half a
+      // float32 step at 0.2 m is 7.5e-9)
+      const u = (s.cos * hit.x + s.sin * hit.z) / k, y = hit.y / k, v = (-s.sin * hit.x + s.cos * hit.z) / k;
+      const off = [Math.abs(u) - 0.05, Math.abs(v) - 0.05, Math.abs(y - 0.095) - 0.105];
+      expect(Math.abs(Math.max(...off))).toBeLessThan(7.5e-9);
+      // the way out is a unit vector, and the point lies the gap along it from the bark point
+      expect(Math.hypot(hit.nx, hit.ny, hit.nz)).toBeCloseTo(1, 9);
+      expect([p.x, p.y, p.z].map((q, a) => q - (at([hit.x, hit.y, hit.z], a) + at([hit.nx, hit.ny, hit.nz], a) * hit.gap)).map(e => Math.abs(e) < 1e-9)).toStrictEqual([true, true, true]);
+      if (hit.gap < 0) within++;
+    }
+    expect([found > 150, within > 20]).toStrictEqual([true, true]);
+  });
+
+  test("is found within a reach only where the bark is that near, by the box's exact distance", () => {
+    const s = standTree(BOX, 1, 0), rng = seededRandom(39), hit = newBarkHit();
+    let near = 0, far = 0;
+    for (let c = 0; c < 300; c++) {
+      const u = (rng() - 0.5) * 0.14, y = -0.03 + rng() * 0.25, v = (rng() - 0.5) * 0.14, reach = rng() * HASH_CELL * METRE;
+      const inside = Math.abs(u) < 0.05 && Math.abs(v) < 0.05 && y > -0.01 && y < 0.2;
+      const exact = (inside
+        ? Math.min(0.05 - Math.abs(u), 0.05 - Math.abs(v), y + 0.01, 0.2 - y)
+        : Math.hypot(Math.max(Math.abs(u) - 0.05, 0), Math.max(-0.01 - y, 0, y - 0.2), Math.max(Math.abs(v) - 0.05, 0))) * METRE;
+      if (Math.abs(exact - reach) < 1e-6) continue;
+      barkNearest(s, u * METRE, y * METRE, v * METRE, reach, hit);
+      if (exact > reach) { expect(hit.gap).toBe(Infinity); far++; continue; }
+      expect(hit.gap).toBeCloseTo(inside ? -exact : exact, 6);
+      near++;
+    }
+    expect([near > 30, far > 30]).toStrictEqual([true, true]);
+  });
+
+  test("on the bark's face is no gap, and the way out is the face's", () => {
+    const hit = newBarkHit();
+    // to a millionth: the mesh stores 0.05 m in float32 (0.05 + 7.5e-10), so a point at 0.05 m lies
+    // 1e-7 units inside the face
+    const rounded = (): number[] => [hit.gap, hit.nx, hit.ny, hit.nz].map(q => Math.round(q * 1e6) / 1e6 + 0);
+    // a point on the box's +u face at turn 0 and scale 1: no gap, out along +x
+    barkNearest(standTree(BOX, 1, 0), 0.05 * METRE, 0.05 * METRE, 0.013 * METRE, Infinity, hit);
+    expect(rounded()).toStrictEqual([0, 1, 0, 0]);
+    // at scale 2 turned a quarter, (0, 0.1, -0.08) m from the foot is the scan's (-0.04, 0.05, 0): 1 cm
+    // inside its -u face (2 cm at scale 2), which faces -z once turned
+    barkNearest(standTree(BOX, 2, Math.PI / 2), 0, 0.1 * METRE, -0.08 * METRE, Infinity, hit);
+    expect(rounded()).toStrictEqual([Math.round(-0.02 * METRE * 1e6) / 1e6, 0, 0, -1]);
+  });
+
+  test("is Infinity beyond the mesh's bounds by a hash cell on every side", () => {
+    const s = standTree(BOX, 1, 0), past = (HASH_CELL + 0.001) * METRE;
+    for (const [x, y, z] of [[0.05, 0.1, 0], [-0.05, 0.1, 0], [0, 0.2, 0], [0, -0.01, 0], [0, 0.1, 0.05], [0, 0.1, -0.05]] as const) {
+      const out = [x, y, z].map((q, a) => q * METRE + Math.sign(q === 0 ? 0 : q - (a === 1 ? 0.095 : 0)) * past);
+      expect(barkGap(s, at(out, 0), at(out, 1), at(out, 2))).toBe(Infinity);
+    }
   });
 });
