@@ -264,7 +264,6 @@ function coreTube(mat: THREE.Material): THREE.Mesh {
   }
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = "core";
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
