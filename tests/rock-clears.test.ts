@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { rockClears, rockTopAt, type Obstacle } from "../src/rocks.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 const ROCK: Obstacle = { kind: "rock", x: 0, z: 0, y: 0, r: 1, env: new Float32Array([0.5, 0.375, 0.25, 0.125]) };
@@ -137,10 +137,10 @@ describe("a stretch over the rock", () => {
  */
 function planClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
   const n = rock.env.length, qx = p.x - rock.x, qz = p.z - rock.z, hh = d.x * d.x + d.z * d.z;
-  const below = (f: number, ring: number): boolean => p.y + d.y * f < rock.y + ring + gap;
+  const below = (f: number, k: number): boolean => p.y + d.y * f < rock.y + held(rock.env[k], k, n) + gap;
   for (const f of [0, len]) {
     const s = (Math.hypot(qx + d.x * f, qz + d.z * f) / rock.r) * n;
-    if (s <= n && below(f, at(rock.env, Math.max(0, Math.ceil(s) - 1)))) return false;
+    if (s <= n && below(f, Math.max(0, Math.ceil(s) - 1))) return false;
   }
   if (hh === 0) return true;
   const fm = -(qx * d.x + qz * d.z) / hh, m2 = (qx + fm * d.x) ** 2 + (qz + fm * d.z) ** 2;
@@ -148,7 +148,7 @@ function planClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: num
     const R = ((k + 1) / n) * rock.r;
     if (m2 > R * R) continue;
     const w = Math.sqrt((R * R - m2) / hh);
-    for (const f of [fm - w, fm + w]) if (f >= 0 && f <= len && below(f, at(rock.env, k))) return false;
+    for (const f of [fm - w, fm + w]) if (f >= 0 && f <= len && below(f, k)) return false;
   }
   return true;
 }
