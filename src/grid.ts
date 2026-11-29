@@ -3,7 +3,7 @@
  * a mesh: the low stones (stones.ts) and the scanned trees (tree-shape.ts). Each grid is n x n
  * cell-centred samples at (ox, oz) with cells res across, row by row along z.
  */
-import { atF32 } from "./util.js";
+import { held } from "./util.js";
 
 /** A cell no triangle covers. */
 export const NONE = -1e9;
@@ -22,11 +22,11 @@ export const NONE = -1e9;
  *   Float32Array: n * n heights, row by row along z; NONE where no triangle covers a cell centre.
  */
 export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number, res: number): Float32Array {
-  const out = new Float32Array(n * n).fill(NONE);
+  const out = new Float32Array(n * n).fill(NONE), corner = (k: number): number => held(tris[k], k, tris.length);
   for (let t = 0; t < tris.length; t += 9) {
-    const ax = atF32(tris, t), ay = atF32(tris, t + 1), az = atF32(tris, t + 2);
-    const bx = atF32(tris, t + 3), by = atF32(tris, t + 4), bz = atF32(tris, t + 5);
-    const cx = atF32(tris, t + 6), cy = atF32(tris, t + 7), cz = atF32(tris, t + 8);
+    const ax = corner(t), ay = corner(t + 1), az = corner(t + 2);
+    const bx = corner(t + 3), by = corner(t + 4), bz = corner(t + 5);
+    const cx = corner(t + 6), cy = corner(t + 7), cz = corner(t + 8);
     const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
     // seen exactly edge-on from above it has no footprint (and its weights would divide by 0); one
     // standing nearly on edge still covers the centres along its thin footprint, at its own heights
@@ -47,7 +47,7 @@ export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number,
         if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
         // the plane taken from a, so a level triangle's height is its corners' exactly
         const y = ay + l2 * (by - ay) + l3 * (cy - ay), k = j * n + i;
-        out[k] = Math.max(atF32(out, k), y);
+        out[k] = Math.max(held(out[k], k, out.length), y);
       }
     }
   }
@@ -74,12 +74,14 @@ export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number,
 export function raiseEdges(tris: Float32Array, ox: number, oz: number, n: number, res: number, out: Float32Array): void {
   // cell (i, j), where it is on the grid, raised to the higher of two heights
   const raise = (i: number, j: number, a: number, b: number): void => {
-    if (i >= 0 && j >= 0 && i < n && j < n) out[j * n + i] = Math.max(atF32(out, j * n + i), a, b);
+    const k = j * n + i;
+    if (i >= 0 && j >= 0 && i < n && j < n) out[k] = Math.max(held(out[k], k, out.length), a, b);
   };
+  const corner = (k: number): number => held(tris[k], k, tris.length);
   for (let t = 0; t < tris.length; t += 9) for (const [p, q] of EDGES) {
     const a = t + p, b = t + q;
-    const gx = (atF32(tris, a) - ox) / res, gz = (atF32(tris, a + 2) - oz) / res, ya = atF32(tris, a + 1);
-    const dx = (atF32(tris, b) - ox) / res - gx, dz = (atF32(tris, b + 2) - oz) / res - gz, dy = atF32(tris, b + 1) - ya;
+    const gx = (corner(a) - ox) / res, gz = (corner(a + 2) - oz) / res, ya = corner(a + 1);
+    const dx = (corner(b) - ox) / res - gx, dz = (corner(b + 2) - oz) / res - gz, dy = corner(b + 1) - ya;
     let i = Math.floor(gx), j = Math.floor(gz), from = 0;
     const si = Math.sign(dx), sj = Math.sign(dz), di = Math.abs(1 / dx), dj = Math.abs(1 / dz);
     // the edge's parameter where it next crosses a column line, and a row line (never, along neither)
@@ -111,8 +113,10 @@ export function dilate(src: Float32Array, n: number, r: number): Float32Array {
     for (let k = Math.max(0, centre - r); k <= Math.min(n - 1, centre + r); k++) m = Math.max(m, cell(k));
     return m;
   };
-  const rows = Float32Array.from({ length: n * n }, (_, k) => most(k % n, i => atF32(src, k - k % n + i)));
-  return Float32Array.from({ length: n * n }, (_, k) => most(Math.floor(k / n), j => atF32(rows, j * n + k % n)));
+  const fromSrc = (k: number): number => held(src[k], k, src.length);
+  const rows = Float32Array.from({ length: n * n }, (_, k) => most(k % n, i => fromSrc(k - k % n + i)));
+  const fromRows = (k: number): number => held(rows[k], k, rows.length);
+  return Float32Array.from({ length: n * n }, (_, k) => most(Math.floor(k / n), j => fromRows(j * n + k % n)));
 }
 
 /**
@@ -129,7 +133,9 @@ export function dilate(src: Float32Array, n: number, r: number): Float32Array {
  */
 export function slopeLimit(h: Float32Array, n: number, res: number, slope: number): Float32Array {
   const a = slope * res, d = slope * res * Math.SQRT2;
-  const lift = (k: number, from: number, drop: number): void => { h[k] = Math.max(atF32(h, k), atF32(h, from) - drop); };
+  const lift = (k: number, from: number, drop: number): void => {
+    h[k] = Math.max(held(h[k], k, h.length), held(h[from], from, h.length) - drop);
+  };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = j * n + i;
     if (i > 0) lift(k, k - 1, a);
@@ -160,13 +166,15 @@ export function blur(h: Float32Array, n: number, r: number): Float32Array {
   const tmp = new Float32Array(n * n), out = new Float32Array(n * n);
   const pass = (src: Float32Array, dst: Float32Array, idx: (line: number, i: number) => number): void => {
     for (let line = 0; line < n; line++) {
+      // the line's i-th cell of src
+      const cell = (i: number): number => { const k = idx(line, i); return held(src[k], k, src.length); };
       let s = 0;
-      for (let k = 0; k <= Math.min(n - 1, r); k++) s += atF32(src, idx(line, k));
+      for (let k = 0; k <= Math.min(n - 1, r); k++) s += cell(k);
       for (let i = 0; i < n; i++) {
         const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
         dst[idx(line, i)] = s / (hi - lo + 1);
-        if (i + r + 1 < n) s += atF32(src, idx(line, i + r + 1));
-        if (i - r >= 0) s -= atF32(src, idx(line, i - r));
+        if (i + r + 1 < n) s += cell(i + r + 1);
+        if (i - r >= 0) s -= cell(i - r);
       }
     }
   };
@@ -186,8 +194,8 @@ export function sample(grid: Float32Array, ox: number, oz: number, n: number, re
   const fx = (x - ox) / res - 0.5, fz = (z - oz) / res - 0.5;
   const i = Math.floor(fx), j = Math.floor(fz);
   if (i < 0 || j < 0 || i >= n - 1 || j >= n - 1) return NONE;
-  const tx = fx - i, tz = fz - j, k = j * n + i;
-  const a = atF32(grid, k), b = atF32(grid, k + 1), c = atF32(grid, k + n), d = atF32(grid, k + n + 1);
+  const tx = fx - i, tz = fz - j, k = j * n + i, cell = (c: number): number => held(grid[c], c, grid.length);
+  const a = cell(k), b = cell(k + 1), c = cell(k + n), d = cell(k + n + 1);
   if (a > NONE && b > NONE && c > NONE && d > NONE) {
     return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
   }

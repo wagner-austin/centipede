@@ -36,23 +36,28 @@ export function at<T>(list: ArrayLike<T>, i: number): T {
   return held(list[i], i, list.length);
 }
 
-/** An element read at index i of a list of n, or the RangeError at() raises where there is none. */
-function held<T>(v: T | undefined, i: number, n: number): T {
+/**
+ * The element a caller read at index i of a list of n, checked: the one check at() makes, for a hot
+ * loop that reads its own array. The read stays at the caller, where the engine sees the one kind of
+ * array that line is ever given; at(), handed every kind, reads each the slow general way. Read through
+ * at(), the trees' bark search ran a third slower (3.3 against 2.3 microseconds a query, in node on a
+ * walk beside a scanned trunk), and a game took 2.0 s to build in Chromium against 1.2 s.
+ *
+ * Args:
+ *   v (T | undefined): list[i], as the caller read it.
+ *   i (number): the index read.
+ *   n (number): the list's length.
+ *
+ * Returns:
+ *   T: the element.
+ *
+ * Raises:
+ *   RangeError: INDEX_OUT_OF_RANGE when i names no element, so the read gave undefined.
+ */
+export function held<T>(v: T | undefined, i: number, n: number): T {
   if (v === undefined) throw new RangeError(`INDEX_OUT_OF_RANGE: index ${i} of a list of ${n}`);
   return v;
 }
-
-/*
- * at() for each kind of array a hot loop reads, with the same check. Each reads its element itself, so
- * the engine keeps that read to the one kind of array it is ever given: at(), handed every kind, reads
- * each the slow general way. Through it the trees' bark search ran a third slower (3.3 against 2.3
- * microseconds a query, in node on a walk beside a scanned trunk), and a game took 2.0 s to build in
- * Chromium against 1.2 s with the grids' passes reading through atF32.
- */
-export const atNum = (list: readonly number[], i: number): number => held(list[i], i, list.length);
-export const atF32 = (list: Float32Array, i: number): number => held(list[i], i, list.length);
-export const atI32 = (list: Int32Array, i: number): number => held(list[i], i, list.length);
-export const atU32 = (list: Uint32Array, i: number): number => held(list[i], i, list.length);
 
 /**
  * Draws of uniform numbers in [0, 1): the shape of slime's seededRandom (src/world/random.ts, lifted),
