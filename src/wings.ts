@@ -6,32 +6,34 @@ import * as THREE from "three";
 import { canvasTexture, paint } from "./canvas.js";
 import type { Species, SpeciesId } from "./species.js";
 import { mergePlaced, type Placed } from "./util.js";
-import { H, OUTLINES, W, quadPath } from "./wing-paint.js";
+import { H, OUTLINES, W, WingSurface, quadPath } from "./wing-paint.js";
 
 export const WING = 0.19;            // one wing's reach from the body at size 1
 export const BASE_SIZE = 1.9;        // a monarch's scale: a wingspan of about 0.72
 
 /** One side of a species' wings, painted: each wing clipped to its outline, with its margin. */
-export function wingCanvas(sp: Species): HTMLCanvasElement {
+export function wingCanvas(sp: Species, surface: WingSurface = WingSurface.Upper): HTMLCanvasElement {
   const { canvas, g } = paint(W, H);
+  const pattern = surface === WingSurface.Upper ? sp : sp.underside;
   const o = OUTLINES[sp.outline];
   const paths = [[quadPath(o.hind), false], [quadPath(o.fore), true]] as const;
   for (const [path, isFore] of paths) {
-    g.save();
-    g.clip(path);
-    sp.paint(g, isFore);
-    if (sp.margin) { g.strokeStyle = sp.margin.color; g.lineWidth = sp.margin.width; g.stroke(path); }
-    g.restore();
-  }
-  // a row of pale spots along each outer margin, inside the dark border
-  const spots = sp.margin?.spots;
-  if (spots) {
-    for (const [path] of paths) {
-      g.save(); g.clip(path);
-      g.strokeStyle = spots; g.lineWidth = 3; g.setLineDash([2, 9]); g.lineCap = "round";
-      g.stroke(path);
-      g.restore();
+    // Paint without a clip, then cut out once. Repeated clipped strokes accumulate coverage at
+    // antialiased edges, making the silhouette depend on the surface's number of markings.
+    const layer = paint(W, H), ink = layer.g;
+    pattern.paint(ink, isFore);
+    if (pattern.margin) { ink.strokeStyle = pattern.margin.color; ink.lineWidth = pattern.margin.width; ink.stroke(path); }
+    const spots = pattern.margin?.spots;
+    if (spots) {
+      ink.save();
+      // Inset the row into the border. Stroking the untransformed outline clips each spot in half.
+      const cx = W * 0.4, cy = H * (isFore ? 0.3 : 0.7);
+      ink.translate(cx, cy); ink.scale(0.9, 0.9); ink.translate(-cx, -cy);
+      ink.strokeStyle = spots; ink.lineWidth = 4; ink.setLineDash([1, 10]); ink.lineCap = "round";
+      ink.stroke(path);
+      ink.restore();
     }
+    g.save(); g.clip(path); g.drawImage(layer.canvas, 0, 0); g.restore();
   }
   return canvas;
 }
@@ -68,18 +70,25 @@ function makeBodyGeometry(): THREE.BufferGeometry {
 
 const bodyGeometry = makeBodyGeometry();
 const bodyMat = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.55 });
-const wingMaterials = new Map<SpeciesId, THREE.MeshStandardMaterial>();
+interface WingMaterials { readonly upper: THREE.MeshStandardMaterial; readonly lower: THREE.MeshStandardMaterial }
+const wingMaterials = new Map<SpeciesId, WingMaterials>();
 
 /** The wing material of a species, made once and shared by every butterfly of it. */
-function wingMaterial(sp: Species): THREE.MeshStandardMaterial {
+function wingMaterial(sp: Species): WingMaterials {
   const made = wingMaterials.get(sp.id);
   if (made) return made;
-  const mat = new THREE.MeshStandardMaterial({
-    map: canvasTexture(wingCanvas(sp), true), alphaTest: 0.5, side: THREE.DoubleSide,
+  const upper = new THREE.MeshStandardMaterial({
+    // PlaneGeometry rotated +pi/2 has its front normal pointing down (-y).
+    map: canvasTexture(wingCanvas(sp), true), alphaTest: 0.5, side: THREE.BackSide,
     roughness: sp.shiny ? 0.32 : 0.72, metalness: sp.shiny ? 0.35 : 0, envMapIntensity: sp.shiny ? 1.6 : 1,
   });
-  wingMaterials.set(sp.id, mat);
-  return mat;
+  const lower = new THREE.MeshStandardMaterial({
+    map: canvasTexture(wingCanvas(sp, WingSurface.Lower), true), alphaTest: 0.5, side: THREE.FrontSide,
+    roughness: 0.72,
+  });
+  const materials = { upper, lower };
+  wingMaterials.set(sp.id, materials);
+  return materials;
 }
 
 /** A butterfly's scene graph: its root, and the two wing hinges it flaps (rotation.z). */
@@ -104,9 +113,13 @@ export function buildButterfly(sp: Species): ButterflyModel {
     mount.position.set(side * 0.006, 0.016, 0);
     mount.scale.x = side;
     const hinge = new THREE.Group();
-    const wing = new THREE.Mesh(wingGeo, wingMaterial(sp));
-    wing.castShadow = true;
-    hinge.add(wing);
+    const materials = wingMaterial(sp);
+    // Opposite culled faces share the outline and UVs, with no offset or second hinge.
+    for (const material of [materials.upper, materials.lower]) {
+      const wing = new THREE.Mesh(wingGeo, material);
+      wing.castShadow = true;
+      hinge.add(wing);
+    }
     mount.add(hinge);
     root.add(mount);
     return hinge;

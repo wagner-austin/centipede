@@ -6,6 +6,17 @@
 import { held } from "./util.js";
 
 export const W = 256, H = 296;
+/** Which anatomical surface faces the viewer. */
+export enum WingSurface { Upper = "upper", Lower = "lower" }
+
+/** An outer border, optionally dotted inside the clipped outline. */
+export interface Margin { readonly color: string; readonly width: number; readonly spots: string | null }
+
+/** A surface's markings, clipped independently to forewing and hindwing. */
+export interface WingPattern {
+  paint(g: CanvasRenderingContext2D, isFore: boolean): void;
+  readonly margin: Margin | null;
+}
 /** A point on the wing canvas, from shares of its width and height. */
 export const P = (u: number, v: number): [number, number] => [u * W, v * H];
 
