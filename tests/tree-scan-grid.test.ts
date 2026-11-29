@@ -11,10 +11,7 @@ import type { TrunkMesh } from "../src/tree-scan.js";
 import { CONTACT_CAP, GRID_RES, HASH_BIAS, HASH_REACH, ROOT_SLOPE_MAX, buildScan, hashKey, type ScanModel } from "../src/tree-shape.js";
 import { at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
-import { ANCHOR, box, boxMesh, cellOf, f32Step, mergeMeshes, ridgeMesh, triangles } from "./tree-fixtures.js";
-
-const isWall = (m: ScanModel, k: number): boolean => at(m.wallSite, k) === k;
-const isBark = (m: ScanModel, k: number): boolean => at(m.barkSite, k) === k;
+import { ANCHOR, box, boxMesh, cellOf, f32Step, isBark, isWall, mergeMeshes, ridgeMesh, triangles } from "./tree-fixtures.js";
 
 describe("a scan's grid", () => {
   test("is a square round the low bark and its 6 cm margin, in 2 mm cells, its reach its farthest corner, and its bounds and hash columns its triangle's, over generated triangles", () => {

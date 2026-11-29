@@ -3,7 +3,7 @@
  * wedge (a ramp rising along +x) and a ridge, each wound counter-clockwise seen from outside, as a
  * scan is.
  */
-import { GRID_RES, buildScan, type ScanModel } from "../src/tree-shape.js";
+import { GRID_RES, buildScan, isMarked, type ScanModel } from "../src/tree-shape.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
 import { at } from "../src/util.js";
 
@@ -68,6 +68,11 @@ export const ramp = (): ScanModel => buildScan("ramp", wedgeMesh(0.02, 0.12, 0.0
 
 /** The grid cell of scan point (u, v) in metres. */
 export const cellOf = (m: ScanModel, u: number, v: number): number => Math.floor((v - m.oz) / GRID_RES) * m.n + Math.floor((u - m.ox) / GRID_RES);
+
+/** Whether cell k of a scan's grid is a wall. */
+export const isWall = (m: ScanModel, k: number): boolean => isMarked(m.wallMarks, m.n, k);
+/** Whether cell k of a scan's grid is bark. */
+export const isBark = (m: ScanModel, k: number): boolean => isMarked(m.barkMarks, m.n, k);
 
 /** The float32 `by` steps on from x, a positive float32. */
 export function f32Step(x: number, by: number): number {

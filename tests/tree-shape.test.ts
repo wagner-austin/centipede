@@ -1,60 +1,18 @@
 /**
  * The tree's authoritative shape (src/tree-shape.ts) over meshes worked by hand (tests/tree-fixtures.ts):
- * the nearest-marked sweep against a brute-force search, enclosing what the soil cannot reach, and the
- * contact grids a box and a ramp give.
+ * enclosing what the soil cannot reach, and the contact grids a box and a ramp give. The nearest
+ * marked square is tests/tree-shape.marks.test.ts's.
  */
 import { beforeEach, describe, expect, test } from "vitest";
 import { NONE } from "../src/grid.js";
-import { box, boxMesh, cellOf, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
-import { CONTACT_CAP, GRID_RES, ROOT_SLOPE_MAX, buildScan, enclose, nearestMarked, type ScanModel } from "../src/tree-shape.js";
+import { box, boxMesh, cellOf, isBark, isWall, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
+import { CONTACT_CAP, GRID_RES, ROOT_SLOPE_MAX, buildScan, enclose, type ScanModel } from "../src/tree-shape.js";
 import { at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 // the box and the ramp, built afresh for each case (tests/tree-fixtures.ts says why)
 let BOX: ScanModel, RAMP: ScanModel;
 beforeEach(() => { BOX = box(); RAMP = ramp(); });
-
-const d2 = (n: number, a: number, b: number): number => ((a % n) - (b % n)) ** 2 + (Math.floor(a / n) - Math.floor(b / n)) ** 2;
-
-describe("the nearest marked cell", () => {
-  test("is the one a brute-force search finds, the smallest index of the equally near, for random masks sparse and dense", () => {
-    const rng = seededRandom(91);
-    let tied = 0;
-    for (let c = 0; c < 400; c++) {
-      // half the masks a few cells marked over a grid up to 40 across, where the sweep's Voronoi edges
-      // are long, and half marked at random up to 0.4 dense
-      const n = 1 + Math.floor(rng() * 40), mask = new Uint8Array(n * n);
-      if (rng() < 0.5) { const few = 1 + Math.floor(rng() * 6); for (let s = 0; s < few; s++) mask[Math.floor(rng() * n * n)] = 1; }
-      else { const density = rng() * 0.4; for (let k = 0; k < n * n; k++) mask[k] = rng() < density ? 1 : 0; }
-      const site = nearestMarked(mask, n), marked = [...mask.keys()].filter(k => mask[k] === 1);
-      for (let k = 0; k < n * n; k++) {
-        // marked runs in index order, so the first strictly nearer is the smallest of the nearest
-        let best = -1;
-        for (const m of marked) if (best < 0 || d2(n, k, m) < d2(n, k, best)) best = m;
-        expect(at(site, k)).toBe(best);
-        if (marked.filter(m => best >= 0 && d2(n, k, m) === d2(n, k, best)).length > 1) tied++;
-      }
-    }
-    expect(tied).toBeGreaterThan(1000);
-  });
-
-  test("of equally near marked cells is the smallest index, whichever the sweep meets first", () => {
-    // 3 x 3 marked at 0, 2 and 6, worked by hand: cell 1 is 1 from both 0 and 2, cell 3 is 1 from 0 and
-    // 6, cell 4 is 2 from each of 0, 2 and 6, cell 5 1 from 2 alone
-    const site = nearestMarked(Uint8Array.of(1, 0, 1, 0, 0, 0, 1, 0, 0), 3);
-    expect([at(site, 1), at(site, 3), at(site, 4), at(site, 5)]).toStrictEqual([0, 0, 0, 2]);
-    // 3 x 3 marked at 2 and 6, the corners on one diagonal: cells 0, 4 and 8, on the other, are each as
-    // near both, 4, 2 and 4 away
-    const two = nearestMarked(Uint8Array.of(0, 0, 1, 0, 0, 0, 1, 0, 0), 3);
-    expect([at(two, 4), at(two, 0), at(two, 8)]).toStrictEqual([2, 2, 2]);
-  });
-
-  test("of a marked cell is itself", () => {
-    const mask = Uint8Array.of(0, 1, 0, 1, 0, 0, 0, 0, 1);
-    const site = nearestMarked(mask, 3);
-    for (const k of [1, 3, 8]) expect(at(site, k)).toBe(k);
-  });
-});
 
 /**
  * The cells no foot reaches from the grid's edge, worked the slow way: the open soil beyond the edge
@@ -146,18 +104,18 @@ describe("a scan's contact grids", () => {
     expect(BOX.ox).toBeCloseTo(-0.11, 6);
     expect(BOX.oz).toBeCloseTo(-0.11, 6);
     expect(BOX.ox + BOX.n * GRID_RES).toBeGreaterThanOrEqual(0.11 - 1e-6);
-    // wall over the outline and hollow: no floor, each cell its own nearest wall
+    // wall over the outline and hollow: no floor, each cell a wall
     for (const [u, v] of [[0, 0], [0.045, 0.045], [-0.045, 0.01], [0.049, -0.049]] as const) {
       const k = cellOf(BOX, u, v);
       expect(at(BOX.floor, k)).toBe(NONE);
-      expect(at(BOX.wallSite, k)).toBe(k);
+      expect(isWall(BOX, k)).toBe(true);
     }
     // soil a cell outside: no floor either (the soil is the ground's), no wall and no bark
     for (const [u, v] of [[0.054, 0], [0, -0.054], [0.1, 0.1], [-0.054, 0.054]] as const) {
       const k = cellOf(BOX, u, v);
       expect(at(BOX.floor, k)).toBe(NONE);
-      expect(at(BOX.wallSite, k)).not.toBe(k);
-      expect(at(BOX.barkSite, k)).not.toBe(k);
+      expect(isWall(BOX, k)).toBe(false);
+      expect(isBark(BOX, k)).toBe(false);
     }
     // its footprint is its corner's distance from the foot, within a cell's half-diagonal
     expect(BOX.footprint).toBeCloseTo(Math.hypot(0.05, 0.05), 2);
@@ -203,11 +161,11 @@ describe("a scan's contact grids", () => {
     // its last cell meets the 2 cm drop at its back, and is wall; past the drop and before its foot, soil
     const back = cellOf(RAMP, 0.1195, 0);
     expect(at(RAMP.floor, back)).toBe(NONE);
-    expect(at(RAMP.wallSite, back)).toBe(back);
+    expect(isWall(RAMP, back)).toBe(true);
     for (const u of [0.125, 0.0]) {
       const k = cellOf(RAMP, u, 0);
       expect(at(RAMP.floor, k)).toBe(NONE);
-      expect(at(RAMP.wallSite, k)).not.toBe(k);
+      expect(isWall(RAMP, k)).toBe(false);
     }
   });
 
