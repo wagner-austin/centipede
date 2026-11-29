@@ -5,11 +5,17 @@
  * in [0, 1) falls under it, so a draw equal to the chance does not take it. The autopilot's draws are
  * handed in, so each case names exactly the draws it uses and a draw past them fails the case.
  */
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, CLEARANCE, Pace, Steering, slide } from "../src/steering.js";
 import { at, makeNoise3, type Uniform } from "../src/util.js";
+import { openTrees } from "./tree-fixtures.js";
 
+// open floor, the real ground with no trees and so no walls, made afresh for each case
+// (tests/tree-fixtures.ts says why)
+let OPEN: TreeLayout;
+beforeEach(() => { OPEN = openTrees(); });
 const rock = (x: number, z: number, r: number): Obstacle => ({ kind: "rock", x, z, y: 0, r, env: new Float32Array(8) });
 
 /** A generator handing out exactly these draws in order; one more is refused by at(). */
@@ -33,20 +39,20 @@ describe("slide", () => {
 
 describe("the autopilot's pace", () => {
   test("ends its first walk when its six seconds are spent exactly, and not a moment before", () => {
-    const spent = new Steering([], draws(0.2, 0.5));
+    const spent = new Steering([], OPEN, draws(0.2, 0.5));
     spent.updateBehaviour(6, 1);
     expect(spent.state).toBe(Pace.Pause);
     // no draw is taken while the walk lasts
-    const walking = new Steering([], draws());
+    const walking = new Steering([], OPEN, draws());
     walking.updateBehaviour(5.75, 1);
     expect(walking.state).toBe(Pace.Walk);
   });
 
   test("pauses on a draw under 0.6 and dashes on a draw of 0.6 itself", () => {
-    const dash = new Steering([], draws(0.6, 0.5));
+    const dash = new Steering([], OPEN, draws(0.6, 0.5));
     dash.updateBehaviour(6, 1);
     expect(dash.state).toBe(Pace.Dash);
-    const pause = new Steering([], draws(0.5999, 0.5));
+    const pause = new Steering([], OPEN, draws(0.5999, 0.5));
     pause.updateBehaviour(6, 1);
     expect(pause.state).toBe(Pace.Pause);
   });
@@ -54,7 +60,7 @@ describe("the autopilot's pace", () => {
 
 describe("the player's turn", () => {
   const driven = (heading: number): Steering => {
-    const st = new Steering([], draws());
+    const st = new Steering([], OPEN, draws());
     st.auto = false; st.v = 100; st.drive = { heading, mag: 1 };
     return st;
   };
@@ -70,10 +76,10 @@ describe("the player's turn", () => {
     // heading +z from the origin, the rock's direction (dx, dz) has dz / |d| = -0.15 exactly (found
     // by search); the head is well inside its ring, so the urgency is all of 0.35 + 0.65 * -0.15, and
     // the rock lies to the right (+x), so the player is steered left, at a weight of 0.3
-    const st = new Steering([rock(0.0009886859966642596, -0.00015, 0.3)], draws());
+    const st = new Steering([rock(0.0009886859966642596, -0.00015, 0.3)], OPEN, draws());
     st.auto = false; st.v = 100; st.drive = { heading: 0, mag: 1 };
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-(0.35 + 0.65 * -0.15) * 4 * 0.3, 12);
-    const behind = new Steering([rock(0.0009886859966642596, -0.0002, 0.3)], draws());
+    const behind = new Steering([rock(0.0009886859966642596, -0.0002, 0.3)], OPEN, draws());
     behind.auto = false; behind.v = 100; behind.drive = { heading: 0, mag: 1 };
     expect(behind.turnRate(0, 0, 0, 0, [])).toBe(0);
   });
@@ -82,7 +88,7 @@ describe("the player's turn", () => {
 describe("the wedge check", () => {
   /** An autopilot that has dashed for dt seconds at the dash's own speed, so it expected 4.5 dt. */
   const dashed = (dt: number, rng: Uniform): Steering => {
-    const st = new Steering([], rng);
+    const st = new Steering([], OPEN, rng);
     st.dash = true; st.v = AUTO_DASH;
     st.updateBehaviour(dt, 1);
     return st;
@@ -126,19 +132,19 @@ describe("following a rock", () => {
 
   test("takes up a rock within half a unit of its ring, and not one exactly half a unit out", () => {
     const reach = R + CLEARANCE + 0.5;
-    const out = new Steering([rock(0, 0, R)], draws());
+    const out = new Steering([rock(0, 0, R)], OPEN, draws());
     facing(out, reach, 0.5);
     expect(out.hugging).toBe(0);
-    const inside = new Steering([rock(0, 0, R)], draws(0.2, 0.5));
+    const inside = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     facing(inside, reach - 0.01, 0.5);
     expect(inside.hugging).toBe(1);
   });
 
   test("follows on a draw under 0.45 and not on a draw of 0.45 itself", () => {
-    const no = new Steering([rock(0, 0, R)], draws(0.45));
+    const no = new Steering([rock(0, 0, R)], OPEN, draws(0.45));
     facing(no, R + CLEARANCE + 0.3, 0.5);
     expect(no.hugging).toBe(0);
-    const yes = new Steering([rock(0, 0, R)], draws(0.4499, 0.5));
+    const yes = new Steering([rock(0, 0, R)], OPEN, draws(0.4499, 0.5));
     facing(yes, R + CLEARANCE + 0.3, 0.5);
     expect(yes.hugging).toBe(1);
   });
@@ -146,7 +152,7 @@ describe("following a rock", () => {
   test("is still following at the very moment its time is up, and lets go after", () => {
     // a draw of 0.5 makes it follow for 2 + 0.5 * 4 = 4 seconds from 0.5, to 4.5 exactly; the rock
     // it let go of is not taken up again at once
-    const st = new Steering([rock(0, 0, R)], draws(0.2, 0.5));
+    const st = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     const near = R + CLEARANCE + 0.3;
     facing(st, near, 0.5);
     facing(st, near, 4.5);
@@ -158,12 +164,12 @@ describe("following a rock", () => {
   test("keeps following having drifted exactly 1.2 out from the ring, and lets go further out", () => {
     // each frame judges how far out the head was the frame before
     const drift = R + CLEARANCE + 1.2;
-    const kept = new Steering([rock(0, 0, R)], draws(0.2, 0.5));
+    const kept = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     facing(kept, R + CLEARANCE + 0.3, 0.5);
     facing(kept, drift, 1);
     facing(kept, drift, 1.5);
     expect(kept.hugging).toBe(1);
-    const lost = new Steering([rock(0, 0, R)], draws(0.2, 0.5));
+    const lost = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     facing(lost, R + CLEARANCE + 0.3, 0.5);
     facing(lost, drift + 0.01, 1);
     facing(lost, drift + 0.01, 1.5);
@@ -175,7 +181,7 @@ describe("following a rock", () => {
     // (1, 0) or (-1, 0): it takes (1, 0), to its right. 0.48 out from the ring, it leans in by the
     // cap of 0.7, so it wants atan2(1, 0.7); the rock then lies on its left, so circling at this
     // distance takes v / d to the left (negative), at v = 3
-    const st = new Steering([rock(0, 0, R)], draws(0.2, 0.5));
+    const st = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     st.v = 3;
     const d = R + CLEARANCE + 0.48;
     expect(facing(st, d, 0.5)).toBeCloseTo(0.35 * wander(0.5) + 3 * Math.atan2(1, 0.7) - 3 / d, 9);

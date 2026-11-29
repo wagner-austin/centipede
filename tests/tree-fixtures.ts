@@ -3,6 +3,7 @@
  * wedge (a ramp rising along +x) and a ridge, each wound counter-clockwise seen from outside, as a
  * scan is. And a reference distance to a stood tree's cells, measured in plan to each cell's square.
  */
+import { TreeLayout } from "../src/tree-layout.js";
 import { GRID_RES, buildScan, fromScan, isMarked, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
 import { at, held } from "../src/util.js";
@@ -62,6 +63,12 @@ export function mergeMeshes(a: TrunkMesh, b: TrunkMesh): TrunkMesh {
 
 /** A box 10 cm square and 20 cm tall, standing 1 cm into the soil: every cell under it is wall. */
 export const box = (): ScanModel => buildScan("box", boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05));
+
+/**
+ * An L in plan: the box, and an arm of the same height along +x from its side, from x 5 to 15 cm and z
+ * -5 to -2 cm, so the two meet in a concave corner at (5, -2) cm.
+ */
+export const ell = (): ScanModel => buildScan("ell", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05), boxMesh(0.05, 0.15, -0.01, 0.2, -0.05, -0.02)));
 
 /** A ramp rising 2 cm over 10 cm (slope 0.2, under ROOT_SLOPE_MAX), 6 cm wide, its foot at x 2 cm. */
 export const ramp = (): ScanModel => buildScan("ramp", wedgeMesh(0.02, 0.12, 0.02, -0.03, 0.03, -0.01));
@@ -134,3 +141,6 @@ export function triangles(...tris: readonly (readonly [number, number, number])[
     indices: Uint32Array.from({ length: tris.length * 3 }, (_, k) => k),
   };
 }
+
+/** A world with no trees, for steering on open terrain; made in a case, as the scans are. */
+export const openTrees = (): TreeLayout => new TreeLayout([]);
