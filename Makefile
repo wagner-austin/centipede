@@ -24,15 +24,15 @@ test:
 
 # The shared StrykerJS mutation step over the src lines this commit adds against origin/main, run from
 # the MCPs companion checkout beside this one (mcp-shared/src/mutation, MCPs board task ebf8750b), so no
-# copy of it lives here. No maketools check lock runs this check, so the step is lease-bounded: it holds
-# itself to MUTATION_BOUND_SECONDS, below the fleet lease, and sizes StrykerJS from the fleet project
-# centipede's registry row. maketools' mutation-tests chooses its tests, those the commit adds or
-# changes and those beside each changed source, with scripts/make/project-roots.json declaring this
-# repository one project at its root. Every mutant that survives fails the check.
+# copy of it lives here. No maketools check lock runs this check, so the step runs in fleet mode
+# (MCPs board task 38dc65fb), reports its duration diagnostically without a whole-run cutoff, and sizes
+# StrykerJS from the fleet project centipede's registry row. maketools' mutation-tests chooses its
+# tests, those the commit adds or changes and those beside each changed source, with
+# scripts/make/project-roots.json declaring this repository one project at its root. Every mutant that
+# survives fails the check.
 MCPS ?= ../MCPs
-MUTATION_BOUND_SECONDS := 900
 mutation:
-	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts lease-bounded --bound-seconds $(MUTATION_BOUND_SECONDS) --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
+	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts fleet --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
 
 check: lint test mutation
 	@echo "=== ALL CHECKS PASSED ==="
