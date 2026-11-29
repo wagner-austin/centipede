@@ -1,0 +1,125 @@
+/**
+ * An oracle for bark contact that reads only the delivered tree meshes, never the production contact
+ * queries: every built bark triangle (the scanned trunk and its limbs) is read back from its
+ * geometry in world space, hashed by the cells its bounds touch, and a point is inside bark when the
+ * nearest triangle of some solid (a mesh's userData.component) lies in front of it, the point more than
+ * the tolerance behind that triangle's face. Triangles face the way three.js draws them, so a mesh
+ * wound or normalled wrongly reads as wrong here.
+ *
+ * Also gathers what the oracle checks on a centipede: every walking leg's femur, tibia and tarsus
+ * sampled along their length with the foot, the belly and flank points measure.ts takes on each
+ * segment, and the points along both antennae.
+ */
+import * as THREE from "three";
+import type { Centipede } from "../../src/centipede.js";
+import { SEGMENTS, segWidth } from "../../src/dimensions.js";
+import { bellyPoints } from "../../src/measure.js";
+
+/** No leg or body point more than this inside the delivered bark (docs/plans/trees.md, Traversal): 0.15 mm. */
+export const BARK_TOLERANCE = 0.02;
+/** Hash cell side: the search covers every triangle within a cell of a point, so a point is judged by bark within CELL of it. */
+const CELL = 2;
+
+interface Tri { readonly a: THREE.Vector3; readonly b: THREE.Vector3; readonly c: THREE.Vector3; readonly n: THREE.Vector3; readonly solid: string }
+
+/** A cell's own number: each index offset into [0, 8192), so no two cells within 8000 units of the origin share one. */
+const key = (i: number, j: number, k: number): number => ((i + 4096) * 8192 + (j + 4096)) * 8192 + (k + 4096);
+
+/** The point of triangle abc nearest p (Ericson, Real-Time Collision Detection, 5.1.5), written to out. */
+export function closestOnTriangle(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const ab = new THREE.Vector3().subVectors(b, a), ac = new THREE.Vector3().subVectors(c, a), ap = new THREE.Vector3().subVectors(p, a);
+  const d1 = ab.dot(ap), d2 = ac.dot(ap);
+  if (d1 <= 0 && d2 <= 0) return out.copy(a);
+  const bp = new THREE.Vector3().subVectors(p, b), d3 = ab.dot(bp), d4 = ac.dot(bp);
+  if (d3 >= 0 && d4 <= d3) return out.copy(b);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return out.copy(a).addScaledVector(ab, d1 / (d1 - d3));
+  const cp = new THREE.Vector3().subVectors(p, c), d5 = ab.dot(cp), d6 = ac.dot(cp);
+  if (d6 >= 0 && d5 <= d6) return out.copy(c);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return out.copy(a).addScaledVector(ac, d2 / (d2 - d6));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return out.copy(b).addScaledVector(new THREE.Vector3().subVectors(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
+  const denom = 1 / (va + vb + vc);
+  return out.copy(a).addScaledVector(ab, vb * denom).addScaledVector(ac, vc * denom);
+}
+
+/** The nearest bark of one solid to a point: how far behind (negative) or in front of its face, and which triangle. */
+export interface Nearest { readonly solid: string; readonly distance: number; readonly signed: number; readonly tri: Tri }
+
+export class BarkOracle {
+  private readonly cells = new Map<number, Tri[]>();
+  private readonly read = new Set<THREE.Mesh>();
+  triangles = 0;
+
+  /** Read every bark mesh not yet read: its triangles in world space, each hashed into the cells its bounds touch. */
+  index(meshes: readonly THREE.Mesh[]): void {
+    for (const mesh of meshes) {
+      if (this.read.has(mesh)) continue;
+      this.read.add(mesh);
+      mesh.updateWorldMatrix(true, false);
+      const pos = mesh.geometry.getAttribute("position"), idx = mesh.geometry.getIndex();
+      if (idx === null) throw new Error(`BARK_MESH_UNINDEXED: ${mesh.name}`);
+      const solid = `${mesh.name.split(":").slice(0, 2).join(":")}:${String(mesh.userData["component"])}`;
+      const v = (i: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      for (let t = 0; t < idx.count; t += 3) {
+        const a = v(idx.getX(t)), b = v(idx.getX(t + 1)), c = v(idx.getX(t + 2));
+        const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+        if (n.lengthSq() === 0) continue;
+        n.normalize();
+        const tri = { a, b, c, n, solid };
+        const lo = (q: number, r: number, s: number): number => Math.floor(Math.min(q, r, s) / CELL), hi = (q: number, r: number, s: number): number => Math.floor(Math.max(q, r, s) / CELL);
+        for (let i = lo(a.x, b.x, c.x); i <= hi(a.x, b.x, c.x); i++) for (let j = lo(a.y, b.y, c.y); j <= hi(a.y, b.y, c.y); j++) {
+          for (let k = lo(a.z, b.z, c.z); k <= hi(a.z, b.z, c.z); k++) {
+            const list = this.cells.get(key(i, j, k));
+            if (list) list.push(tri); else this.cells.set(key(i, j, k), [tri]);
+          }
+        }
+        this.triangles++;
+      }
+    }
+  }
+
+  /**
+   * The nearest triangle of each solid within CELL of p, with p's signed distance from its face. The
+   * search reads every cell next to p's, so it meets every triangle within CELL: a solid's nearest
+   * there is its true nearest.
+   */
+  nearest(p: THREE.Vector3): Nearest[] {
+    const best = new Map<string, Nearest>(), q = new THREE.Vector3(), seen = new Set<Tri>();
+    const ci = Math.floor(p.x / CELL), cj = Math.floor(p.y / CELL), ck = Math.floor(p.z / CELL);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+      const cell = this.cells.get(key(i, j, k));
+      if (cell === undefined) continue;
+      for (const tri of cell) {
+        if (seen.has(tri)) continue;
+        seen.add(tri);
+        closestOnTriangle(p, tri.a, tri.b, tri.c, q);
+        const distance = q.distanceTo(p), held = best.get(tri.solid);
+        if (distance > CELL || (held && held.distance <= distance)) continue;
+        best.set(tri.solid, { solid: tri.solid, distance, signed: new THREE.Vector3().subVectors(p, q).dot(tri.n), tri });
+      }
+    }
+    return [...best.values()];
+  }
+
+  /** The solid p is inside, more than `tolerance` behind the face of its nearest triangle, or null. */
+  inside(p: THREE.Vector3, tolerance: number): string | null {
+    for (const n of this.nearest(p)) if (n.signed < -tolerance) return n.solid;
+    return null;
+  }
+}
+
+const _seg = new THREE.Vector3();
+
+/** Every leg, body and antenna point of a centipede the oracle checks, as fresh vectors. */
+export function bugPoints(bug: Centipede): THREE.Vector3[] {
+  const out: THREE.Vector3[] = [];
+  const along = (a: THREE.Vector3, b: THREE.Vector3): void => { for (const f of [0, 0.35, 0.7, 1]) out.push(new THREE.Vector3().lerpVectors(a, b, f)); };
+  for (const leg of bug.gait.legs) { along(leg.hip, leg.knee); along(leg.knee, leg.ankle); along(leg.ankle, leg.foot); }
+  for (let i = 0; i < SEGMENTS; i++) {
+    for (const [x, y, z] of bellyPoints(segWidth(i))) out.push(_seg.set(x, y, z).applyMatrix4(bug.body.segMat(i)).clone());
+  }
+  for (const p of bug.antennaPoints) out.push(p.clone());
+  return out;
+}
