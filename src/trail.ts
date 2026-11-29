@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { BODY_H } from "./dimensions.js";
-import { held, smoothstep } from "./util.js";
+import { firstAtLeast, held, smoothstep } from "./util.js";
 
 const STEP = 0.03;
 const MAX_POINTS = 460;
@@ -50,10 +50,9 @@ export class Trail {
   rear = 0;
   readonly head: Point2;
   heading: number;
-  /** MAX_POINTS points back from the head, each STEP from the one before it (the first `lead` from the head). */
   private readonly pts: Point2[] = [];
-  /** How far the first point lies behind the head: STEP at most, since advance lays a point past that. */
-  private lead = STEP;
+  /** The arc length from the head to each point, summed chord by chord. */
+  private readonly cum = new Float64Array(MAX_POINTS);
   /** Lateral undulation amplitude (grows with speed). */
   undA = 0;
   undPhase = 0;
@@ -77,6 +76,7 @@ export class Trail {
     for (let k = 1; k <= MAX_POINTS; k++) {
       this.pts.push({ x: x - Math.sin(heading) * k * STEP, z: z - Math.cos(heading) * k * STEP });
     }
+    this.recompute();
   }
 
   /**
@@ -150,7 +150,7 @@ export class Trail {
       d -= STEP;
     }
     if (this.pts.length > MAX_POINTS) this.pts.length = MAX_POINTS;
-    this.lead = d;
+    this.recompute();
   }
 
   /**
@@ -163,6 +163,15 @@ export class Trail {
   shift(dx: number, dz: number): void {
     this.head.x += dx; this.head.z += dz;
     for (const p of this.pts) { p.x += dx; p.z += dz; }
+  }
+
+  private recompute(): void {
+    let prev = this.head, acc = 0;
+    for (const [k, p] of this.pts.entries()) {
+      acc += Math.hypot(p.x - prev.x, p.z - prev.z);
+      this.cum[k] = acc;
+      prev = p;
+    }
   }
 
   /**
@@ -181,11 +190,13 @@ export class Trail {
       out.z = this.head.z - Math.cos(this.heading) * s;
       return out;
     }
-    // point k lies lead + k STEP back: s is u STEPs past the first point, on the segment ending at point
-    // lo = ceil(u) (the head's own segment for u up to 0), and past the last point it is the last point
-    const lead = this.lead, n = this.pts.length, u = Math.min((s - lead) / STEP, n - 1), lo = Math.ceil(u);
+    // s lies on the segment ending at the first point at least s back (the head's own segment for the
+    // first), and past the last point it is the last point
+    const cum = this.cum, n = this.pts.length, end = n - 1, lo = firstAtLeast(cum, n, s);
+    if (lo > end) { const last = held(this.pts[end], end, n); out.x = last.x; out.z = last.z; return out; }
     const before = lo - 1, prev = lo === 0 ? this.head : held(this.pts[before], before, n);
-    const f = lo === 0 ? s / lead : u - before;
+    const s0 = lo === 0 ? 0 : held(cum[before], before, cum.length);
+    const f = (s - s0) / (held(cum[lo], lo, cum.length) - s0);
     const p = held(this.pts[lo], lo, n);
     out.x = prev.x + (p.x - prev.x) * f;
     out.z = prev.z + (p.z - prev.z) * f;

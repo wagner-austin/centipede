@@ -60,6 +60,31 @@ export function held<T>(v: T | undefined, i: number, n: number): T {
 }
 
 /**
+ * The first index among a list's first n at which it holds s or more, by binary search, or n when none
+ * does: where s would be inserted to keep those entries in order, ahead of any equal to it.
+ *
+ * Args:
+ *   list (ArrayLike<number>): entries that never decrease over the first n.
+ *   n (number): how many of them are searched, no more than its length.
+ *   s (number): the value sought.
+ *
+ * Returns:
+ *   number: that index, 0 to n.
+ *
+ * Raises:
+ *   RangeError: INDEX_OUT_OF_RANGE when the search reads past the list's end, as an n past it can make it.
+ */
+export function firstAtLeast(list: ArrayLike<number>, n: number, s: number): number {
+  let lo = 0, hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (held(list[mid], mid, list.length) < s) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
  * Draws of uniform numbers in [0, 1): the shape of slime's seededRandom (src/world/random.ts, lifted),
  * which every generator here is made from, so the world is the same on every load.
  */
