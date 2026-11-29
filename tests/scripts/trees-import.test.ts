@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { TEXTURE_DIR, TRUNK_DIR, decodeGltf, fetchBytes, importTrees, main, trunkOf } from "../../scripts/trees-import.js";
 import { BARK_DETAIL, TREE_SCANS, type BarkDetailSource, type TreeScanSource } from "../../scripts/tree-scans.js";
 import { decodeTrunk } from "../../src/tree-scan.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 
 const hex = (algorithm: string, bytes: Uint8Array): string => createHash(algorithm).update(bytes).digest("hex");
 
@@ -145,8 +145,8 @@ describe("importing over HTTP", () => {
     const root = await mkdtemp(join(tmpdir(), "trees-import-")), written = await importTrees(root, [scan()], detail(), fetchBytes);
     const paths = [`${TRUNK_DIR}/tetra.trunk.bin`, ...["diff", "nor", "arm"].map(n => `${TEXTURE_DIR}/tetra_${n}.jpg`), ...["diff", "nor"].map(n => `${TEXTURE_DIR}/barky_${n}.jpg`)];
     const bytes = await Promise.all(paths.map(async p => new Uint8Array(await readFile(join(root, p)))));
-    expect(written).toStrictEqual(Object.fromEntries(paths.map((p, k) => [p, hex("sha256", at(bytes, k))])));
-    expect(decodeTrunk(at(bytes, 0))).toStrictEqual(TETRA);
+    expect(written).toStrictEqual(Object.fromEntries(paths.map((p, k) => [p, hex("sha256", held(bytes[k], k, bytes.length))])));
+    expect(decodeTrunk(held(bytes[0], 0, bytes.length))).toStrictEqual(TETRA);
     expect(bytes.slice(1).map(b => [...b])).toStrictEqual([[1], [2], [3], [4], [5]]);
     const md5 = (p: string): string => file(p).md5;
     expect(JSON.parse(await readFile(join(root, TRUNK_DIR, "lock.json"), "utf8"))).toStrictEqual({

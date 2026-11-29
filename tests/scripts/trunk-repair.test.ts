@@ -9,7 +9,7 @@
 import { describe, expect, test } from "vitest";
 import { RELAX_PASSES, crossings, dropBackToBack, relax, repairTrunk, requireManifold, trianglesCross, weld } from "../../scripts/trunk-repair.js";
 import type { TrunkMesh } from "../../src/tree-scan.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 
 const f32 = (...v: number[]): Float32Array => Float32Array.from(v);
@@ -88,7 +88,7 @@ describe("crossing", () => {
       const n = 40, pts = new Float32Array(9 * n);
       for (let t = 0; t < n; t++) {
         const base = [0.1 * rand(), 0.1 * rand(), 0.1 * rand()];
-        for (let q = 0; q < 9; q++) pts[9 * t + q] = at(base, q % 3) + (q < 3 ? 0 : 0.03 * (rand() - 0.5));
+        for (let q = 0; q < 9; q++) { const a = q % 3; pts[9 * t + q] = held(base[a], a, base.length) + (q < 3 ? 0 : 0.03 * (rand() - 0.5)); }
       }
       const ix = ids(3 * n), wx = weld(pts), every: number[][] = [];
       for (let t = 0; t < n; t++) for (let u = t + 1; u < n; u++) if (trianglesCross(pts, ix, wx, t, u)) every.push([t, u]);
@@ -138,7 +138,7 @@ describe("repairing a trunk", () => {
     return {
       given: f32(...FLAT, ...moved),
       after: (p: number): Float32Array => f32(...[...FLAT, ...moved].map((v, q) => {
-        const c = at(at(centre, Math.floor(q / 9)), q % 3);
+        const tri = Math.floor(q / 9), a = q % 3, mid = held(centre[tri], tri, centre.length), c = held(mid[a], a, mid.length);
         return c + (-1 / 2) ** p * (v - c);
       })),
     };
@@ -155,7 +155,7 @@ describe("repairing a trunk", () => {
     for (const gap of [0.005, 0.005 / 32]) {
       const { given, after } = apart(gap), out = repairTrunk(mesh(given, ids(6)));
       // each pass rounds the corners to float32, 2^-24 of the 0.04 they span, some 2.4e-9 a pass
-      [...after(passesFor(gap))].forEach((v, q) => { expect(at(out.positions, q)).toBeCloseTo(v, 7); });
+      [...after(passesFor(gap))].forEach((v, q) => { expect(held(out.positions[q], q, out.positions.length)).toBeCloseTo(v, 7); });
     }
     expect(() => repairTrunk(mesh(apart(0.005 / 64).given, ids(6)))).toThrow("TRUNK_REPAIR: 1 pairs of triangles still cross after 8 passes, the first 0 and 1");
     expect(RELAX_PASSES).toBe(8);

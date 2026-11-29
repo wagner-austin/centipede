@@ -12,7 +12,7 @@ import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import { REACH_CELL, TreeLayout, WOOD_SPAN, placeTrees, type PlacedTree } from "../src/tree-layout.js";
 import { barkNearest, newBarkHit, type BarkHit } from "../src/bark-nearest.js";
 import { HASH_CELL, barkTop, newWallHit, nearestWall, standTree, type ScanModel, type WallHit } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { box } from "./tree-fixtures.js";
 
@@ -61,9 +61,10 @@ function points(): [number, number, number][] {
     const p = t.shape.scan.mesh.positions, s = t.shape, reach = 1.2 * HASH_CELL * s.k;
     for (let q = 0; q < 150; q++) {
       // a vertex of the mesh, turned and scaled to the tree, and a little way off it
-      const v = Math.floor(rng() * (p.length / 3)) * 3, u = at(p, v), w = at(p, v + 2);
+      const v = Math.floor(rng() * (p.length / 3)) * 3, vy = v + 1, vz = v + 2;
+      const u = held(p[v], v, p.length), w = held(p[vz], vz, p.length), y = held(p[vy], vy, p.length);
       const dx = (s.cos * u - s.sin * w) * s.k, dz = (s.sin * u + s.cos * w) * s.k;
-      out.push([t.x + dx + (rng() - 0.5) * 2 * reach, t.y + at(p, v + 1) * s.k + (rng() - 0.5) * 2 * reach, t.z + dz + (rng() - 0.5) * 2 * reach]);
+      out.push([t.x + dx + (rng() - 0.5) * 2 * reach, t.y + y * s.k + (rng() - 0.5) * 2 * reach, t.z + dz + (rng() - 0.5) * 2 * reach]);
     }
     for (let q = 0; q < 150; q++) {
       const a = rng() * 2 * Math.PI, d = rng() * s.ground, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
@@ -116,9 +117,10 @@ describe("the layout's grids", () => {
     };
     for (let w = 0; w < 8; w++) {
       // from a little way off a vertex of a tree's mesh, sixty half-unit steps every way
-      const t = at(WORLD, w % WORLD.length), p = t.shape.scan.mesh.positions, s = t.shape, v = Math.floor(rng() * (p.length / 3)) * 3;
-      const u = at(p, v), q = at(p, v + 2), dir = (): number => rng() - 0.5;
-      let x = t.x + (s.cos * u - s.sin * q) * s.k + 6 * dir(), y = t.y + at(p, v + 1) * s.k + 6 * dir(), z = t.z + (s.sin * u + s.cos * q) * s.k + 6 * dir();
+      const which = w % WORLD.length, t = held(WORLD[which], which, WORLD.length), p = t.shape.scan.mesh.positions, s = t.shape;
+      const v = Math.floor(rng() * (p.length / 3)) * 3, vy = v + 1, vz = v + 2;
+      const u = held(p[v], v, p.length), q = held(p[vz], vz, p.length), up = held(p[vy], vy, p.length), dir = (): number => rng() - 0.5;
+      let x = t.x + (s.cos * u - s.sin * q) * s.k + 6 * dir(), y = t.y + up * s.k + 6 * dir(), z = t.z + (s.sin * u + s.cos * q) * s.k + 6 * dir();
       for (let k = 0; k < 60; k++) {
         const dx = dir(), dy = dir(), dz = dir(), d = Math.hypot(dx, dy, dz) / 0.5;
         x += dx / d; y += dy / d; z += dz / d;
@@ -188,7 +190,7 @@ describe("the layout's grids", () => {
       const s = t.shape, c = s.scan.columns, r = WOOD_SPAN * HASH_CELL * s.k;
       // each column's middle in the world, turned counter-clockwise by the tree's turn and scaled
       const middles = Array.from({ length: c.length / 2 }, (_, q) => {
-        const u = at(c, 2 * q), w = at(c, 2 * q + 1);
+        const iu = 2 * q, iw = iu + 1, u = held(c[iu], iu, c.length), w = held(c[iw], iw, c.length);
         return [t.x + (s.cos * u - s.sin * w) * s.k, t.z + (s.sin * u + s.cos * w) * s.k] as const;
       });
       // every half cell over the ground's square and a cell and a half beyond it each way

@@ -11,7 +11,7 @@ import islandTree01 from "../src/assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
 import { BURIED, SOIL_LINE } from "../src/tree-layout.js";
 import { dataUrlBytes, decodeTrunk, standInSoil } from "../src/tree-scan.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { crossings, weld } from "../scripts/trunk-repair.js";
 
 const SHIPPED = [
@@ -25,7 +25,9 @@ describe("the shipped trunks", () => {
       const m = standInSoil(decodeTrunk(dataUrlBytes(s.bin)), s.soil, BURIED), w = weld(m.positions), walked = new Map<string, number>();
       for (let t = 0; t < m.indices.length / 3; t++) {
         for (let k = 0; k < 3; k++) {
-          const edge = `${at(w, at(m.indices, 3 * t + k))} ${at(w, at(m.indices, 3 * t + ((k + 1) % 3)))}`, times = walked.get(edge);
+          // the welded vertex of corner c of triangle t
+          const welded = (c: number): number => { const q = 3 * t + c, v = held(m.indices[q], q, m.indices.length); return held(w[v], v, w.length); };
+          const edge = `${welded(k)} ${welded((k + 1) % 3)}`, times = walked.get(edge);
           walked.set(edge, times === undefined ? 1 : times + 1);
         }
       }

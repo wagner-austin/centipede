@@ -21,7 +21,7 @@ import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import {
   GRID_RES, METRE, START_CLEAR, barkTop, buildScan, fromScan, nearestWall, newWallHit, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { fnv1a32 } from "../src/world/hash.js";
 import { seededRandom } from "../src/world/random.js";
 import { box as boxScan, isBark, ramp as rampScan, ridgeMesh } from "./tree-fixtures.js";
@@ -50,7 +50,8 @@ describe("placing the world's trees", () => {
     expect(WORLD.map(t => [t.i, t.j])).toStrictEqual([[0, 0], [1, 0], [0, 1], [1, 1]]);
     expect(WORLD.map(t => t.shape.scan.id)).toStrictEqual(["island_tree_01", "island_tree_02", "island_tree_02", "island_tree_01"]);
     for (const t of WORLD) {
-      expect(t.shape.scan).toBe(at(SCANS, (t.i + t.j) % 2));
+      const which = (t.i + t.j) % 2;
+      expect(t.shape.scan).toBe(held(SCANS[which], which, SCANS.length));
       expect(t.shape.scale).toBeGreaterThanOrEqual(SCALE.lo);
       expect(t.shape.scale).toBeLessThan(SCALE.hi);
       expect(t.shape.turn).toBeGreaterThanOrEqual(0);
@@ -96,7 +97,7 @@ describe("placing the world's trees", () => {
   });
 
   test("refuses a start inside another tree's footprint, naming the tree, its distance and its footprint to a tenth", () => {
-    const other = at(WORLD, 0);
+    const other = held(WORLD[0], 0, WORLD.length);
     expect(() => placeTrees(0, { x: other.x, z: other.z, heading: 0 }))
       .toThrow(new RegExp(`^TREE_START_BLOCKED: tree 0,0 stands 0\\.0 from the start, its footprint ${other.shape.footprint.toFixed(1).replace(".", "\\.")}$`));
   });
@@ -130,7 +131,10 @@ describe("placing the world's trees", () => {
     expect(SOIL_LINE).toStrictEqual({ island_tree_01: 0.05, island_tree_02: 0.06 });
     expect(BURIED).toBe(0.01);
     const plan = new Map([["island_tree_01", { bytes: islandTree01, line: 0.05 }], ["island_tree_02", { bytes: islandTree02, line: 0.06 }]]);
-    const y = (m: TrunkMesh, t: number, c: number): number => at(m.positions, at(m.indices, t + c) * 3 + 1);
+    const y = (m: TrunkMesh, t: number, c: number): number => {
+      const q = t + c, k = held(m.indices[q], q, m.indices.length) * 3 + 1;
+      return held(m.positions[k], k, m.positions.length);
+    };
     for (const scan of SCANS) {
       const p = plan.get(scan.id);
       if (p === undefined) throw new Error(`no plan row for ${scan.id}`);
@@ -164,7 +168,7 @@ const local = (t: PlacedTree, x: number, z: number): [number, number] => {
 function points(n: number): [number, number, number][] {
   const next = seededRandom(31), out: [number, number, number][] = [];
   for (let k = 0; k < n; k++) {
-    const t = at(WORLD, Math.floor(next() * WORLD.length)), a = next() * 2 * Math.PI, d = next() * (t.shape.footprint + 40);
+    const which = Math.floor(next() * WORLD.length), t = held(WORLD[which], which, WORLD.length), a = next() * 2 * Math.PI, d = next() * (t.shape.footprint + 40);
     const twin = Math.floor(next() * 3) - 1, x = t.x + Math.cos(a) * d + twin * WORLD_SIZE, z = t.z + Math.sin(a) * d;
     out.push([x, t.y - 5 + next() * 60, z]);
   }
@@ -178,7 +182,7 @@ describe("the layout's queries", () => {
     for (const t of WORLD) {
       const m = t.shape.scan, p = { x: 0, y: 0, z: 0 };
       for (let k = 0; k < m.n * m.n; k++) {
-        if (!(at(m.floor, k) > NONE)) continue;
+        if (!(held(m.floor[k], k, m.floor.length) > NONE)) continue;
         fromScan(t.shape, m.ox + ((k % m.n) + 0.5) * GRID_RES, 0, m.oz + (Math.floor(k / m.n) + 0.5) * GRID_RES, p);
         walkable.push([t.x + p.x, 0, t.z + p.z]);
       }
