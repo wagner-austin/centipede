@@ -12,7 +12,7 @@ import {
   CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, enclose, fromScan, nearestWall,
   newWallHit, standOff, standTree, type ScanModel, type TreeShape,
 } from "../src/tree-shape.js";
-import { at, held } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 // the box and the ramp, built afresh for each case (tests/tree-fixtures.ts says why)
@@ -349,7 +349,7 @@ describe("the start's stand-off", () => {
       const worst = (a: number): number => {
         let least = Infinity;
         for (let q = 0; q < BOX.n * BOX.n; q++) {
-          if (at(BOX.barkSite, q) !== q) continue;
+          if (held(BOX.barkSite[q], q, BOX.barkSite.length) !== q) continue;
           const p = fromScan(s, BOX.ox + ((q % BOX.n) + 0.5) * GRID_RES, 0, BOX.oz + (Math.floor(q / BOX.n) + 0.5) * GRID_RES, { x: 0, y: 0, z: 0 });
           const along = fx * p.x + fz * p.z + a, off = Math.abs(fz * p.x - fx * p.z);
           least = Math.min(least, (along > 0 ? Math.hypot(along, off) : off) - cell);
@@ -377,10 +377,11 @@ function bruteDistance(m: ScanModel, u: number, y: number, v: number): number {
   let best = Infinity;
   const p = m.mesh.positions, ix = m.mesh.indices, steps = 60;
   for (let t = 0; t < ix.length; t += 3) {
-    const a = at(ix, t) * 3, b = at(ix, t + 1) * 3, c = at(ix, t + 2) * 3;
+    const index = (k: number): number => held(ix[k], k, ix.length), coord = (k: number): number => held(p[k], k, p.length);
+    const a = index(t) * 3, b = index(t + 1) * 3, c = index(t + 2) * 3;
     for (let i = 0; i <= steps; i++) for (let j = 0; i + j <= steps; j++) {
       const s = i / steps, w = j / steps, r = 1 - s - w;
-      const x = r * at(p, a) + s * at(p, b) + w * at(p, c), yy = r * at(p, a + 1) + s * at(p, b + 1) + w * at(p, c + 1), z = r * at(p, a + 2) + s * at(p, b + 2) + w * at(p, c + 2);
+      const x = r * coord(a) + s * coord(b) + w * coord(c), yy = r * coord(a + 1) + s * coord(b + 1) + w * coord(c + 1), z = r * coord(a + 2) + s * coord(b + 2) + w * coord(c + 2);
       best = Math.min(best, Math.hypot(u - x, y - yy, v - z));
     }
   }
@@ -434,7 +435,7 @@ describe("the bark gap", () => {
       expect(Math.abs(Math.max(...off))).toBeLessThan(7.5e-9);
       // the way out is a unit vector, and the point lies the gap along it from the bark point
       expect(Math.hypot(hit.nx, hit.ny, hit.nz)).toBeCloseTo(1, 9);
-      expect([p.x, p.y, p.z].map((q, a) => q - (at([hit.x, hit.y, hit.z], a) + at([hit.nx, hit.ny, hit.nz], a) * hit.gap)).map(e => Math.abs(e) < 1e-9)).toStrictEqual([true, true, true]);
+      expect([p.x - (hit.x + hit.nx * hit.gap), p.y - (hit.y + hit.ny * hit.gap), p.z - (hit.z + hit.nz * hit.gap)].map(e => Math.abs(e) < 1e-9)).toStrictEqual([true, true, true]);
       if (hit.gap < 0) within++;
     }
     expect([found > 150, within > 20]).toStrictEqual([true, true]);
@@ -476,7 +477,7 @@ describe("the bark gap", () => {
     const s = standTree(BOX, 1, 0), past = (HASH_CELL + 0.001) * METRE;
     for (const [x, y, z] of [[0.05, 0.1, 0], [-0.05, 0.1, 0], [0, 0.2, 0], [0, -0.01, 0], [0, 0.1, 0.05], [0, 0.1, -0.05]] as const) {
       const out = [x, y, z].map((q, a) => q * METRE + Math.sign(q === 0 ? 0 : q - (a === 1 ? 0.095 : 0)) * past);
-      expect(barkGap(s, at(out, 0), at(out, 1), at(out, 2))).toBe(Infinity);
+      expect(barkGap(s, held(out[0], 0, out.length), held(out[1], 1, out.length), held(out[2], 2, out.length))).toBe(Infinity);
     }
   });
 });

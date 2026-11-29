@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, test } from "vitest";
 import { GRID_RES, METRE, buildScan, nearestWall, newWallHit, standOff, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { ANCHOR, box, triangles } from "./tree-fixtures.js";
 
 // the box at scale 1, unturned: a scan metre is METRE units, and (u, v) in metres is (u, v) x METRE;
@@ -61,6 +61,6 @@ describe("the start's stand-off", () => {
     if (exact === undefined) throw new Error("no clearance puts the reach exactly at the cell");
     expect(() => standOff(one, 0, exact)).toThrow(/^TREE_NO_BARK/);
     expect(standOff(one, 0, exact + 1e-9)).toBeGreaterThan(-Infinity);
-    expect(at(fin.barkSite, q)).toBe(q);
+    expect(held(fin.barkSite[q], q, fin.barkSite.length)).toBe(q);
   });
 });

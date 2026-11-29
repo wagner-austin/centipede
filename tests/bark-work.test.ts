@@ -12,7 +12,7 @@ import { tableSlot } from "../src/int-table.js";
 import { barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
 import { HASH_CELL, METRE, boundingSpheres, buildScan, hashKey, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
 /**
@@ -40,7 +40,10 @@ const sub = (a: V, b: V): V => v3(a.x - b.x, a.y - b.y, a.z - b.z);
 const dot = (a: V, b: V): number => a.x * b.x + a.y * b.y + a.z * b.z;
 const len = (a: V): number => Math.sqrt(dot(a, a));
 const along = (a: V, d: V, t: number): V => v3(a.x + d.x * t, a.y + d.y * t, a.z + d.z * t);
-const corner = (m: ScanModel, t: number, c: number): V => v3(at(m.corners, t * 9 + c * 3), at(m.corners, t * 9 + c * 3 + 1), at(m.corners, t * 9 + c * 3 + 2));
+const corner = (m: ScanModel, t: number, c: number): V => {
+  const C = m.corners, x = t * 9 + c * 3, y = x + 1, z = x + 2;
+  return v3(held(C[x], x, C.length), held(C[y], y, C.length), held(C[z], z, C.length));
+};
 
 /** The distance from p to triangle (a, b, c): to its plane where p falls over it, else to its nearest edge. */
 function distance(p: V, a: V, b: V, c: V): number {
@@ -61,7 +64,7 @@ interface Economies { stop: boolean; spheres: boolean }
 /** The work the rule asks at scan point p within reach r (scan metres), and the nearest distance it finds. */
 function rule(m: ScanModel, p: V, r: number, keep: Economies): { cubes: number; read: number; measured: number; nearest: number } {
   const cell = (q: number): number => Math.floor(q / HASH_CELL), out = { cubes: 0, read: 0, measured: 0, nearest: Infinity };
-  const lo = v3(at(m.lo, 0), at(m.lo, 1), at(m.lo, 2)), hi = v3(at(m.hi, 0), at(m.hi, 1), at(m.hi, 2));
+  const lo = v3(held(m.lo[0], 0, m.lo.length), held(m.lo[1], 1, m.lo.length), held(m.lo[2], 2, m.lo.length)), hi = v3(held(m.hi[0], 0, m.hi.length), held(m.hi[1], 1, m.hi.length), held(m.hi[2], 2, m.hi.length));
   if (p.x < lo.x - r || p.x > hi.x + r || p.y < lo.y - r || p.y > hi.y + r || p.z < lo.z - r || p.z > hi.z + r) return out;
   // how far p is from [c, c + 1) cubes along one axis
   const gap = (q: number, c: number): number => Math.max(c * HASH_CELL - q, 0, q - (c + 1) * HASH_CELL);
@@ -77,9 +80,10 @@ function rule(m: ScanModel, p: V, r: number, keep: Economies): { cubes: number; 
   for (const { d, slot } of cubes) {
     if (keep.stop && d > best) break;
     out.read++;
-    for (const t of m.hash.items.subarray(at(m.hash.start, slot), at(m.hash.end, slot))) {
-      const centre = v3(at(m.spheres, t * 4), at(m.spheres, t * 4 + 1), at(m.spheres, t * 4 + 2));
-      if (keep.spheres && len(sub(p, centre)) - at(m.spheres, t * 4 + 3) > best) continue;
+    for (const t of m.hash.items.subarray(held(m.hash.start[slot], slot, m.hash.start.length), held(m.hash.end[slot], slot, m.hash.end.length))) {
+      const S = m.spheres, x = t * 4, y = x + 1, z = x + 2, r = x + 3;
+      const centre = v3(held(S[x], x, S.length), held(S[y], y, S.length), held(S[z], z, S.length));
+      if (keep.spheres && len(sub(p, centre)) - held(S[r], r, S.length) > best) continue;
       out.measured++;
       const d = distance(p, corner(m, t, 0), corner(m, t, 1), corner(m, t, 2));
       if (d <= best) { best = d; out.nearest = best; }
@@ -100,7 +104,9 @@ describe("a bark search's work", () => {
     for (let q = 0; q < 600; q++) {
       // within 2 cm of a vertex of the mesh (scan metres), at a reach from a hair to past the hash's
       const v = Math.floor(rng() * (p.length / 3)) * 3, off = (): number => (rng() - 0.5) * 0.04;
-      const pt = v3(at(p, v) + off(), at(p, v + 1) + off(), at(p, v + 2) + off()), reach = at(reaches, q % 4), r = Math.min(reach, HASH_CELL);
+      const vy = v + 1, vz = v + 2, which = q % 4;
+      const pt = v3(held(p[v], v, p.length) + off(), held(p[vy], vy, p.length) + off(), held(p[vz], vz, p.length) + off());
+      const reach = held(reaches[which], which, reaches.length), r = Math.min(reach, HASH_CELL);
       const got = barkNearest(s, pt.x * METRE, pt.y * METRE, pt.z * METRE, reach * METRE, newBarkHit()), want = rule(scan, pt, r, both);
       expect([got.cubes, got.read, got.measured]).toStrictEqual([want.cubes, want.read, want.measured]);
       if (want.nearest === Infinity) expect(got.gap).toBe(Infinity);
@@ -118,8 +124,10 @@ describe("a bark search's work", () => {
     const rng = seededRandom(89), tris = Float32Array.from({ length: 9 * 300 }, () => rng() - 0.5), got = boundingSpheres(tris);
     expect(got.length).toBe(4 * 300);
     for (let t = 0; t < 300; t++) {
-      const c = [0, 1, 2].map(a => (at(tris, t * 9 + a) + at(tris, t * 9 + 3 + a) + at(tris, t * 9 + 6 + a)) / 3);
-      const far = Math.max(...[0, 1, 2].map(k => Math.hypot(...c.map((m, a) => at(tris, t * 9 + 3 * k + a) - m))));
+      // corner k's coordinate a of triangle t
+      const coord = (k: number, a: number): number => { const q = t * 9 + 3 * k + a; return held(tris[q], q, tris.length); };
+      const c = [0, 1, 2].map(a => (coord(0, a) + coord(1, a) + coord(2, a)) / 3);
+      const far = Math.max(...[0, 1, 2].map(k => Math.hypot(...c.map((m, a) => coord(k, a) - m))));
       expect([...got.subarray(t * 4, t * 4 + 4)]).toStrictEqual([...c, far]);
     }
   });
