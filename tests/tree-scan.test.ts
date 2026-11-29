@@ -112,7 +112,8 @@ describe("a data URL", () => {
   });
 
   test("refuses what is not a base64 data URL", () => {
-    for (const url of ["data:text/plain,abc", "http://x/a.bin", "data:a;base64", " data:a;base64,AA=="]) {
+    // the base64 runs to the URL's end: one with a line after it is not one
+    for (const url of ["data:text/plain,abc", "http://x/a.bin", "data:a;base64", " data:a;base64,AA==", "data:a;base64,AA==\nAA=="]) {
       expect(() => dataUrlBytes(url)).toThrow("TRUNK_DATA_URL: not a base64 data URL");
     }
   });
