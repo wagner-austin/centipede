@@ -18,7 +18,7 @@ import type { Game } from "../../src/game.js";
 import { ROUTES } from "../../src/routes.js";
 import { ORIGIN_START } from "../../src/start.js";
 import { LIMB_RING, PartKind, TRUNK_HIGH_BAND, TRUNK_HIGH_SECTORS, TRUNK_LOW_SECTORS, TRUNK_LOW_TOP } from "../../src/tree-mesh.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 /** The plan's budgets: resident vertices per tree, and tree draw calls and triangles submitted per frame. */
@@ -74,7 +74,12 @@ describe("a tree's parts", () => {
         if (idx === null) throw new Error(`unindexed part ${m.name}`);
         expect(m.userData["kind"]).toBe(part.startsWith("trunk-low:") ? PartKind.TrunkLow : PartKind.TrunkHigh);
         for (let k = 0; k < idx.count; k += 3) {
-          const c = new THREE.Vector3().add(at(pts, idx.getX(k))).add(at(pts, idx.getX(k + 1))).add(at(pts, idx.getX(k + 2))).divideScalar(3).sub(inst.group.position);
+          const c = new THREE.Vector3();
+          for (let corner = 0; corner < 3; corner++) {
+            const vertex = idx.getX(k + corner);
+            c.add(held(pts[vertex], vertex, pts.length));
+          }
+          c.divideScalar(3).sub(inst.group.position);
           expect(plannedPart(c.x, c.y, c.z), `${m.name} triangle ${k / 3}`).toBe(part);
         }
         triangles += idx.count / 3;

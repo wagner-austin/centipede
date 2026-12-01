@@ -7,16 +7,17 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { trianglesAt } from "../src/rocks.js";
-import { at, held, mergePlaced, setBone } from "../src/util.js";
+import { held, mergePlaced, setBone } from "../src/util.js";
 
-describe("at", () => {
+describe("held", () => {
   test("gives the element at an index and names an index that holds none", () => {
-    expect(at(["a", "b"], 1)).toBe("b");
-    expect(() => at(["a", "b"], 2)).toThrow("INDEX_OUT_OF_RANGE: index 2 of a list of 2");
-    expect(() => at(new Float32Array(3), -1)).toThrow("INDEX_OUT_OF_RANGE: index -1 of a list of 3");
+    const letters = ["a", "b"], floats = new Float32Array(3);
+    expect(held(letters[1], 1, letters.length)).toBe("b");
+    expect(() => held(letters[2], 2, letters.length)).toThrow("INDEX_OUT_OF_RANGE: index 2 of a list of 2");
+    expect(() => held(floats[-1], -1, floats.length)).toThrow("INDEX_OUT_OF_RANGE: index -1 of a list of 3");
   });
 
-  test("checks what a caller read from each kind of array the bark search and the scan's grids read, giving it, and names an index that holds none, as at does", () => {
+  test("checks what a caller read from each kind of array the bark search and the scan's grids read, giving it, and names an index that holds none", () => {
     // each list's second element: 0.1 is held exactly by an array of numbers, 255 and 2^32 - 1 (their
     // largest) by a Uint8Array and a Uint32Array, and a Float32Array's NaN and an Int32Array's 0 are
     // elements too, given back as read

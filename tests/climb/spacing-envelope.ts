@@ -25,7 +25,7 @@
 import * as THREE from "three";
 import rowsText from "./floor-spacing-917fdeb-wide.jsonl?raw";
 import type { Trail } from "../../src/trail.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 
 /** How much wider than its row a climbing run may be, as a fraction of SPACING. */
 export const SLACK = 0.005;
@@ -109,7 +109,7 @@ export function envelopeFor(speed: number, tightest: number): Envelope {
   if (speeds.length === 0 || radii.length === 0) {
     throw new Error(`SPACING_NO_ROW: a run at ${String(speed)} turning ${String(tightest)} has no frozen row (speeds to ${String(Math.max(...FLOOR_ROWS.map(r => r.v)))}, radii down to ${String(Math.min(...FLOOR_ROWS.map(r => r.R)))})`);
   }
-  const v = at(speeds, 0), R = at(radii, 0), rows = FLOOR_ROWS.filter(r => r.v === v && r.R === R);
+  const v = held(speeds[0], 0, speeds.length), R = held(radii[0], 0, radii.length), rows = FLOOR_ROWS.filter(r => r.v === v && r.R === R);
   return { v, R, min: Math.min(...rows.map(r => r.min)) - SLACK, max: Math.max(...rows.map(r => r.max)) + SLACK };
 }
 
@@ -127,8 +127,8 @@ const turnedBetween = (a: FramePoint, b: FramePoint): number => {
 const alongOf = (path: readonly FramePoint[]): number[] => {
   const along = [0];
   for (let k = 1; k < path.length; k++) {
-    const a = at(path, k - 1), b = at(path, k);
-    along.push(at(along, k - 1) + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+    const a = held(path[k - 1], k - 1, path.length), b = held(path[k], k, path.length);
+    along.push(held(along[k - 1], k - 1, along.length) + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
   }
   return along;
 };
@@ -155,11 +155,11 @@ export function tightestTurn(path: readonly FramePoint[], span: number): number 
   const along = alongOf(path);
   let tightest = Infinity, back = 0, ahead = 0;
   for (let k = 0; k < path.length; k++) {
-    while (back < k && at(along, k) - at(along, back + 1) >= span) back++;
-    while (ahead < path.length - 1 && (ahead <= k || at(along, ahead) - at(along, k) < span)) ahead++;
-    if (at(along, k) - at(along, back) < span || at(along, ahead) - at(along, k) < span) continue;
-    const turned = turnedBetween(at(path, back), at(path, ahead));
-    if (turned > 0) tightest = Math.min(tightest, (at(along, ahead) - at(along, back)) / turned);
+    while (back < k && held(along[k], k, along.length) - held(along[back + 1], back + 1, along.length) >= span) back++;
+    while (ahead < path.length - 1 && (ahead <= k || held(along[ahead], ahead, along.length) - held(along[k], k, along.length) < span)) ahead++;
+    if (held(along[k], k, along.length) - held(along[back], back, along.length) < span || held(along[ahead], ahead, along.length) - held(along[k], k, along.length) < span) continue;
+    const turned = turnedBetween(held(path[back], back, path.length), held(path[ahead], ahead, path.length));
+    if (turned > 0) tightest = Math.min(tightest, (held(along[ahead], ahead, along.length) - held(along[back], back, along.length)) / turned);
   }
   return tightest;
 }
@@ -178,5 +178,5 @@ export function tightestTurn(path: readonly FramePoint[], span: number): number 
  *   number: the speed.
  */
 export function fastest(path: readonly PathPoint[], own: number): number {
-  return Math.max(0, ...path.slice(1).map((b, k) => { const a = at(path, k); return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / own; }));
+  return Math.max(0, ...path.slice(1).map((b, k) => { const a = held(path[k], k, path.length); return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / own; }));
 }

@@ -16,7 +16,7 @@
  * h, which leaves the bound within h / 2 of the truth. A body patch is cut into triangles no edge of
  * which is longer than h, each point of which is within h / sqrt(3) of a corner.
  */
-import { at, held } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { triCorners, type Solid } from "./mesh-solid.js";
 import type { P3 } from "./tri-contact.js";
 
@@ -82,7 +82,7 @@ export function closestFeature(p: P3, a: P3, b: P3, c: P3, out: Closest): Closes
   return set(a.x + abx * v + acx * w, a.y + aby * v + acy * w, a.z + abz * v + acz * w, Feature.Face, 0);
 }
 
-const corner = (s: Solid, v: number): P3 => ({ x: at(s.positions, v * 3), y: at(s.positions, v * 3 + 1), z: at(s.positions, v * 3 + 2) });
+const corner = (s: Solid, v: number): P3 => ({ x: held(s.positions[v * 3], v * 3, s.positions.length), y: held(s.positions[v * 3 + 1], v * 3 + 1, s.positions.length), z: held(s.positions[v * 3 + 2], v * 3 + 2, s.positions.length) });
 
 /** A solid's face normals, angle-weighted vertex pseudonormals, edge pseudonormals and hash of cubes of side `cell`. */
 function indexSolid(solid: Solid, cell: number): Indexed {
@@ -91,8 +91,8 @@ function indexSolid(solid: Solid, cell: number): Indexed {
   const hash = new Map<string, number[]>(), cube = (q: number): number => Math.floor(q / cell);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < n; v++) for (let axis = 0; axis < 3; axis++) {
-    lo[axis] = Math.min(at(lo, axis), at(solid.positions, v * 3 + axis));
-    hi[axis] = Math.max(at(hi, axis), at(solid.positions, v * 3 + axis));
+    lo[axis] = Math.min(held(lo[axis], axis, lo.length), held(solid.positions[v * 3 + axis], v * 3 + axis, solid.positions.length));
+    hi[axis] = Math.max(held(hi[axis], axis, hi.length), held(solid.positions[v * 3 + axis], v * 3 + axis, solid.positions.length));
   }
   for (let t = 0; t < nTri; t++) {
     const ids = [0, 1, 2].map(c => { const k = t * 3 + c; return held(solid.tris[k], k, solid.tris.length); }), [a, b, c] = triCorners(solid, t);
@@ -102,13 +102,13 @@ function indexSolid(solid: Solid, cell: number): Indexed {
     const pts = [a, b, c];
     for (let k = 0; k < 3; k++) {
       // the angle at corner k, between its two edges
-      const o = at(pts, k), p = at(pts, (k + 1) % 3), q = at(pts, (k + 2) % 3);
+      const o = held(pts[k], k, pts.length), p = held(pts[(k + 1) % 3], (k + 1) % 3, pts.length), q = held(pts[(k + 2) % 3], (k + 2) % 3, pts.length);
       const ex = p.x - o.x, ey = p.y - o.y, ez = p.z - o.z, fx = q.x - o.x, fy = q.y - o.y, fz = q.z - o.z;
       const angle = Math.acos(Math.max(-1, Math.min(1, (ex * fx + ey * fy + ez * fz) / (Math.hypot(ex, ey, ez) * Math.hypot(fx, fy, fz)))));
-      const v = at(ids, k);
-      for (let axis = 0; axis < 3; axis++) vertex[v * 3 + axis] = at(vertex, v * 3 + axis) + angle * at(face, t * 3 + axis);
-      const u = at(ids, k), w = at(ids, (k + 1) % 3), key = Math.min(u, w) * n + Math.max(u, w), held = edge.get(key) ?? [0, 0, 0];
-      edge.set(key, [held[0] + at(face, t * 3), held[1] + at(face, t * 3 + 1), held[2] + at(face, t * 3 + 2)]);
+      const v = held(ids[k], k, ids.length);
+      for (let axis = 0; axis < 3; axis++) vertex[v * 3 + axis] = held(vertex[v * 3 + axis], v * 3 + axis, vertex.length) + angle * held(face[t * 3 + axis], t * 3 + axis, face.length);
+      const u = held(ids[k], k, ids.length), w = held(ids[(k + 1) % 3], (k + 1) % 3, ids.length), key = Math.min(u, w) * n + Math.max(u, w), accumulated = edge.get(key) ?? [0, 0, 0];
+      edge.set(key, [accumulated[0] + held(face[t * 3], t * 3, face.length), accumulated[1] + held(face[t * 3 + 1], t * 3 + 1, face.length), accumulated[2] + held(face[t * 3 + 2], t * 3 + 2, face.length)]);
     }
     for (let i = cube(Math.min(a.x, b.x, c.x)); i <= cube(Math.max(a.x, b.x, c.x)); i++) {
       for (let j = cube(Math.min(a.y, b.y, c.y)); j <= cube(Math.max(a.y, b.y, c.y)); j++) {
@@ -171,7 +171,7 @@ export class CapsuleOracle {
             if (seen.has(t)) continue;
             seen.add(t);
             const ids = [0, 1, 2].map(c => { const k = t * 3 + c; return held(s.tris[k], k, s.tris.length); });
-            const q = closestFeature(p, corner(s, at(ids, 0)), corner(s, at(ids, 1)), corner(s, at(ids, 2)), this.hit);
+            const q = closestFeature(p, corner(s, held(ids[0], 0, ids.length)), corner(s, held(ids[1], 1, ids.length)), corner(s, held(ids[2], 2, ids.length)), this.hit);
             const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z, d = Math.hypot(dx, dy, dz);
             if (d > bestD) continue;
             const [nx, ny, nz] = this.pseudonormal(ix, t, ids, q);
@@ -191,12 +191,12 @@ export class CapsuleOracle {
 
   /** The pseudonormal of the feature q lies on, of triangle t with vertices ids. */
   private pseudonormal(ix: Indexed, t: number, ids: readonly number[], q: Closest): readonly [number, number, number] {
-    if (q.feature === Feature.Face) return [at(ix.face, t * 3), at(ix.face, t * 3 + 1), at(ix.face, t * 3 + 2)];
+    if (q.feature === Feature.Face) return [held(ix.face[t * 3], t * 3, ix.face.length), held(ix.face[t * 3 + 1], t * 3 + 1, ix.face.length), held(ix.face[t * 3 + 2], t * 3 + 2, ix.face.length)];
     if (q.feature === Feature.Vertex) {
-      const v = at(ids, q.which);
-      return [at(ix.vertex, v * 3), at(ix.vertex, v * 3 + 1), at(ix.vertex, v * 3 + 2)];
+      const v = held(ids[q.which], q.which, ids.length);
+      return [held(ix.vertex[v * 3], v * 3, ix.vertex.length), held(ix.vertex[v * 3 + 1], v * 3 + 1, ix.vertex.length), held(ix.vertex[v * 3 + 2], v * 3 + 2, ix.vertex.length)];
     }
-    const n = ix.solid.positions.length / 3, u = at(ids, q.which), w = at(ids, (q.which + 1) % 3);
+    const n = ix.solid.positions.length / 3, u = held(ids[q.which], q.which, ids.length), w = held(ids[(q.which + 1) % 3], (q.which + 1) % 3, ids.length);
     const e = ix.edge.get(Math.min(u, w) * n + Math.max(u, w));
     if (e === undefined) throw new Error(`ORACLE_EDGE_UNKNOWN: ${ix.solid.name}'s edge ${String(u)}-${String(w)}`);
     return e;
@@ -212,7 +212,7 @@ export class CapsuleOracle {
     const near = this.nearest(p, reach);
     if (near !== null) return near.distance;
     for (const ix of this.solids) {
-      const inBox = [p.x, p.y, p.z].every((q, axis) => q >= at(ix.lo, axis) && q <= at(ix.hi, axis));
+      const inBox = [p.x, p.y, p.z].every((q, axis) => q >= held(ix.lo[axis], axis, ix.lo.length) && q <= held(ix.hi[axis], axis, ix.hi.length));
       if (!inBox || winding(ix.solid, p) < 0.5) continue;
       for (let wide = reach * 2; ; wide *= 2) {
         const deep = this.nearest(p, wide);

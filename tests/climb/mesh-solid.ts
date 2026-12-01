@@ -17,7 +17,7 @@
  * Any failure throws by name before the oracle reads the solid.
  */
 import * as THREE from "three";
-import { at, held } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { Contact, contact, type P3, type Tri3 } from "./tri-contact.js";
 
 /** A closed solid in world space: welded vertices and triangles, all of them drawn. */
@@ -67,13 +67,13 @@ function weld(meshes: readonly THREE.Mesh[]): Map<string, Welded> {
 function edgeCounts(tris: readonly number[], n: number): Map<number, number> {
   const count = new Map<number, number>();
   for (let t = 0; t < tris.length; t += 3) for (let c = 0; c < 3; c++) {
-    const k = at(tris, t + c) * n + at(tris, t + ((c + 1) % 3));
+    const k = held(tris[t + c], t + c, tris.length) * n + held(tris[t + ((c + 1) % 3)], t + ((c + 1) % 3), tris.length);
     count.set(k, (count.get(k) ?? 0) + 1);
   }
   return count;
 }
 
-const corner = (p: Float64Array, v: number): P3 => ({ x: at(p, v * 3), y: at(p, v * 3 + 1), z: at(p, v * 3 + 2) });
+const corner = (p: Float64Array, v: number): P3 => ({ x: held(p[v * 3], v * 3, p.length), y: held(p[v * 3 + 1], v * 3 + 1, p.length), z: held(p[v * 3 + 2], v * 3 + 2, p.length) });
 
 /** Triangle t's corners. */
 export function triCorners(s: Pick<Solid, "positions" | "tris">, t: number): Tri3 {
@@ -100,7 +100,7 @@ function bounds(t: Tri3): readonly number[] {
 }
 
 const overlaps = (a: readonly number[], b: readonly number[]): boolean =>
-  at(a, 0) <= at(b, 3) && at(b, 0) <= at(a, 3) && at(a, 1) <= at(b, 4) && at(b, 1) <= at(a, 4) && at(a, 2) <= at(b, 5) && at(b, 2) <= at(a, 5);
+  held(a[0], 0, a.length) <= held(b[3], 3, b.length) && held(b[0], 0, b.length) <= held(a[3], 3, a.length) && held(a[1], 1, a.length) <= held(b[4], 4, b.length) && held(b[1], 1, b.length) <= held(a[4], 4, a.length) && held(a[2], 2, a.length) <= held(b[5], 5, b.length) && held(b[2], 2, b.length) <= held(a[5], 5, a.length);
 
 /**
  * Throw SOLID_SELF_CROSSING for the first pair of triangles that meet where they share nothing. The
@@ -113,11 +113,11 @@ function requireEmbedded(s: Solid, cell: number): void {
     const c = triCorners(s, a)[0];
     throw new Error(`SOLID_SELF_CROSSING: ${s.name}'s triangles ${String(a)} and ${String(b)} cross near (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`);
   };
-  const test = (a: number, b: number): void => { if (overlaps(at(box, a), at(box, b)) && contact(triCorners(s, a), triCorners(s, b)) === Contact.Crossing) fail(a, b); };
+  const test = (a: number, b: number): void => { if (overlaps(held(box[a], a, box.length), held(box[b], b, box.length)) && contact(triCorners(s, a), triCorners(s, b)) === Contact.Crossing) fail(a, b); };
   const cube = (q: number): number => Math.floor(q / cell), hash = new Map<string, number[]>();
   for (let t = 0; t < s.tris.length / 3; t++) {
-    const b = at(box, t);
-    for (let i = cube(at(b, 0)); i <= cube(at(b, 3)); i++) for (let j = cube(at(b, 1)); j <= cube(at(b, 4)); j++) for (let k = cube(at(b, 2)); k <= cube(at(b, 5)); k++) {
+    const b = held(box[t], t, box.length);
+    for (let i = cube(held(b[0], 0, b.length)); i <= cube(held(b[3], 3, b.length)); i++) for (let j = cube(held(b[1], 1, b.length)); j <= cube(held(b[4], 4, b.length)); j++) for (let k = cube(held(b[2], 2, b.length)); k <= cube(held(b[5], 5, b.length)); k++) {
       const key = `${String(i)},${String(j)},${String(k)}`, list = hash.get(key);
       if (list) list.push(t); else hash.set(key, [t]);
     }
@@ -125,9 +125,9 @@ function requireEmbedded(s: Solid, cell: number): void {
   for (const [key, list] of hash) {
     const [ci, cj, ck] = key.split(",").map(Number);
     for (const [m, a] of list.entries()) for (const b of list.slice(m + 1)) {
-      const ba = at(box, a), bb = at(box, b);
+      const ba = held(box[a], a, box.length), bb = held(box[b], b, box.length);
       // the first cube both are in is the one holding the low corner of their bounds' overlap
-      if (cube(Math.max(at(ba, 0), at(bb, 0))) === ci && cube(Math.max(at(ba, 1), at(bb, 1))) === cj && cube(Math.max(at(ba, 2), at(bb, 2))) === ck) test(a, b);
+      if (cube(Math.max(held(ba[0], 0, ba.length), held(bb[0], 0, bb.length))) === ci && cube(Math.max(held(ba[1], 1, ba.length), held(bb[1], 1, bb.length))) === cj && cube(Math.max(held(ba[2], 2, ba.length), held(bb[2], 2, bb.length))) === ck) test(a, b);
     }
   }
 }
@@ -153,7 +153,7 @@ export function drawnSolids(meshes: readonly THREE.Mesh[], cell: number): Solid[
     // closed: every edge walked as often one way as the other
     const open = [...count].filter(([k, c]) => c !== (count.get((k % n) * n + Math.floor(k / n)) ?? 0)).map(([k]) => k);
     if (open.length > 0) {
-      const k = at(open, 0);
+      const k = held(open[0], 0, open.length);
       throw new Error(`SOLID_OPEN: ${name} walks ${String(open.length)} edges more one way than the other, the first between vertices ${String(Math.floor(k / n))} and ${String(k % n)}`);
     }
     for (const [k, c] of count) {

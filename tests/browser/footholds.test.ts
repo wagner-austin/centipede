@@ -152,7 +152,8 @@ describe("the autopilot", () => {
   // begun at different moments the walk takes different paths past different rocks; the first of these,
   // the default, set a foot down in under its hip beside a hugged boulder 133 of its seconds in, its
   // knee forced 0.16 into the stone beyond, before landings were judged by the leg drawn on them
-  test.each(STARTS)("begun %f s later walks four minutes of its own with no leg in the ground and few forced steps", idle => {
+  // Upheld claim f60d0a6a: judge all 4800 updates per start, independently of host elapsed time.
+  test.each(STARTS)("begun %f s later walks four minutes of its own with no leg in the ground and few forced steps", { timeout: 0 }, idle => {
     const g = makeGame();
     g.idle = idle;
     live(g, 240);

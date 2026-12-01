@@ -11,7 +11,7 @@ import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, CLEARANCE, Pace, Steering, slide } from "../src/steering.js";
 import { SurfaceKind } from "../src/surface.js";
-import { at, makeNoise3, type Uniform } from "../src/util.js";
+import { held, makeNoise3, type Uniform } from "../src/util.js";
 import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
@@ -21,10 +21,13 @@ let OPEN: TreeLayout;
 beforeEach(() => { OPEN = openTrees(); });
 const rock = (x: number, z: number, r: number): Obstacle => ({ kind: "rock", x, z, y: 0, r, env: new Float32Array(8) });
 
-/** A generator handing out exactly these draws in order; one more is refused by at(). */
+/** A generator handing out exactly these draws in order; one more is refused by held(). */
 function draws(...values: number[]): Uniform {
   let k = 0;
-  return (): number => at(values, k++);
+  return (): number => {
+    const index = k++;
+    return held(values[index], index, values.length);
+  };
 }
 
 const noise = makeNoise3(3);

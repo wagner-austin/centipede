@@ -6,12 +6,13 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { Centipede } from "../../src/centipede.js";
+import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { writeUltimate } from "../../src/feelers.js";
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { writeBody } from "../../src/skeleton.js";
 import { ORIGIN_START } from "../../src/start.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 /** Where the walk has got to: the head, its heading and speed, and every foot. */
@@ -41,28 +42,33 @@ describe("a frame of the centipede's life", () => {
       for (let j = 0; j < n; j++) split.bug.update(wall / n);
     }
     const a = walked(once), b = walked(split);
-    expect(at(a, 0)).toBeCloseTo(count * 3 * wall, 9);
-    expect(at(a, 4)).toBeGreaterThan(0);
-    a.forEach((v, k) => { expect(v).toBeCloseTo(at(b, k), 6); });
+    expect(held(a[0], 0, a.length)).toBeCloseTo(count * 3 * wall, 9);
+    expect(held(a[4], 4, a.length)).toBeGreaterThan(0);
+    a.forEach((v, k) => { expect(v).toBeCloseTo(held(b[k], k, b.length), 6); });
   });
 
-  test("ends with the plates, the flank and the ultimate legs drawn where the body and its clock now are", () => {
+  test("ends with the plates, the flank and the ultimate legs drawn where the body and the feelers now are, the feelers on the game's clock", () => {
     const g = makeGame(), model = buildModel(new THREE.Scene());
-    const bug = new Centipede(model, g.world.ground, g.world.rocks, ORIGIN_START);
+    const bug = new Centipede(model, g.world.ground, g.world.rocks, ORIGIN_START, new Feelers(FEELER_RATE, ANTENNA_REACH));
     bug.steer.auto = true;
     for (let k = 0; k < 30; k++) bug.update(1 / 60);
+    // half a second of the wall clock: the left ultimate leg's yaw sway, tuned at 1.3 rad/s and starting
+    // at -1, has turned 1.3 * 0.6 * 0.5 = 0.39 on the game's clock, not three times that on the centipede's
+    const phases = held(bug.feelers.ultimate[0], 0, bug.feelers.ultimate.length).phases;
+    expect(held(phases[0], 0, phases.length)).toBeCloseTo(-1 + 0.39, 9);
+    expect(bug.t).toBeCloseTo(1.5, 9);
     const read = (): number[] => [
       ...model.tergites.instanceMatrix.array, ...model.sternites.instanceMatrix.array,
       ...model.core.geometry.getAttribute("position").array, ...model.ultimate.instanceMatrix.array,
     ];
     const drawn = read();
-    // drawing them again from the body as the frame left it, at its own clock, changes nothing
+    // drawing them again from the body and the feelers as the frame left them changes nothing
     writeBody(model, bug.body);
-    writeUltimate(model.ultimate, bug.body, bug.t);
+    writeUltimate(model.ultimate, bug.body, bug.feelers);
     const again = read();
     expect(again.length).toBe(drawn.length);
     let differ = 0;
-    again.forEach((v, k) => { if (v !== at(drawn, k)) differ++; });
+    again.forEach((v, k) => { if (v !== held(drawn[k], k, drawn.length)) differ++; });
     expect(differ).toBe(0);
     // and the body did move, so a mesh left as it was drawn at the start would not pass
     expect(Math.hypot(bug.trail.head.x, bug.trail.head.z)).toBeGreaterThan(0.05);

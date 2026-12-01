@@ -12,7 +12,7 @@ import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
 import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, climbing } from "../../src/steering.js";
 import { BrowserStore, STORE_KEY } from "../../src/store.js";
-import { angleDiff, at } from "../../src/util.js";
+import { angleDiff, held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -25,7 +25,7 @@ const live = (g: Game, own: number): void => { run(g, own / TEMPO); };
 /** Put the first wild butterfly at rest `gap` ahead of the head and `side` to its right, and face the camera along the heading. */
 function placeAhead(g: Game, gap: number, side: number): SpeciesId {
   const tr = g.bug.trail, h = tr.head, fx = Math.sin(tr.heading), fz = Math.cos(tr.heading);
-  const b = at(g.flock.wild, 0);
+  const b = held(g.flock.wild[0], 0, g.flock.wild.length);
   const x = h.x + fx * gap - fz * side, z = h.z + fz * gap + fx * side;
   b.home.set(x, 0, z);
   b.restSpot.set(x, g.world.ground.surface(x, z) + 0.02, z);
@@ -136,11 +136,13 @@ describe("catching butterflies", () => {
     expect(g.flock.caught).toBe(1);
     expect(g.flock.companions.map(b => b.species.id)).toContain(id);
     expect(store.load()?.[id]).toBeGreaterThanOrEqual(1);
-    const toast = at([...document.querySelectorAll("#toast")], 0);
+    const toasts = [...document.querySelectorAll("#toast")];
+    const toast = held(toasts[0], 0, toasts.length);
     expect(toast.classList.contains("show")).toBe(true);
     expect(toast.textContent).toContain(SPECIES.find(sp => sp.id === id)?.name ?? "missing");
     // the hint goes once something happens
-    expect(at([...document.querySelectorAll<HTMLElement>("#hint")], 0).style.opacity).toBe("0");
+    const hints = [...document.querySelectorAll<HTMLElement>("#hint")];
+    expect(held(hints[0], 0, hints.length).style.opacity).toBe("0");
   });
 
   test("past the companion limit the longest-riding one is let go and flies off", () => {

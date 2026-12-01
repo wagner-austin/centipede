@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { OrbitCam } from "../../src/camera.js";
 import { Centipede } from "../../src/centipede.js";
+import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { Ground } from "../../src/ground.js";
 import { cameraWish } from "../../src/input.js";
 import { buildModel } from "../../src/model.js";
@@ -28,7 +29,7 @@ const TICKS = 4, DT = 1 / 60;
 test("driven up into the ell's inside corner, it climbs the box's face along the crease with every leg out of the wood", () => {
   const ground = new Ground(new TreeLayout([tree(standTree(ell(), SCALE, 0))]));
   // on the open soil off the corner, facing it: 62 out along x and 61 along z
-  const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: 90, z: 50, heading: -3 * Math.PI / 4 });
+  const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: 90, z: 50, heading: -3 * Math.PI / 4 }, new Feelers(FEELER_RATE, ANTENNA_REACH));
   const cam = new OrbitCam(new THREE.PerspectiveCamera(50, 1), document.createElement("div"), () => undefined, ground);
   cam.az = Math.PI / 4; cam.el = 0.5; cam.dist = 12;
   const c = new THREE.Vector3(), u = new THREE.Vector3();

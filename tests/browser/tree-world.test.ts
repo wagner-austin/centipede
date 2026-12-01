@@ -17,7 +17,7 @@ import { ORIGIN_START, fromStart, type StartPose } from "../../src/start.js";
 import { WORLD_HALF, WORLD_SIZE, terrainHeight } from "../../src/terrain.js";
 import { TRUNK_LOW_SECTORS, treeParts } from "../../src/tree-mesh.js";
 import { CONTACT_CAP, GRID_RES, START_CLEAR, newWallHit } from "../../src/tree-shape.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { BARK_TOLERANCE, BarkOracle } from "./bark-oracle.js";
 import { BarkSections } from "./bark-section.js";
 import { makeGame } from "./page.js";
@@ -105,7 +105,7 @@ describe("a tree across the world's wrap edge", () => {
     // there is 1.1e-13; the tree's local coordinates are taken from world ones a world width apart)
     const now = contact(-WORLD_SIZE);
     expect(now.length).toBe(was.length);
-    now.forEach((v, i) => { expect(v, `contact value ${i}`).toBeCloseTo(at(was, i), 9); });
+    now.forEach((v, i) => { expect(v, `contact value ${i}`).toBeCloseTo(held(was[i], i, was.length), 9); });
     // walking on over the edge, beside the tree's bark, nothing of the centipede goes into it;
     // read once the world has wrapped, and the parts built since added as the walk goes
     const r = readers(g);

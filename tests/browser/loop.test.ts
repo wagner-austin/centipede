@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { MAX_STEP, start } from "../../src/loop.js";
 import { STORE_KEY } from "../../src/store.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { mountPage } from "./page.js";
 
 const nextFrame = (): Promise<void> => new Promise(resolve => { requestAnimationFrame(() => { resolve(); }); });
@@ -96,7 +96,8 @@ describe("the frame loop", () => {
     loop.game.idle = -1e9;
     for (const b of loop.game.flock.wild) b.dispose();
     loop.game.flock.wild = [];
-    const hint = at([...document.querySelectorAll<HTMLElement>("#hint")], 0);
+    const hints = [...document.querySelectorAll<HTMLElement>("#hint")];
+    const hint = held(hints[0], 0, hints.length);
     expect(hint.style.opacity).toBe("");
     let faded = 0;
     for (let polls = 0; faded === 0 && polls < 300; polls++) {
@@ -110,7 +111,8 @@ describe("the frame loop", () => {
 
   test("stopped before seven seconds, never touches the help text", async () => {
     const loop = start(window, document);
-    const hint = at([...document.querySelectorAll<HTMLElement>("#hint")], 0);
+    const hints = [...document.querySelectorAll<HTMLElement>("#hint")];
+    const hint = held(hints[0], 0, hints.length);
     loop.stop();
     hint.style.opacity = "1";
     await wait(7300);

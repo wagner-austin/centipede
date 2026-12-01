@@ -1,0 +1,57 @@
+/** A contact observation must depend on the physical constraint, and player bark entry stays available. */
+import * as THREE from "three";
+import { expect, test } from "vitest";
+import { AntennalSensing } from "../src/antenna-sensing.js";
+import { Body } from "../src/body.js";
+import { ANTENNA_REACH, Feelers, type FeelerFrame } from "../src/feeler-motion.js";
+import { antennaLength } from "../src/feelers.js";
+import { Ground } from "../src/ground.js";
+import type { Obstacle } from "../src/rocks.js";
+import { ORIGIN_START } from "../src/start.js";
+import { newPose } from "../src/trail.js";
+import { TreeLayout } from "../src/tree-layout.js";
+import { buildScan, standTree } from "../src/tree-shape.js";
+import { held } from "../src/util.js";
+import { boxMesh, tree } from "./tree-fixtures.js";
+
+/** Straight left antenna, right antenna pointing sideways, both outside the ground. */
+function sensor(): { feelers: Feelers; frame: FeelerFrame; reach: number } {
+  const feelers = new Feelers(0, ANTENNA_REACH), head = newPose();
+  head.y = 2;
+  feelers.antennae.forEach((chain, side) => {
+    chain.socket.set(0, 2, 0);
+    chain.dirs.forEach(d => d.set(side, 0, 1 - side));
+  });
+  const reach = held(feelers.antennae[0], 0, feelers.antennae.length).dirs.reduce((sum, _d, k) => sum + antennaLength(k), 0);
+  return { feelers, reach, frame: { head, headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 1, rear: 0 } };
+}
+
+test("a rock within the geometric shell cannot steer until the physical tip reports contact", () => {
+  const { feelers, frame, reach } = sensor(), sense = new AntennalSensing();
+  const rock: Obstacle = { kind: "rock", x: 0, y: 0, z: reach + 0.306, r: 0.3, env: new Float32Array(8).fill(3) };
+  const body = new Body(new Ground(new TreeLayout([])), [rock], ORIGIN_START);
+  sense.observe(frame, body, feelers);
+  expect(sense.contacts).toEqual([null, null]);
+  expect(sense.response(true)).toBe(0);
+  const left = held(feelers.antennae[0], 0, feelers.antennae.length);
+  left.touching[left.touching.length - 1] = true;
+  sense.observe(frame, body, feelers);
+  expect(sense.contacts[0]?.point.z).toBeCloseTo(reach, 12);
+  expect(sense.contacts[0]?.bark).toBe(false);
+  expect(sense.response(false)).toBeGreaterThan(0);
+});
+
+test("a trunk is probed beyond 1.8 and its touch can turn an autonomous animal while a driven one may climb", () => {
+  const { feelers, frame, reach } = sensor(), sense = new AntennalSensing();
+  const placed = tree(standTree(buildScan("sensing trunk", boxMesh(-0.125, 0.125, -0.01, 0.5, -0.125, 0.125)), 0.75, 0));
+  const body = new Body(new Ground(new TreeLayout([{ ...placed, z: reach + 0.006 + 12.5 }])), [], ORIGIN_START);
+  feelers.aim(0, frame);
+  sense.prepare(1 / 60, frame, body, feelers, new THREE.Matrix4().makeTranslation(0, 2, 0));
+  expect(Math.max(...sense.probeDistances)).toBeGreaterThan(1.8);
+  const left = held(feelers.antennae[0], 0, feelers.antennae.length);
+  left.touching[left.touching.length - 1] = true;
+  sense.observe(frame, body, feelers);
+  expect(sense.contacts[0]?.bark).toBe(true);
+  expect(sense.response(false)).toBe(0);
+  expect(Math.abs(sense.response(true))).toBeGreaterThan(0);
+});

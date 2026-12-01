@@ -1,3 +1,4 @@
+import { Feelers, FEELER_RATE, ANTENNA_REACH } from "../../src/feeler-motion.js";
 /**
  * The steepest bark the gait stands on, ROOT_SLOPE_MAX, measured as docs/plans/trees.md says: walks
  * straight across a ridge of bark whose flanks rise uniformly at a slope, read through the contact
@@ -44,7 +45,7 @@ describe("crossing a ridge of bark", () => {
     // over the crest the bark stands its full rise above the ridge's foot, to within half a cell of slope
     expect(ground.surface(AT.x, AT.z) - Y).toBeCloseTo(slope * 11, 0);
     expect(ground.trees.wall(AT.x, AT.z + 2, true, newWallHit()).dist).toBeGreaterThan(0);
-    const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: AT.x, z: AT.z - 20, heading: 0 });
+    const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: AT.x, z: AT.z - 20, heading: 0 }, new Feelers(FEELER_RATE, ANTENNA_REACH));
     bug.steer.auto = false;
     bug.steer.drive = headingDrive(0, 1);
     bug.steer.dash = dash;

@@ -13,7 +13,7 @@
  */
 import { WORLD_SIZE } from "../../src/terrain.js";
 import { SPACING } from "../../src/dimensions.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import type { P3 } from "./tri-contact.js";
 
 /** A segment counts as upside down when its sternite axis's world y is at most this. */
@@ -156,7 +156,7 @@ export class SpacingRecorder {
   add(segments: readonly P3[]): boolean {
     let set = false;
     for (let i = 1; i < segments.length; i++) {
-      const a = at(segments, i - 1), b = at(segments, i), r = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / SPACING;
+      const a = held(segments[i - 1], i - 1, segments.length), b = held(segments[i], i, segments.length), r = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / SPACING;
       if (r < this.low) { this.low = r; this.lowPair = { i, a, b }; set = true; }
       if (r > this.high) { this.high = r; this.highPair = { i, a, b }; set = true; }
     }

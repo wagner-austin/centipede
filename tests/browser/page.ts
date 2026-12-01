@@ -4,6 +4,7 @@
  * the phone gets.
  */
 import pageHtml from "../../index.html?raw";
+import * as THREE from "three";
 import { afterEach } from "vitest";
 import { HapticService } from "../../src/services/HapticService.js";
 import { buildHapticDeps } from "../../src/services/production-hooks.js";
@@ -49,6 +50,21 @@ export function makeGame(store?: CollectionStore, start: StartPose = ORIGIN_STAR
   const game = new Game({ win: window, doc: document, store, haptics: new HapticService(buildHapticDeps(navigator)), preserveDrawingBuffer: true, start, assets });
   games.add(game);
   return game;
+}
+
+/**
+ * The object of a game's scene named `name` (src/model.ts names the meshes tests read), checked to be
+ * a `kind`: the Centipede keeps its meshes private, so a test reads them as the scene draws them.
+ * `kind` is typed as a constructor given no geometry and no material, so a generic kind such as
+ * THREE.InstancedMesh is read at its own defaults (BufferGeometry, Material | Material[]).
+ *
+ * Raises:
+ *   Error: SCENE_OBJECT_MISSING when the scene holds no `kind` of that name.
+ */
+export function sceneObject<T extends THREE.Object3D>(g: Game, name: string, kind: abstract new (geometry: undefined, material: undefined, count: never) => T): T {
+  const found = g.scene.getObjectByName(name);
+  if (!(found instanceof kind)) throw new Error(`SCENE_OBJECT_MISSING: the scene holds no ${kind.name} named ${name}`);
+  return found;
 }
 
 /** Dispose of a game whose fault its test expects, and leave it out of the check after the test. */

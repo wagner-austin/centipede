@@ -11,7 +11,7 @@ import { describe, expect, test } from "vitest";
 import { canvasTexture, context2d } from "../../src/canvas.js";
 import type { Game } from "../../src/game.js";
 import { held } from "../../src/util.js";
-import { makeGame } from "./page.js";
+import { makeGame, sceneObject } from "./page.js";
 import { referencePlateCanvas } from "./reference-plate.js";
 
 const W = 320, H = 240;
@@ -40,8 +40,7 @@ function shot(): Shot {
   g.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
   g.world.sun.target.position.copy(target);
   g.world.sun.target.updateMatrixWorld();
-  const tergites = g.scene.getObjectByName("tergites");
-  if (!(tergites instanceof THREE.InstancedMesh)) throw new Error("NO_TERGITES: the scene holds no instanced mesh named tergites");
+  const tergites = sceneObject(g, "tergites", THREE.InstancedMesh);
   const plates = tergites.material;
   if (!(plates instanceof THREE.MeshPhysicalMaterial)) throw new Error("PLATES_NOT_PHYSICAL");
   return { g, camera, tergites, plates };

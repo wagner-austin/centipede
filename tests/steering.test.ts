@@ -11,7 +11,7 @@ import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, Steering, slide, type Footing } from "../src/steering.js";
 import { SurfaceKind } from "../src/surface.js";
 import type { Point2, Point3 } from "../src/trail.js";
-import { angleDiff, at } from "../src/util.js";
+import { angleDiff, held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
@@ -114,8 +114,8 @@ describe("the speed each driver asks for", () => {
     const of = (p: Pace): number[] => spells.slice(1).filter(s => s.pace === p).map(s => s.seconds);
     const [walks, pauses, dashes] = [of(Pace.Walk), of(Pace.Pause), of(Pace.Dash)];
     // the first walk is the six seconds it starts with
-    expect(at(spells, 0).pace).toBe(Pace.Walk);
-    expect(at(spells, 0).seconds).toBeCloseTo(6, 1);
+    expect(held(spells[0], 0, spells.length).pace).toBe(Pace.Walk);
+    expect(held(spells[0], 0, spells.length).seconds).toBeCloseTo(6, 1);
     for (const s of walks) { expect(s).toBeGreaterThan(5 - 2 * DT); expect(s).toBeLessThan(14 + 2 * DT); }
     for (const s of pauses) { expect(s).toBeGreaterThan(1.2 - 2 * DT); expect(s).toBeLessThan(3.4 + 2 * DT); }
     for (const s of dashes) { expect(s).toBeGreaterThan(0.9 - 2 * DT); expect(s).toBeLessThan(2.1 + 2 * DT); }
@@ -129,7 +129,7 @@ describe("the speed each driver asks for", () => {
     expect(share).toBeLessThan(0.7);
     // every break is followed by a walk
     for (let k = 1; k < spells.length; k++) {
-      if (at(spells, k - 1).pace !== Pace.Walk) expect(at(spells, k).pace).toBe(Pace.Walk);
+      if (held(spells[k - 1], k - 1, spells.length).pace !== Pace.Walk) expect(held(spells[k], k, spells.length).pace).toBe(Pace.Walk);
     }
   });
 });
@@ -365,8 +365,8 @@ describe("the autopilot among rocks", () => {
   const spells: number[] = [];
   frames.forEach((f, k) => {
     if (f.hugging === 0) return;
-    if (k === 0 || at(frames, k - 1).hugging === 0) spells.push(0);
-    spells[spells.length - 1] = at(spells, spells.length - 1) + 1;
+    if (k === 0 || held(frames[k - 1], k - 1, frames.length).hugging === 0) spells.push(0);
+    spells[spells.length - 1] = held(spells[spells.length - 1], spells.length - 1, spells.length) + 1;
   });
 
   test("sometimes runs along a rock it meets, each time for at most six seconds", () => {
@@ -376,9 +376,9 @@ describe("the autopilot among rocks", () => {
   });
 
   test("runs along a rock holding its edge 0.18 outside the ring, as it is told to", () => {
-    expect(at(hugged, Math.floor(hugged.length / 2))).toBeGreaterThan(0.18 - 0.06);
-    expect(at(hugged, Math.floor(hugged.length / 2))).toBeLessThan(0.18 + 0.06);
-    expect(at(hugged, Math.floor(hugged.length * 0.9))).toBeLessThan(0.3);
+    expect(held(hugged[Math.floor(hugged.length / 2)], Math.floor(hugged.length / 2), hugged.length)).toBeGreaterThan(0.18 - 0.06);
+    expect(held(hugged[Math.floor(hugged.length / 2)], Math.floor(hugged.length / 2), hugged.length)).toBeLessThan(0.18 + 0.06);
+    expect(held(hugged[Math.floor(hugged.length * 0.9)], Math.floor(hugged.length * 0.9), hugged.length)).toBeLessThan(0.3);
   });
 
   test("bends round rocks rather than scraping them: the hard limit pushes it out in under one frame in two hundred", () => {

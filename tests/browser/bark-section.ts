@@ -10,7 +10,7 @@
  * The same cross-section gives a trunk's girth as a tape reads it: the perimeter of its convex hull.
  */
 import * as THREE from "three";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 
 /** Hash cell side, in plan for roots and in height for trunks. */
 const CELL = 2;
@@ -149,7 +149,7 @@ export function hullPerimeter(points: readonly (readonly [number, number])[]): n
   const half = (list: (readonly [number, number])[]): (readonly [number, number])[] => {
     const h: (readonly [number, number])[] = [];
     for (const q of list) {
-      while (h.length >= 2 && turn(at(h, h.length - 2), at(h, h.length - 1), q) <= 0) h.pop();
+      while (h.length >= 2 && turn(held(h[h.length - 2], h.length - 2, h.length), held(h[h.length - 1], h.length - 1, h.length), q) <= 0) h.pop();
       h.push(q);
     }
     h.pop();
@@ -157,6 +157,6 @@ export function hullPerimeter(points: readonly (readonly [number, number])[]): n
   };
   const hull = [...half(p), ...half([...p].reverse())];
   let sum = 0;
-  hull.forEach((q, i) => { const r = at(hull, (i + 1) % hull.length); sum += Math.hypot(r[0] - q[0], r[1] - q[1]); });
+  hull.forEach((q, i) => { const r = held(hull[(i + 1) % hull.length], (i + 1) % hull.length, hull.length); sum += Math.hypot(r[0] - q[0], r[1] - q[1]); });
   return sum;
 }

@@ -14,10 +14,11 @@ import * as THREE from "three";
 import type { Centipede } from "../../src/centipede.js";
 import { SEGMENTS, segWidth } from "../../src/dimensions.js";
 import { bellyPoints } from "../../src/measure.js";
+import { held } from "../../src/util.js";
 
 /** No leg or body point more than this inside the delivered bark (docs/plans/trees.md, Traversal): 0.15 mm. */
 export const BARK_TOLERANCE = 0.02;
-/** Hash cell side: the search covers every triangle within a cell of a point, so a point is judged by bark within CELL of it. */
+/** Hash cell side and the reach used for penetration checks. Nearest queries state their own reach. */
 const CELL = 2;
 
 interface Tri { readonly a: THREE.Vector3; readonly b: THREE.Vector3; readonly c: THREE.Vector3; readonly n: THREE.Vector3; readonly solid: string }
@@ -81,22 +82,36 @@ export class BarkOracle {
   }
 
   /**
-   * The nearest triangle of each solid within CELL of p, with p's signed distance from its face. The
-   * search reads every cell next to p's, so it meets every triangle within CELL: a solid's nearest
-   * there is its true nearest.
+   * The nearest part of each solid at or above minY within reach of p, with p's signed distance from
+   * its face. Use -Infinity for the complete triangles. The search reads every intersecting cell;
+   * clipping changes the candidate point, never which solid owns the delivered triangle.
    */
-  nearest(p: THREE.Vector3): Nearest[] {
+  nearest(p: THREE.Vector3, reach: number, minY: number): Nearest[] {
     const best = new Map<string, Nearest>(), q = new THREE.Vector3(), seen = new Set<Tri>();
-    const ci = Math.floor(p.x / CELL), cj = Math.floor(p.y / CELL), ck = Math.floor(p.z / CELL);
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+    const lo = (x: number): number => Math.floor((x - reach) / CELL), hi = (x: number): number => Math.floor((x + reach) / CELL);
+    for (let i = lo(p.x); i <= hi(p.x); i++) for (let j = lo(p.y); j <= hi(p.y); j++) for (let k = lo(p.z); k <= hi(p.z); k++) {
       const cell = this.cells.get(key(i, j, k));
       if (cell === undefined) continue;
       for (const tri of cell) {
         if (seen.has(tri)) continue;
         seen.add(tri);
+        if (Math.max(tri.a.y, tri.b.y, tri.c.y) < minY) continue;
         closestOnTriangle(p, tri.a, tri.b, tri.c, q);
-        const distance = q.distanceTo(p), held = best.get(tri.solid);
-        if (distance > CELL || (held && held.distance <= distance)) continue;
+        if (q.y < minY) {
+          // A convex triangle's constrained minimum lies on the clipping boundary when its
+          // unconstrained minimum is outside: the plane cuts a segment, or one tangent vertex.
+          const cuts: THREE.Vector3[] = [];
+          for (const [a, b] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]] as const) {
+            if (a.y === minY) cuts.push(a);
+            if ((a.y < minY && b.y > minY) || (b.y < minY && a.y > minY)) {
+              cuts.push(a.clone().lerp(b, (minY - a.y) / (b.y - a.y)));
+            }
+          }
+          q.copy(held(cuts[0], 0, cuts.length));
+          if (cuts.length === 2) new THREE.Line3(q.clone(), held(cuts[1], 1, cuts.length)).closestPointToPoint(p, true, q);
+        }
+        const distance = q.distanceTo(p), previous = best.get(tri.solid);
+        if (distance > reach || (previous && previous.distance <= distance)) continue;
         best.set(tri.solid, { solid: tri.solid, distance, signed: new THREE.Vector3().subVectors(p, q).dot(tri.n), tri });
       }
     }
@@ -105,7 +120,7 @@ export class BarkOracle {
 
   /** The solid p is inside, more than `tolerance` behind the face of its nearest triangle, or null. */
   inside(p: THREE.Vector3, tolerance: number): string | null {
-    for (const n of this.nearest(p)) if (n.signed < -tolerance) return n.solid;
+    for (const n of this.nearest(p, CELL, -Infinity)) if (n.signed < -tolerance) return n.solid;
     return null;
   }
 }

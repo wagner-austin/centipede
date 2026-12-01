@@ -1,0 +1,111 @@
+/**
+ * The reference the softer, slower feelers are measured against: writeAntennae and writeUltimate as
+ * src/feelers.ts had them at 7d94371 (repo centipede), whose file is byte for byte the one at 917fdeb,
+ * the commit this work started from (md5 9463a2473821d5b45ea305d49dbdccd2 at both). They are copied
+ * here unchanged but for their names, the export of what they read and checked reads migrated from
+ * at() to held() under board task f5ba51c3. Their arithmetic is unchanged, so a test can pose them
+ * from the same head, body and clock as a live game and compare.
+ *
+ * Every article was worked fresh from sines of the centipede's own clock (TEMPO times the game's),
+ * faster up to 1.9 times when stopped, with only each article's end lifted clear.
+ */
+import * as THREE from "three";
+import type { Body } from "../../src/body.js";
+import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "../../src/dimensions.js";
+import { rockTopAt, type Obstacle } from "../../src/rocks.js";
+import type { StoneField } from "../../src/stones.js";
+import type { Pose } from "../../src/trail.js";
+import { clamp } from "../../src/overlay/CursorState.js";
+import { held, setBone, smoothstep } from "../../src/util.js";
+
+const ANT_BASE = 0.13, ANT_TAPER = 0.985, ANT_THICK = 0.0135;
+const ULT_BASE = 0.155, ULT_TAPER = 0.99, ULT_THICK = 0.012;
+const NEAR = 6;
+const FEEL = 1.8;
+const POINT_EVERY = 4;
+
+function clear(ground: StoneField, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
+  p.y = Math.max(p.y, ground.surface(p.x, p.z) + gap, ...rocks.map(r => rockTopAt(r, p.x, p.z) + gap));
+}
+
+const nearRocks = (rocks: readonly Obstacle[], x: number, z: number): Obstacle[] =>
+  rocks.filter(r => Math.hypot(r.x - x, r.z - z) - r.r < NEAR);
+
+/** What the reference antennae were posed from. */
+export interface ReferenceAntennaState {
+  readonly mesh: THREE.InstancedMesh;
+  readonly body: Body;
+  readonly headPose: Pose;
+  readonly headMat: THREE.Matrix4;
+  readonly headQuat: THREE.Quaternion;
+  readonly t: number;
+  readonly v: number;
+  readonly points: readonly THREE.Vector3[];
+  readonly tips: readonly THREE.Vector3[];
+}
+
+/** The 7d94371 writeAntennae. */
+export function referenceAntennae(a: ReferenceAntennaState): void {
+  const hp = a.headPose, t = a.t, v = a.v;
+  const busy = 1 + 0.9 * (1 - smoothstep(0.1, 0.6, v));
+  const stream = smoothstep(1.5, 3.5, v);
+  const rocks = nearRocks(a.body.rocks, hp.x, hp.z);
+  let near: Obstacle | null = null, nearD = FEEL;
+  for (const r of rocks) {
+    const d = Math.hypot(r.x - hp.x, r.z - hp.z) - r.r;
+    if (d < nearD) { nearD = d; near = r; }
+  }
+  const rear = a.body.trail.rear;
+  [-1, 1].forEach((side, sIdx) => {
+    let yaw = side * (0.45 + 0.15 * stream) + 0.4 * Math.sin(t * 2.4 * busy + side * 1.7)
+      + 0.18 * Math.sin(t * 5.1 * busy + 2 * side) + 0.07 * Math.sin(t * 11 * busy + side);
+    if (near) {
+      const rel = Math.atan2(near.x - hp.x, near.z - hp.z) - Math.atan2(hp.fwd.x, hp.fwd.z);
+      const relW = Math.atan2(Math.sin(rel), Math.cos(rel));
+      if (relW * side > -0.2) yaw += clamp(relW - yaw, -0.6, 0.6) * (1 - nearD / FEEL);
+    }
+    yaw += side * 0.3 * rear;
+    let pitch = 0.3 + 0.18 * Math.sin(t * 3.0 * busy + side) + 0.08 * Math.sin(t * 7.3 * busy + side * 0.5)
+      + 0.5 * rear - 0.12 * stream;
+    _p.set(side * 0.07, 0.06, 0.2).applyMatrix4(a.headMat);
+    for (let k = 0; k < ANTENNA_ARTICLES; k++) {
+      const len = ANT_BASE * Math.pow(ANT_TAPER, k);
+      _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(a.headQuat);
+      _n.copy(_p).addScaledVector(_d, len);
+      clear(a.body.ground.stones, rocks, _n, 0.01);
+      setBone(a.mesh, sIdx * ANTENNA_ARTICLES + k, _p, _n, ANT_THICK * Math.pow(0.962, k));
+      if (k % POINT_EVERY === POINT_EVERY - 1) held(a.points[(sIdx * ANTENNA_ARTICLES + k - POINT_EVERY + 1) / POINT_EVERY], (sIdx * ANTENNA_ARTICLES + k - POINT_EVERY + 1) / POINT_EVERY, a.points.length).copy(_n);
+      _p.copy(_n);
+      const reach = 0.3 + k / ANTENNA_ARTICLES;
+      yaw += side * 0.006 + 0.07 * reach * Math.sin(t * 5.2 * busy - k * 0.33 + side * 1.3);
+      pitch -= 0.016 + 0.045 * reach * Math.sin(t * 4.1 * busy - k * 0.29 + side * 2.1);
+    }
+    held(a.tips[sIdx], sIdx, a.tips.length).copy(_p);
+  });
+  a.mesh.instanceMatrix.needsUpdate = true;
+}
+
+/** The 7d94371 writeUltimate. */
+export function referenceUltimate(mesh: THREE.InstancedMesh, body: Body, t: number): void {
+  const last = SEGMENTS - 1, M = body.segMat(last), q = held(body.segQuats[last], last, body.segQuats.length), tail = body.seg(last);
+  const rocks = nearRocks(body.rocks, tail.x, tail.z);
+  const rear = body.trail.rear;
+  [-1, 1].forEach((side, sIdx) => {
+    let yaw = side * (0.3 + 0.25 * rear + 0.05 * Math.sin(t * 1.3 + side));
+    let pitch = 0.16 + 0.35 * rear + 0.04 * Math.sin(t * 1.7 + side);
+    _p.set(side * segWidth(last) * 0.55, BODY.hipY, -0.06).applyMatrix4(M);
+    for (let k = 0; k < ULTIMATE_ARTICLES; k++) {
+      const len = ULT_BASE * Math.pow(ULT_TAPER, k);
+      _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(q);
+      _n.copy(_p).addScaledVector(_d, len);
+      clear(body.ground.stones, rocks, _n, 0.012);
+      setBone(mesh, sIdx * ULTIMATE_ARTICLES + k, _p, _n, ULT_THICK * Math.pow(0.95, k));
+      _p.copy(_n);
+      yaw += side * 0.004 + 0.03 * Math.sin(t * 2.2 - k * 0.25 + side);
+      pitch -= 0.011 - 0.02 * Math.sin(t * 1.8 - k * 0.2 + side);
+    }
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+const _p = new THREE.Vector3(), _n = new THREE.Vector3(), _d = new THREE.Vector3();

@@ -11,14 +11,14 @@ import { describe, expect, test } from "vitest";
 import { ORIGIN_START } from "../../src/start.js";
 import { TreeField } from "../../src/tree-field.js";
 import { TreeLayout, placeTrees } from "../../src/tree-layout.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { WORLD_SEED } from "../../src/world.js";
 import { drawnSolids, signedVolume, type Solid } from "./mesh-solid.js";
 
 /** A mesh of a tree's part, in a group standing at `at`, from corners and faces counter-clockwise from outside. */
 function part(group: THREE.Group, corners: readonly (readonly [number, number, number])[], faces: readonly (readonly number[])[], name = "tree:0,0:low"): THREE.Mesh {
   const index: number[] = [];
-  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) index.push(at(f, 0), at(f, c), at(f, c + 1));
+  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) index.push(held(f[0], 0, f.length), held(f[c], c, f.length), held(f[c + 1], c + 1, f.length));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(corners.flat(), 3));
   g.setIndex(index);
@@ -39,7 +39,7 @@ function box(x0: number, x1: number, y0: number, y1: number): { corners: [number
 
 const one = (solids: readonly Solid[]): Solid => {
   expect(solids.map(s => s.name)).toHaveLength(1);
-  return at(solids, 0);
+  return held(solids[0], 0, solids.length);
 };
 
 describe("a box 2 by 4 by 2", () => {

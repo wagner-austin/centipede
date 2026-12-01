@@ -8,7 +8,7 @@
  */
 import type { SurfaceHit } from "../src/surface.js";
 import type { PathSurface } from "../src/trail.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 
 /** A corner of the profile. */
 export interface Corner { readonly z: number; readonly y: number }
@@ -24,7 +24,7 @@ export interface Corner { readonly z: number; readonly y: number }
  */
 export function profile(corners: readonly Corner[]): PathSurface {
   const pieces = corners.slice(1).map((b, k) => {
-    const a = at(corners, k), dz = b.z - a.z, dy = b.y - a.y, len = Math.hypot(dz, dy);
+    const a = held(corners[k], k, corners.length), dz = b.z - a.z, dy = b.y - a.y, len = Math.hypot(dz, dy);
     // the way out of a piece running (dz, dy) with the solid on its right: (dz, dy) turned left
     return { a, dz, dy, len, nz: -dy / len, ny: dz / len };
   });

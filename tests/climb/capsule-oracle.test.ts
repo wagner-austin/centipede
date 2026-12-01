@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 import { CapsuleOracle, Feature, closestFeature, winding } from "./capsule-oracle.js";
 import { drawnSolids, type Solid } from "./mesh-solid.js";
@@ -17,7 +17,7 @@ const p = (x: number, y: number, z: number): P3 => ({ x, y, z });
 /** One closed solid from corners and faces counter-clockwise from outside, through mesh-solid.ts's checks. */
 function solid(corners: readonly (readonly [number, number, number])[], faces: readonly (readonly number[])[]): Solid {
   const index: number[] = [];
-  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) index.push(at(f, 0), at(f, c), at(f, c + 1));
+  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) index.push(held(f[0], 0, f.length), held(f[c], c, f.length), held(f[c + 1], c + 1, f.length));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(corners.flat(), 3));
   g.setIndex(index);
@@ -25,7 +25,8 @@ function solid(corners: readonly (readonly [number, number, number])[], faces: r
   mesh.name = "tree:0,0:low";
   mesh.userData["component"] = "trunk";
   new THREE.Group().add(mesh);
-  return at(drawnSolids([mesh], 1), 0);
+  const solids = drawnSolids([mesh], 1);
+  return held(solids[0], 0, solids.length);
 }
 
 /** The cube [-1, 1]^3. */
@@ -36,7 +37,7 @@ const CUBE = solid(
 
 /** The box [x0, x1] x [y0, y1] x [z0, z1]'s exact signed distance. */
 function boxSdf(q: P3, lo: readonly number[], hi: readonly number[]): number {
-  const d = [q.x, q.y, q.z].map((v, a) => Math.abs(v - (at(lo, a) + at(hi, a)) / 2) - (at(hi, a) - at(lo, a)) / 2);
+  const d = [q.x, q.y, q.z].map((v, a) => Math.abs(v - (held(lo[a], a, lo.length) + held(hi[a], a, hi.length)) / 2) - (held(hi[a], a, hi.length) - held(lo[a], a, lo.length)) / 2);
   return Math.hypot(...d.map(v => Math.max(v, 0))) + Math.min(Math.max(...d), 0);
 }
 

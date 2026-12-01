@@ -11,7 +11,7 @@ import { describe, expect, test } from "vitest";
 import { BODY_H } from "../src/dimensions.js";
 import { newSurfaceHit } from "../src/surface.js";
 import { PATH_LIFT, STEP, Trail, newPathPoint, newPose, type PathPoint } from "../src/trail.js";
-import { at } from "../src/util.js";
+import { held } from "../src/util.js";
 import { profile } from "./path-profile.js";
 
 const FAR = 100;
@@ -161,7 +161,7 @@ describe("a trail over a box", () => {
       expect(s).toBeGreaterThanOrEqual(k * STRIDE - (Math.PI - 2) * PATH_LIFT - 4 * STRIDE);
       seen.push(s);
     }
-    expect(seen.every((s, k) => k === 0 || s >= at(seen, k - 1))).toBe(true);
+    expect(seen.every((s, k) => k === 0 || s >= held(seen[k - 1], k - 1, seen.length))).toBe(true);
     expect(trail.head.z).toBeGreaterThan(3);
     expect(trail.head.y).toBe(0);
     expect(trail.heading).toBeCloseTo(0, 9);

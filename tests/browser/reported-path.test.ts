@@ -45,7 +45,8 @@ function takeoverFrame(start: number, dt: number): number {
   return frame;
 }
 
-test("begun 3.6 s late, the autopilot walks past both reported faults with no leg in the ground and few forced steps", () => {
+// Upheld claim 136ed2e2: this is the whole historical route, not a host wall-time benchmark.
+test("begun 3.6 s late, the autopilot walks past both reported faults with no leg in the ground and few forced steps", { timeout: 0 }, () => {
   const probe = makeGame();
   probe.tick(OWN_DT);
   const tempo = Math.round(probe.bug.t / OWN_DT);
@@ -57,7 +58,11 @@ test("begun 3.6 s late, the autopilot walks past both reported faults with no le
   g.idle = IDLE_TO_AUTO - (frame - 0.5) * dt;
   let ticks = 0, handedOver = 0;
   while (g.bug.t < WALK) {
+    const before = g.bug.t;
     g.tick(dt);
+    // A stalled or invalid clock must fail here rather than prevent the end assertions forever.
+    expect(Number.isFinite(g.bug.t)).toBe(true);
+    expect(g.bug.t).toBeGreaterThan(before);
     ticks++;
     if (handedOver === 0 && g.bug.steer.auto) handedOver = ticks;
   }

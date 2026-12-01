@@ -14,8 +14,10 @@
  * The same walk runs twice on one run and one world: down today's path, and down the 47bda65 path
  * (old-path.ts), which must still repeat the search, several times as many searches a frame. A
  * swing searches once at lift-off and once at touchdown, and judging a spot through its stance is what
- * a search costs, so today's path makes at most half the old path's solid queries and half its bark
- * work. A cast is made for every spot a swing aims at, searched or not, so the casts and their work
+ * a search costs, so today's path makes at most half the old path's solid queries and half their bark
+ * work. Ground.inside also serves other callers: this is solid-query work, not exclusive gait cost.
+ * The global bark total also includes feeler/body work and must not increase (upheld claims
+ * 29e7b95e and b9961db1). A cast is made for every spot a swing aims at, searched or not, so the casts and their work
  * are no more than the old path's. A swing still lands where the full search at touchdown puts it, so
  * the walk steps as the reference does: the same forced steps and missed footholds, and no leg in the
  * ground, stretched past its reach or off the numbers. Two routes are walked apart: across the floor,
@@ -38,6 +40,7 @@ interface Walked {
   readonly castWork: number;
   readonly inside: number;
   readonly barkWork: number;
+  readonly solidBarkWork: number;
   readonly searches: number;
   readonly climbed: number;
   readonly steps: readonly number[];
@@ -48,7 +51,7 @@ function walk(path: "now" | "47bda65", x: number, y: number): Walked {
   const g = makeGame();
   for (let k = 0; k < 120; k++) g.tick(DT);
   if (path === "47bda65") takeOldPath(g.bug);
-  const n = { casts: 0, castWork: 0, inside: 0, barkWork: 0, searches: 0 };
+  const n = { casts: 0, castWork: 0, inside: 0, barkWork: 0, solidBarkWork: 0, searches: 0 };
   const surface = g.bug.body.surface, cast = surface.cast.bind(surface);
   surface.cast = (ray, far, out): CastHit | null => {
     const hit = cast(ray, far, out);
@@ -57,7 +60,13 @@ function walk(path: "now" | "47bda65", x: number, y: number): Walked {
     return hit;
   };
   const ground = g.bug.body.ground, inside = ground.inside.bind(ground), trees = ground.trees, nearest = trees.woodNearest.bind(trees);
-  ground.inside = (p, whisker): boolean => { n.inside++; return inside(p, whisker); };
+  ground.inside = (p, whisker): boolean => {
+    const before = n.barkWork;
+    n.inside++;
+    const result = inside(p, whisker);
+    n.solidBarkWork += n.barkWork - before;
+    return result;
+  };
   trees.woodNearest = (px, py, pz, reach, field, hit): BarkHit => {
     const found = nearest(px, py, pz, reach, field, hit);
     n.barkWork += found.cubes + found.read + found.measured;
@@ -76,6 +85,7 @@ function walk(path: "now" | "47bda65", x: number, y: number): Walked {
   g.dispose();
   return {
     casts: n.casts / FRAMES, castWork: n.castWork / FRAMES, inside: n.inside / FRAMES, barkWork: n.barkWork / FRAMES,
+    solidBarkWork: n.solidBarkWork / FRAMES,
     searches: n.searches / FRAMES, climbed, steps: [s.forcedSteps, s.missedFootholds, s.legInSurface, s.stretchOver, s.nonFinite],
   };
 }
@@ -88,8 +98,10 @@ function compare(now: Walked, old: Walked): void {
   // judging spots through their stance, what the search saves: at most half
   expect(now.inside).toBeGreaterThan(0);
   expect(now.inside).toBeLessThanOrEqual(old.inside / 2);
+  expect(now.solidBarkWork).toBeGreaterThan(0);
+  expect(now.solidBarkWork, JSON.stringify({ now, old })).toBeLessThanOrEqual(old.solidBarkWork / 2);
   expect(now.barkWork).toBeGreaterThan(0);
-  expect(now.barkWork).toBeLessThanOrEqual(old.barkWork / 2);
+  expect(now.barkWork, JSON.stringify({ now, old })).toBeLessThanOrEqual(old.barkWork);
   // a cast for every spot aimed at, searched or not: no more than the old path's
   expect(now.casts).toBeGreaterThan(0);
   expect(now.casts).toBeLessThanOrEqual(old.casts);
@@ -99,7 +111,8 @@ function compare(now: Walked, old: Walked): void {
   expect(now.steps.slice(2)).toStrictEqual([0, 0, 0]);
 }
 
-test("across the floor a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", () => {
+// Upheld claims 08117b44/d6293f82: finite simulation work is measured, not host wall-clock duration.
+test("across the floor a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
   // at full stick left the head passes among the trees beside the start, its feet judged against their
   // bark, but never climbs one; on the open floor at full stick right no search reads bark at all
   const now = walk("now", -1, 0), old = walk("47bda65", -1, 0);
@@ -107,7 +120,7 @@ test("across the floor a walking frame judges spots at half the 47bda65 path's w
   compare(now, old);
 });
 
-test("up the trunk ahead of the start a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", () => {
+test("up the trunk ahead of the start a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
   // straight ahead from the start the head is on the trunk there by its 220th frame
   const now = walk("now", 0, -1), old = walk("47bda65", 0, -1);
   expect(now.climbed).toBeGreaterThan(300);

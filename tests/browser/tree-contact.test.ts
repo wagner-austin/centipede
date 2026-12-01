@@ -12,6 +12,7 @@ import { TEMPO } from "../../src/centipede.js";
 import { ROUTES } from "../../src/routes.js";
 import type { StartPose } from "../../src/start.js";
 import { WALL_CLEARANCE } from "../../src/steering.js";
+import type { SurfaceKind } from "../../src/surface.js";
 import { terrainHeight } from "../../src/terrain.js";
 import { newWallHit } from "../../src/tree-shape.js";
 import { held } from "../../src/util.js";
@@ -61,18 +62,65 @@ describe("the bark oracle", () => {
     expect(oracle.inside(new THREE.Vector3(0.3, 0.9, 0.2), BARK_TOLERANCE)).toBe("tree:9,9:trunk");
     expect(oracle.inside(new THREE.Vector3(0.3, 1.1, 0.2), BARK_TOLERANCE)).toBeNull();
     expect(oracle.inside(new THREE.Vector3(0.3, 0.99, 0.2), BARK_TOLERANCE)).toBeNull();
-    const n = oracle.nearest(new THREE.Vector3(0.3, 1.5, -0.7));
+    const n = oracle.nearest(new THREE.Vector3(0.3, 1.5, -0.7), 2, -Infinity);
     expect(n.map(x => [x.solid, x.distance])).toStrictEqual([["tree:9,9:trunk", 0.5]]);
     expect(n[0]?.signed).toBeCloseTo(0.5, 12);
     // nothing of it within a cell (2) of a far point, nor of one just over 2 above it
-    expect(oracle.nearest(new THREE.Vector3(30, 1, 0))).toStrictEqual([]);
-    expect(oracle.nearest(new THREE.Vector3(0, 3.01, 0))).toStrictEqual([]);
-    expect(oracle.nearest(new THREE.Vector3(0, 2.99, 0)).length).toBe(1);
+    expect(oracle.nearest(new THREE.Vector3(30, 1, 0), 2, -Infinity)).toStrictEqual([]);
+    expect(oracle.nearest(new THREE.Vector3(0, 3.01, 0), 2, -Infinity)).toStrictEqual([]);
+    expect(oracle.nearest(new THREE.Vector3(0, 2.99, 0), 2, -Infinity).length).toBe(1);
     // a mesh read once is not read again, and a far mesh hashed into far cells is never met near the square
     oracle.index([mesh]);
     expect(oracle.triangles).toBe(32);
     oracle.index([part(new THREE.PlaneGeometry(4, 4, 4, 4).rotateX(-Math.PI / 2).translate(4096 * 2, 1, 0), "8,8")]);
-    expect(oracle.nearest(new THREE.Vector3(0.3, 1.5, 0.2)).map(x => x.solid)).toStrictEqual(["tree:9,9:trunk"]);
+    expect(oracle.nearest(new THREE.Vector3(0.3, 1.5, 0.2), 2, -Infinity).map(x => x.solid)).toStrictEqual(["tree:9,9:trunk"]);
+  });
+
+  test("finds bark beyond one hash cell when the requested clearance needs a wider search", () => {
+    const oracle = new BarkOracle();
+    oracle.index([part(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2).translate(0, 1, 0), "9,9")]);
+    // A horizontal plane at y=1 is exactly 2.5/3.5 below these points. Empty two-unit searches cannot
+    // certify 2.805 units: the explicit four-unit query must find both, across different hash cells.
+    for (const distance of [2.5, 3.5]) {
+      const point = new THREE.Vector3(0, 1 + distance, 0);
+      expect(oracle.nearest(point, 2, -Infinity)).toStrictEqual([]);
+      const distances = oracle.nearest(point, 4, -Infinity).map(n => n.distance);
+      expect(distances).toStrictEqual([distance]);
+      expect(Math.min(4, ...distances) > WALL_CLEARANCE).toBe(distance > WALL_CLEARANCE);
+    }
+    const beyond = oracle.nearest(new THREE.Vector3(0, 6, 0), 4, -Infinity);
+    expect(beyond).toStrictEqual([]);
+    expect(Math.min(4, ...beyond.map(n => n.distance))).toBe(4);
+  });
+
+  test("measures retained bark across a height cut, including its edge and tangent vertex", () => {
+    // Both triangles lie in y=x and straddle y=0; one has two low vertices, the other two high.
+    // From (-1,0,0), the full plane's closest is (-.5,-.5,0), distance sqrt(.5). The y>=0
+    // part starts at (0,0,0), distance1; y>=1 starts at (1,1,0), distance sqrt(5).
+    for (const vertices of [
+      [-2, -2, -2, -2, -2, 2, 2, 2, 0],
+      [-2, -2, 0, 2, 2, -2, 2, 2, 2],
+    ]) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+      geometry.setIndex([0, 1, 2]);
+      const oracle = new BarkOracle();
+      oracle.index([part(geometry, "cut")]);
+      const point = new THREE.Vector3(-1, 0, 0);
+      for (const [minY, distance] of [[-Infinity, Math.SQRT1_2], [-3, Math.SQRT1_2], [0, 1], [1, Math.sqrt(5)], [2, Math.sqrt(13)]] as const) {
+        const found = oracle.nearest(point, 4, minY);
+        expect(found.length).toBe(1);
+        expect(held(found[0], 0, found.length).distance).toBeCloseTo(distance, 12);
+      }
+      expect(oracle.nearest(point, 4, 3)).toStrictEqual([]);
+      expect(oracle.nearest(point, 0.9, 0)).toStrictEqual([]);
+      // On the plane itself, clipping leaves the nearest point unchanged.
+      const on = oracle.nearest(new THREE.Vector3(0, 0, 0), 4, 0);
+      expect(on.map(n => n.distance)).toStrictEqual([0]);
+    }
+    const flat = new BarkOracle();
+    flat.index([part(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2).translate(0, 1, 0), "flat")]);
+    expect(flat.nearest(new THREE.Vector3(0, 2, 0), 4, 1).map(n => n.distance)).toStrictEqual([1]);
   });
 
   test("fails a centipede's pose moved so one foot is 0.1 inside a trunk, and passes it moved 0.1 outside", () => {
@@ -113,24 +161,129 @@ describe("the bark oracle", () => {
   });
 });
 
+/**
+ * A head facing a delivered low bark face over soil below that tree's foot. The inherited SWEEP[1]
+ * route now samples higher soil (claim 4f8c5c1c). Select geometry before running the game; do not
+ * select by whether the subsequent clearance assertions pass. The shared eight-tree walk is unchanged.
+ */
+function lowerBarkStart(): StartPose {
+  const survey = makeGame(undefined, held(SWEEP[1], 1, SWEEP.length)), hit = newWallHit();
+  const counts = { triangles: 0, edgesAtSoil: 0, lower: 0, unwalled: 0, blocked: 0 };
+  for (const own of survey.world.trees.instances.values()) for (const mesh of own.meshes) {
+    if (!mesh.name.includes(":trunk-low:")) continue;
+    mesh.updateWorldMatrix(true, false);
+    const positions = mesh.geometry.getAttribute("position"), indices = mesh.geometry.getIndex();
+    if (indices === null) throw new Error(`UNINDEXED_BARK: ${mesh.name}`);
+    for (let t = 0; t < indices.count; t += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(t)).applyMatrix4(mesh.matrixWorld);
+      const b = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(t + 1)).applyMatrix4(mesh.matrixWorld);
+      const c = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(t + 2)).applyMatrix4(mesh.matrixWorld);
+      const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      counts.triangles++;
+      if (Math.hypot(normal.x, normal.z) < 0.1) continue;
+      const outward = normal.clone().setY(0).normalize();
+      // Aim inside the face's exposed band, not at a triangle edge that a sweeping tip can just
+      // graze. Intersect both edges with antenna height, then take their midpoint on the face.
+      const crossings: THREE.Vector3[] = [];
+      for (const [one, two] of [[a, b], [b, c], [c, a]] as const) {
+        const height = (p: THREE.Vector3): number => p.y - terrainHeight(p.x, p.z) - 0.15;
+        const h1 = height(one), h2 = height(two);
+        if (h1 * h2 >= 0) continue;
+        counts.edgesAtSoil++;
+        let lo = 0, hi = 1;
+        const point = new THREE.Vector3();
+        for (let k = 0; k < 32; k++) {
+          const mid = (lo + hi) / 2;
+          if (height(point.lerpVectors(one, two, mid)) * h1 > 0) lo = mid; else hi = mid;
+        }
+        point.lerpVectors(one, two, (lo + hi) / 2);
+        crossings.push(point);
+      }
+      if (crossings.length !== 2) continue;
+      const point = held(crossings[0], 0, crossings.length).clone().lerp(held(crossings[1], 1, crossings.length), 0.5);
+      const soil = terrainHeight(point.x, point.z);
+      // Terrain need not be linear between the edges: the middle must still be at antenna height.
+      if (Math.abs(point.y - soil - 0.15) > 0.05 || soil >= own.tree.y - 0.03) continue;
+      counts.lower++;
+      const head = point.clone().addScaledVector(outward, WALL_CLEARANCE + 0.3);
+      // The wall is a union of marked squares, not the selected triangle. Its boundary can
+      // extend past that face by more than the placement slack (seven measured head rejections).
+      // Place from the actual boundary, then check the whole body against every wall below:
+      // projection from one nearest square does not certify clearance from the others.
+      const boundary = survey.world.ground.trees.wall(head.x, head.z, true, hit);
+      if (!Number.isFinite(boundary.dist)) { counts.unwalled++; continue; }
+      head.x = boundary.x + boundary.nx * (WALL_CLEARANCE + 0.3);
+      head.z = boundary.z + boundary.nz * (WALL_CLEARANCE + 0.3);
+      outward.copy(head).sub(point).setY(0).normalize();
+      const heading = Math.atan2(-outward.x, -outward.z);
+      let clear = true;
+      let closest = { back: -1, x: NaN, z: NaN, wall: newWallHit() };
+      for (let back = 0; back <= 13; back++) {
+        const x = head.x + outward.x * back, z = head.z + outward.z * back;
+        const wall = survey.world.ground.trees.wall(x, z, true, hit);
+        // The query reuses hit. Keep this sample's values before the next query overwrites them.
+        if (wall.dist < closest.wall.dist) closest = { back, x, z, wall: { ...wall } };
+        if (wall.dist <= WALL_CLEARANCE + 0.05) clear = false;
+      }
+      if (!clear) {
+        counts.blocked++;
+        console.log("LOWER_BARK_BLOCKED", JSON.stringify({ mesh: mesh.name, triangle: t / 3,
+          vertices: [a.toArray(), b.toArray(), c.toArray()], point: point.toArray(),
+          head: head.toArray(), heading, normal: normal.toArray(), soil, tree: own.tree.y, closest }));
+        continue;
+      }
+      const start = { x: head.x, z: head.z, heading };
+      console.log("LOWER_BARK_GEOMETRY", JSON.stringify({ start, point: point.toArray(), normal: normal.toArray(), soil, tree: own.tree.y }));
+      survey.dispose();
+      return start;
+    }
+  }
+  throw new Error(`LOWER_BARK_START_ABSENT: ${JSON.stringify(counts)}`);
+}
+
 describe("the antennae", () => {
   test("stay out of the bark where it rises from soil lower than its tree's foot, between the contact grid's cells", () => {
-    // an antenna feeling the bark at a foot went 0.09 into it while the grid's floor, sampled at cell
-    // middles, stood under the bark there (first seen beside tree 1,1). The sweep's start on tree 0,0's
-    // far side feels the bark at its foot over soil lower than the tree's own foot, up to 0.14 lower
-    const g = makeGame(undefined, held(SWEEP[1], 1, SWEEP.length)), oracle = new BarkOracle(), inside: string[] = [];
-    g.idle = 10;
+    // An antenna went 0.09 into bark while the old grid floor stood below it. The start must expose
+    // bark over lower soil in the current delivered geometry, with all original checks retained.
+    const start = lowerBarkStart();
+    const g = makeGame(undefined, start), oracle = new BarkOracle(), inside: string[] = [];
+    // Real neutral player input isolates clearance from the autopilot's deliberate wall avoidance
+    // (claim 55bde418). It does not pin the head or targets, and excludes autonomous barkTurn.
+    // The separate eight-tree walk still exercises autonomous travel and contact.
+    g.stick.updatePosition(0, 0);
     let near = 0, lower = 0, off = 0;
+    const initialLocal: THREE.Vector3[] = [];
+    let excursion = 0;
+    let lowestSoil = Infinity;
+    const samples: { frame: number; point: number[]; soil: number; tree: number[] }[] = [];
+    const motion: { frame: number; head: number[]; heading: number; speed: number; probes: number[]; turn: number; contacts: boolean[];
+      rockConstraints: number; wallConstraints: number; selfConstraints: number; footing: SurfaceKind }[] = [];
     for (let k = 0; k < 300; k++) {
       g.tick(DT);
+      if (k < 12 || k % 15 === 0) {
+        const h = g.bug.headPose, s = g.bug.sensing;
+        motion.push({ frame: k, head: [h.x, h.y, h.z], heading: g.bug.trail.heading, speed: g.bug.steer.v,
+          probes: [...s.probeDistances], turn: s.response(g.bug.steer.auto), contacts: s.contacts.map(c => c !== null),
+          rockConstraints: g.bug.steer.contacts, wallConstraints: g.bug.steer.wallContacts,
+          selfConstraints: g.bug.steer.selfContacts, footing: g.bug.trail.head.kind });
+      }
       oracle.index(g.world.trees.meshes());
-      for (const p of g.bug.antennaPoints) {
-        const found = oracle.nearest(p), nearest = Math.min(...found.map(n => n.distance));
+      for (const [index, p] of g.bug.antennaPoints.entries()) {
+        const h = g.bug.headPose, delta = p.clone().sub(new THREE.Vector3(h.x, h.y, h.z));
+        const local = new THREE.Vector3(delta.dot(h.right), delta.dot(h.up), delta.dot(h.fwd));
+        const first = initialLocal[index];
+        if (first === undefined) initialLocal.push(local);
+        else excursion = Math.max(excursion, first.distanceTo(local));
+        const found = oracle.nearest(p, 2, -Infinity), nearest = Math.min(...found.map(n => n.distance));
         if (nearest < 0.2) {
           near++;
           // the tree whose bark it feels, by the solid's name, tree:<i>,<j>:trunk
           const id = found.find(n => n.distance === nearest)?.solid.split(":")[1];
           const tree = g.world.trees.layout.trees.find(t => `${String(t.i)},${String(t.j)}` === id);
+          if (tree !== undefined && terrainHeight(p.x, p.z) - tree.y < lowestSoil) {
+            lowestSoil = terrainHeight(p.x, p.z) - tree.y;
+            samples.push({ frame: k, point: p.toArray(), soil: lowestSoil, tree: [tree.x, tree.y, tree.z] });
+          }
           if (tree !== undefined && terrainHeight(p.x, p.z) < tree.y - 0.01) lower++;
         }
         if (nearest > 0.2 && nearest < 1) off++;
@@ -139,10 +292,14 @@ describe("the antennae", () => {
       }
     }
     g.dispose();
+    console.log("LOWER_BARK_EXPOSURE", JSON.stringify({ start, near, lower, off, excursion, penetrations: inside.length }));
     expect(inside.slice(0, 10)).toStrictEqual([]);
+    // Physical antenna geometry must move relative to the head beyond the oracle's clearance
+    // tolerance: counting the same safe pose 300 times would not exercise the regression.
+    expect(excursion).toBeGreaterThan(BARK_TOLERANCE);
     // and they did feel the bark, within 0.2 of it, over soil lower than the tree's foot, while points
     // farther off than the 0.01 they keep were left where the pose put them, not drawn onto the bark
-    expect([near > 20, lower > 20, off > 20]).toStrictEqual([true, true, true]);
+    expect([near > 20, lower > 20, off > 20], JSON.stringify({ start, near, lower, off, excursion, samples, motion })).toStrictEqual([true, true, true]);
   });
 });
 
@@ -169,7 +326,7 @@ describe("walking past trees", () => {
         let near: { solid: string; x: number; z: number } | null = null;
         for (const leg of g.bug.gait.legs) {
           if (leg.step.kind !== "planted") continue;
-          for (const n of oracle.nearest(leg.foot)) if (n.distance <= BESIDE) near = { solid: n.solid, x: leg.foot.x, z: leg.foot.z };
+          for (const n of oracle.nearest(leg.foot, 2, -Infinity)) if (n.distance <= BESIDE) near = { solid: n.solid, x: leg.foot.x, z: leg.foot.z };
         }
         if (near !== null) {
           beside++;

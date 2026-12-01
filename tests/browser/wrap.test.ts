@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { wrapOffset, type Game } from "../../src/game.js";
 import { SurfaceKind } from "../../src/surface.js";
 import { WORLD_HALF, WORLD_SIZE } from "../../src/terrain.js";
-import { at } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -28,7 +28,7 @@ function snapshot(g: Game): number[] {
 
 function expectSame(a: number[], b: number[]): void {
   expect(b.length).toBe(a.length);
-  const worst = Math.max(...a.map((v, k) => Math.abs(v - at(b, k))));
+  const worst = Math.max(...a.map((v, k) => Math.abs(v - held(b[k], k, b.length))));
   expect(worst).toBeLessThan(1e-6);
 }
 
@@ -80,12 +80,12 @@ describe("the world wrapping round", () => {
     expect(onBark.length).toBeGreaterThanOrEqual(4);
     g.carry(-WORLD_SIZE, 0);
     g.world.chunks.shift(-WORLD_SIZE, 0);
-    const held = g.bug.gait.legs.map(l => ({ ...l.contact }));
+    const plantedContacts = g.bug.gait.legs.map(l => ({ ...l.contact }));
     twin.tick(DT); g.tick(DT);
     expect(g.wraps).toBe(1);
     // a foot planted through the wrap's tick keeps its contact, the same tree object a world away
     g.bug.gait.legs.forEach((l, n) => {
-      if (l.step.kind === "planted" && at(held, n).kind === SurfaceKind.Bark) expect(l.contact).toStrictEqual(at(held, n));
+      if (l.step.kind === "planted" && held(plantedContacts[n], n, plantedContacts.length).kind === SurfaceKind.Bark) expect(l.contact).toStrictEqual(held(plantedContacts[n], n, plantedContacts.length));
     });
     run(twin, 2); run(g, 2);
     const contacts = (game: Game): (string | number)[][] => game.bug.gait.legs.map(l => {
