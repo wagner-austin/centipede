@@ -25,13 +25,11 @@ export function wingCanvas(sp: Species, surface: WingSurface = WingSurface.Upper
     if (pattern.margin) { ink.strokeStyle = pattern.margin.color; ink.lineWidth = pattern.margin.width; ink.stroke(path); }
     const spots = pattern.margin?.spots;
     if (spots) {
-      ink.save();
       // Inset the row into the border. Stroking the untransformed outline clips each spot in half.
       const cx = W * 0.4, cy = H * (isFore ? 0.3 : 0.7);
       ink.translate(cx, cy); ink.scale(0.9, 0.9); ink.translate(-cx, -cy);
       ink.strokeStyle = spots; ink.lineWidth = 4; ink.setLineDash([1, 10]); ink.lineCap = "round";
       ink.stroke(path);
-      ink.restore();
     }
     g.save(); g.clip(path); g.drawImage(layer.canvas, 0, 0); g.restore();
   }

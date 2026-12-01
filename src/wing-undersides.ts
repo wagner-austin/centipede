@@ -2,13 +2,15 @@
 import { malachitePatches, mottling, tigerBars, zebraBands } from "./wing-markings.js";
 import { P, FORE_VEINS, HIND_VEINS, band, dots, eyespot, fill, rootDust, veins, type WingPattern } from "./wing-paint.js";
 
+const MONARCH_DARK = "#211a13";
+
 export const monarchLower: WingPattern = {
   paint(g, fore): void {
     fill(g, fore ? "#db8a42" : "#d7ad6d", fore ? "#e7a458" : "#e8c589");
-    veins(g, fore ? [0.02, 0.42] : [0.02, 0.5], fore ? FORE_VEINS : HIND_VEINS, "#211a13", 3.2);
+    veins(g, fore ? [0.02, 0.42] : [0.02, 0.5], fore ? FORE_VEINS : HIND_VEINS, MONARCH_DARK, 3.2);
     if (fore) dots(g, [[0.69, 0.18], [0.79, 0.16], [0.87, 0.22]], 5, "#f6eee1");
   },
-  margin: { color: "#211a13", width: 26, spots: "#f4efe2" },
+  margin: { color: MONARCH_DARK, width: 26, spots: "#f4efe2" },
 };
 
 export const whiteLower: WingPattern = {
@@ -70,8 +72,7 @@ export const buckeyeLower: WingPattern = {
     if (fore) {
       band(g, [[0.6, 0.15], [0.72, 0.25], [0.78, 0.3]], 17, "#e4d8b8");
       eyespot(g, 0.78, 0.3, 13); eyespot(g, 0.76, 0.15, 6);
-      band(g, [[0.25, 0.22], [0.32, 0.3]], 7, "#c47740");
-      band(g, [[0.38, 0.2], [0.45, 0.28]], 7, "#c47740");
+      for (const bar of [[[0.25, 0.22], [0.32, 0.3]], [[0.38, 0.2], [0.45, 0.28]]] as const) band(g, bar, 7, "#c47740");
     } else {
       mottling(g, "#8b7056");
       dots(g, [[0.36, 0.78], [0.58, 0.7]], 3, "#5c4939");
