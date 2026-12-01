@@ -20,28 +20,8 @@ export const wrapHalf = (v: number): number => v - Math.round(v);
 export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /**
- * The element at index i of an array or typed array.
- *
- * Args:
- *   list (ArrayLike<T>): what to read.
- *   i (number): the index.
- *
- * Returns:
- *   T: the element.
- *
- * Raises:
- *   RangeError: INDEX_OUT_OF_RANGE when i names no element.
- */
-export function at<T>(list: ArrayLike<T>, i: number): T {
-  return held(list[i], i, list.length);
-}
-
-/**
- * The element a caller read at index i of a list of n, checked: the one check at() makes, for a hot
- * loop that reads its own array. The read stays at the caller, where the engine sees the one kind of
- * array that line is ever given; at(), handed every kind, reads each the slow general way. Read through
- * at(), the trees' bark search ran a third slower (3.3 against 2.3 microseconds a query, in node on a
- * walk beside a scanned trunk), and a game took 2.0 s to build in Chromium against 1.2 s.
+ * The element a caller read at index i of a list of n, checked. Array access stays at the caller,
+ * where the engine sees the array kind at that site; this function owns the undefined-element check.
  *
  * Args:
  *   v (T | undefined): list[i], as the caller read it.

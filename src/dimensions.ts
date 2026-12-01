@@ -26,6 +26,8 @@ export const BODY = {
 
 export const ANTENNA_ARTICLES = 40;  // about 3.9 long, longer than the body
 export const ULTIMATE_ARTICLES = 26; // the trailing last legs, about 3.4 long
+/** The most articles any feeler has: what each per-article scratch list a step or a drawing reuses holds. */
+export const FEELER_ARTICLES_MAX = Math.max(ANTENNA_ARTICLES, ULTIMATE_ARTICLES);
 export const TARSUS_BONES = 4;       // the whip-like tarsus: down to the ground, then along it
 
 /**

@@ -5,9 +5,11 @@
  * its first legs off the ground, opens the forcipules and lifts the ultimate legs.
  */
 import * as THREE from "three";
+import { AntennalSensing } from "./antenna-sensing.js";
 import { Body } from "./body.js";
 import { BODY, BODY_H, SEGMENTS, legScale, segS, segWidth } from "./dimensions.js";
-import { ANTENNA_POINTS, writeAntennae, writeUltimate } from "./feelers.js";
+import { FEELER_STEP, type FeelerFrame, type Feelers } from "./feeler-motion.js";
+import { ANTENNA_POINTS, settleFeelers, stepFeelers, writeAntennae, writeUltimate } from "./feelers.js";
 import { Gait, duty, stride } from "./gait.js";
 import { measure } from "./measure.js";
 import type { Model } from "./model.js";
@@ -20,7 +22,7 @@ import type { StartPose } from "./start.js";
 import type { Stone } from "./stones.js";
 import { newPathPoint, newPose, poseMatrix, swayAt, type Pose } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
-import { angleDiff, at, lerp } from "./util.js";
+import { angleDiff, held, lerp } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 /** Where the body rides over the head before and after a step (Trail.overHead). */
@@ -28,11 +30,15 @@ const _before = new THREE.Vector3(), _after = new THREE.Vector3(), _centreUp = n
 
 /**
  * How many of its own seconds the centipede lives through in each second of the wall clock. Its walk,
- * gait, steering and feelers are tuned in its own seconds; at 3 every speed, step, turn, pause and wave
- * they make is three times as quick on screen, while every path it draws on the ground keeps its shape.
- * What keeps pace with it from outside (the camera, a companion butterfly) scales by the same.
+ * gait and steering are tuned in its own seconds; at 3 every speed, step, turn and pause they make is
+ * three times as quick on screen, while every path it draws on the ground keeps its shape. What keeps
+ * pace with it from outside (the camera, a companion butterfly) scales by the same. Its feelers do not:
+ * they move on the game's clock (feeler-motion.ts).
  */
 export const TEMPO = 3;
+
+/** The centipede's own seconds between two of its feelers' steps: FEELER_STEP of the game's clock. */
+const FEEL_SPAN = TEMPO * FEELER_STEP;
 
 export class Centipede {
   private readonly m: Model;
@@ -49,8 +55,13 @@ export class Centipede {
   readonly antennaTips: readonly THREE.Vector3[] = [new THREE.Vector3(), new THREE.Vector3()];
   /** Points spaced out along both antennae, what touches a butterfly. */
   readonly antennaPoints: readonly THREE.Vector3[] = Array.from({ length: ANTENNA_POINTS }, () => new THREE.Vector3());
+  /** The antennae's and ultimate legs' motion, carried from step to step. */
+  readonly feelers: Feelers;
+  readonly sensing = new AntennalSensing();
   /** The head's side-to-side scanning. */
   private scan = 0;
+  /** How many steps of FEELER_STEP the feelers have taken since it was made. */
+  private feelerSteps = 0;
   readonly stats: BugStats = newStats();
   private lastStone: Stone | null = null;
 
@@ -62,12 +73,22 @@ export class Centipede {
    *   ground (Ground): soil, stones and trees.
    *   rocks (readonly Obstacle[]): the obstacles, shared with the world.
    *   start (StartPose): where its head is and which way it faces.
+   *   feelers (Feelers): motion on the game's clock, settled here on the starting head.
    */
-  constructor(model: Model, ground: Ground, rocks: readonly Obstacle[], start: StartPose) {
+  constructor(model: Model, ground: Ground, rocks: readonly Obstacle[], start: StartPose, feelers: Feelers) {
     this.m = model;
     this.body = new Body(ground, rocks, start);
     this.steer = new Steering(rocks, ground.trees, seededRandom(99));
     this.gait = new Gait(this.body);
+    this.feelers = feelers;
+    this.poseHead();
+    settleFeelers(feelers, this.feelerFrame(), this.body, this.headMat);
+  }
+
+  /** What the feelers reach from, as the head and tail now are. */
+  private feelerFrame(): FeelerFrame {
+    return { head: this.headPose, headQuat: this.headQuat, tailQuat: held(this.body.segQuats[SEGMENTS - 1], SEGMENTS - 1, this.body.segQuats.length),
+      v: this.steer.v, rear: this.body.trail.rear };
   }
 
   /** The head's path. */
@@ -76,17 +97,25 @@ export class Centipede {
   /** Every segment's pose. */
   get segPoses(): readonly Pose[] { return this.body.segPoses; }
 
-  /** Carry the whole animal by (dx, dz): the world wrapped round, and everything under it moved too. */
+  /**
+   * Carry the whole animal by (dx, dz): the world wrapped round, and everything under it moved too.
+   * The head goes with it, so the feelers socketed in it are laid from where it now is; their motion
+   * is directions alone and needs no carrying.
+   */
   shift(dx: number, dz: number): void {
     this.body.trail.shift(dx, dz);
     this.gait.shift(dx, dz);
     this.steer.shift(dx, dz);
     this.body.refreshPoses();
+    this.headPose.x += dx;
+    this.headPose.z += dz;
+    poseMatrix(this.headPose, this.headMat, this.headQuat);
   }
 
   /**
-   * Advance one frame and pose it: the frame's own seconds lived in equal steps of at most OWN_STEP,
-   * then the meshes written and the frame measured once.
+   * Advance one frame and pose it: the frame's own seconds lived in equal sub-steps of at most
+   * OWN_STEP (each split where the feelers step inside it, see live), then the meshes written and the
+   * frame measured once.
    *
    * Args:
    *   wallDt (number): the frame's length in seconds of the wall clock, which the centipede lives
@@ -94,13 +123,44 @@ export class Centipede {
    */
   update(wallDt: number): void {
     const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
-    for (let k = 0; k < steps; k++) this.step(own / steps);
+    for (let k = 0; k < steps; k++) this.live(own / steps);
     writeBody(this.m, this.body);
     writeLegs(this.m, this.body, this.gait.legs, this.stats);
-    writeAntennae({ mesh: this.m.antennae, body: this.body, headPose: this.headPose, headMat: this.headMat,
-      headQuat: this.headQuat, t: this.t, v: this.steer.v, points: this.antennaPoints, tips: this.antennaTips });
-    writeUltimate(this.m.ultimate, this.body, this.t);
+    writeAntennae(this.m.antennae, this.headMat, this.body, this.feelers, { points: this.antennaPoints, tips: this.antennaTips });
+    writeUltimate(this.m.ultimate, this.body, this.feelers);
     this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
+  }
+
+  /**
+   * Live one sub-step of dt of its own seconds, the feelers stepping in it wherever a step of theirs
+   * falls due. They live on the game's clock in steps of exactly FEELER_STEP, whatever the frame rate,
+   * as their motion depends on the step, one every FEEL_SPAN of the centipede's own clock, each taken
+   * from the head as it stands at exactly that instant. So a step falling due inside the sub-step
+   * splits it there; one falling due at its end is taken at its end, which a millionth of a step
+   * either side of it counts as, so that the sub-steps' own rounding never splits a sub-step a hair
+   * from its end nor leaves a step a sub-step late.
+   *
+   * Args:
+   *   dt (number): own seconds, more than 0.
+   */
+  private live(dt: number): void {
+    let left = dt;
+    const inside = Math.floor((this.t + dt) / FEEL_SPAN - 1e-6);
+    while (this.feelerSteps < inside) {
+      const part = (this.feelerSteps + 1) * FEEL_SPAN - this.t;
+      this.step(part);
+      left -= part;
+      this.feel();
+    }
+    this.step(left);
+    const due = Math.floor(this.t / FEEL_SPAN + 1e-6);
+    while (this.feelerSteps < due) this.feel();
+  }
+
+  /** Take the feelers' next step, from the head and the last segment as they stand. */
+  private feel(): void {
+    stepFeelers(this.feelers, FEELER_STEP, this.feelerFrame(), this.body, this.headMat, this.sensing);
+    this.feelerSteps++;
   }
 
   /**
@@ -125,6 +185,7 @@ export class Centipede {
     let stepRate = freq;
     if (v > 1e-4) {
       st.bark = climbing(tr.head) ? tr : null;
+      st.antennaTurn = this.sensing.response(st.auto);
       tr.turn(st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt);
       // a step along the head's forward, which runs along the surface
       const h = tr.head, f = tr.fwd, np = { x: h.x + f.x * v * dt, y: h.y + f.y * v * dt, z: h.z + f.z * v * dt };
@@ -147,11 +208,16 @@ export class Centipede {
     this.updateHead(dt, v);
   }
 
-  /** Pose the head (scanning about when stopped) and its forcipules (spread open when reared). */
+  /** Step the head's scanning (about when stopped) on by dt at speed v, then pose the head with it. */
   private updateHead(dt: number, v: number): void {
     const paused = v < 0.2;
     const target = paused ? 0.32 * Math.sin(this.t * 1.4) + 0.1 * Math.sin(this.t * 3.7) : 0.07 * Math.sin(this.t * 2.2);
     this.scan = lerp(this.scan, target, Math.min(1, dt * 4));
+    this.poseHead();
+  }
+
+  /** Pose the head on the trail, turned by its scanning, and its forcipules (spread open when reared). */
+  private poseHead(): void {
     const rear = this.body.trail.rear;
     const hp = this.body.trail.pose(0, this.headPose);
     hp.fwd.applyAxisAngle(hp.up, this.scan * (1 - 0.6 * rear));
@@ -162,8 +228,8 @@ export class Centipede {
     hp.fwd.applyAxisAngle(hp.right, nod);
     hp.up.applyAxisAngle(hp.right, nod);
     poseMatrix(hp, this.headMat, this.headQuat);
+    // its world matrix follows when the scene's own update, every render, recomputes its children's
     this.m.head.matrix.copy(this.headMat);
-    this.m.head.matrixWorldNeedsUpdate = true;
     this.m.forcipules.forEach((f, k) => {
       const side = k === 0 ? -1 : 1;
       f.rotation.y = side * (0.05 + 0.06 * Math.sin(this.t * 0.9 + k) + 0.55 * rear * (0.9 + 0.1 * Math.sin(this.t * 9 + k)));
@@ -188,7 +254,7 @@ export class Centipede {
       ...this.antennaTips.map(tip => [tip.x, tip.y - 0.02, tip.z, 0.12] as const),
     ];
     const n = Math.min(all.length, out.length);
-    out.slice(0, n).forEach((o, k) => { const [x, y, z, w] = at(all, k); o.set(x, y, z, w); });
+    out.slice(0, n).forEach((o, k) => { const [x, y, z, w] = held(all[k], k, all.length); o.set(x, y, z, w); });
     return n;
   }
 

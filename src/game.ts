@@ -16,6 +16,7 @@ import { wireFullscreenToggle } from "./boot/fullscreen.js";
 import type { HapticService } from "./services/HapticService.js";
 import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find } from "./dom.js";
+import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
 import type { StartPose } from "./start.js";
@@ -114,7 +115,7 @@ export class Game {
     const midX = start.x - Math.sin(start.heading) * 4, midZ = start.z - Math.cos(start.heading) * 4;
     this.world.chunks.fill(midX, midZ);
     this.world.trees.fill(midX, midZ);
-    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, start);
+    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, start, new Feelers(FEELER_RATE, ANTENNA_REACH));
     this.collection = new CollectionUI(find(doc, "#collection", HTMLElement), find(doc, "#toast", HTMLElement), deps.haptics);
     this.flock = new Flock(this.scene, this.bug, this.world, deps.store, (sp, n, isNew) => {
       this.hideHint();
