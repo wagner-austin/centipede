@@ -3,15 +3,15 @@
  * wedge (a ramp rising along +x) and a ridge, each wound counter-clockwise seen from outside, as a
  * scan is. And a reference distance to a stood tree's cells, measured in plan to each cell's square.
  */
-import { TreeLayout } from "../src/tree-layout.js";
+import { TreeLayout, type PlacedTree } from "../src/tree-layout.js";
 import { GRID_RES, buildScan, fromScan, isMarked, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
-import { at, held } from "../src/util.js";
+import { held } from "../src/util.js";
 
 /** A closed mesh from its corners and its faces, each face a quad or triangle of corner indices counter-clockwise from outside. */
 function closed(corners: readonly (readonly [number, number, number])[], faces: readonly (readonly number[])[]): TrunkMesh {
   const indices: number[] = [];
-  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) indices.push(at(f, 0), at(f, c), at(f, c + 1));
+  for (const f of faces) for (let c = 1; c + 1 < f.length; c++) indices.push(held(f[0], 0, f.length), held(f[c], c, f.length), held(f[c + 1], c + 1, f.length));
   return {
     positions: Float32Array.from(corners.flat()),
     normals: new Float32Array(corners.length * 3),
@@ -66,12 +66,50 @@ export const box = (): ScanModel => buildScan("box", boxMesh(-0.05, 0.05, -0.01,
 
 /**
  * An L in plan: the box, and an arm of the same height along +x from its side, from x 5 to 15 cm and z
- * -5 to -2 cm, so the two meet in a concave corner at (5, -2) cm.
+ * -5 to -2 cm, so the two meet in a concave corner at (5, -2) cm. It is one closed prism over the L's
+ * six corners, as a scan is one skin, so no face of it stands inside the wood where the two boxes
+ * would meet: a face there would be the nearest bark to a point in the arm beside the corner.
  */
-export const ell = (): ScanModel => buildScan("ell", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05), boxMesh(0.05, 0.15, -0.01, 0.2, -0.05, -0.02)));
+export function ell(): ScanModel {
+  const plan = [[-0.05, -0.05], [0.15, -0.05], [0.15, -0.02], [0.05, -0.02], [0.05, 0.05], [-0.05, 0.05]] as const, n = plan.length;
+  const corners = [...plan.map(([x, z]) => [x, -0.01, z] as const), ...plan.map(([x, z]) => [x, 0.2, z] as const)];
+  // the floor counter-clockwise from below and the top from above, each a fan from the corner
+  // (-5, -5) cm, which sees every other corner; each side from its floor edge up
+  const sides = plan.map((_, i) => [i, i + n, ((i + 1) % n) + n, (i + 1) % n]);
+  return buildScan("ell", closed(corners, [[0, 1, 2, 3, 4, 5], [6, 11, 10, 9, 8, 7], ...sides]));
+}
 
 /** A ramp rising 2 cm over 10 cm (slope 0.2, under ROOT_SLOPE_MAX), 6 cm wide, its foot at x 2 cm. */
 export const ramp = (): ScanModel => buildScan("ramp", wedgeMesh(0.02, 0.12, 0.02, -0.03, 0.03, -0.01));
+/**
+ * A tree scale within the game's (tree-layout.ts's SCALE, 3.9 to 4.4): a scan metre is 560 units, so
+ * a centimetre 5.6.
+ */
+export const SCALE = 4.2;
+/** How near a value read off a mesh at SCALE comes to one worked by hand: 0.05 m is held as the float32 0.0500000007, some 4e-7 units off. */
+export const MESH = 1e-5;
+/**
+ * A mushroom of two boxes: a post 10 cm square standing 15 cm high (1 cm into the soil) and a cap 20
+ * cm square over it from 15 to 20 cm. At SCALE the post is 28 units either side of the foot and rises
+ * to 84; the cap is 56 either side, from 84 to 112, so its underside overhangs from 28 out to 56.
+ */
+export const mushroom = (): ScanModel => buildScan("mushroom", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.15, -0.05, 0.05), boxMesh(-0.1, 0.1, 0.15, 0.2, -0.1, 0.1)));
+/** A tree of a shape stood at the origin, its foot at y 0. */
+export const tree = (shape: PlacedTree["shape"]): PlacedTree => ({ i: 0, j: 0, x: 0, y: 0, z: 0, shape });
+/**
+ * A plank over [x0, x1] x [z0, z1], `thick` through: its top rises from y 0 at x0 to `rise` at x1, its
+ * underside parallel to it, its ends upright. Where it stands higher than it is thick, there is open
+ * space under it.
+ */
+export function plankMesh(x0: number, x1: number, rise: number, z0: number, z1: number, thick: number): TrunkMesh {
+  const c = [[x0, -thick, z0], [x1, rise - thick, z0], [x1, rise - thick, z1], [x0, -thick, z1], [x0, 0, z0], [x1, rise, z0], [x1, rise, z1], [x0, 0, z1]] as const;
+  return closed(c, [[0, 1, 2, 3], [4, 7, 6, 5], [0, 4, 5, 1], [2, 6, 7, 3], [0, 3, 7, 4], [1, 5, 6, 2]]);
+}
+/**
+ * A walkable plank rising 2 cm over 10 cm like RAMP, 6 cm wide, its foot at x 2 cm, but 0.3 cm thick:
+ * past x 3.5 cm it stands clear of the soil, with open space under it up to 1.7 cm at its high end.
+ */
+export const plank = (): ScanModel => buildScan("plank", plankMesh(0.02, 0.12, 0.02, -0.03, 0.03, 0.003));
 
 /** The grid cell of scan point (u, v) in metres. */
 export const cellOf = (m: ScanModel, u: number, v: number): number => Math.floor((v - m.oz) / GRID_RES) * m.n + Math.floor((u - m.ox) / GRID_RES);
@@ -121,8 +159,8 @@ export function nearestOf(s: TreeShape, px: number, pz: number, chosen: (q: numb
 /** The float32 `by` steps on from x, a positive float32. */
 export function f32Step(x: number, by: number): number {
   const f = Float32Array.of(x), bits = new Uint32Array(f.buffer);
-  bits[0] = at(bits, 0) + by;
-  return at(f, 0);
+  bits[0] = held(bits[0], 0, bits.length) + by;
+  return held(f[0], 0, f.length);
 }
 
 /**

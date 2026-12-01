@@ -405,7 +405,7 @@ function bruteDistance(m: ScanModel, u: number, y: number, v: number): number {
 }
 
 describe("the bark gap", () => {
-  test("is the distance to the nearest triangle within HASH_CELL, negative inside the wood, Infinity farther", () => {
+  test("is the distance to the nearest triangle within HASH_CELL, negative inside the wood; farther, Infinity outside and -Infinity in the wood", () => {
     const s = standTree(BOX, 1, 0), rng = seededRandom(29);
     // the box's faces are 10 or 21 cm across; sampled at 60 steps the reference is within 1.8 mm of the true distance
     for (let c = 0; c < 120; c++) {
@@ -417,7 +417,7 @@ describe("the bark gap", () => {
       expect(Math.abs(bruteDistance(BOX, u, y, v) - exact)).toBeLessThan(0.0018);
       if (Math.abs(exact - HASH_CELL) < 1e-4) continue;
       const gap = barkGap(s, u * METRE, y * METRE, v * METRE);
-      if (exact > HASH_CELL) expect(gap).toBe(Infinity);
+      if (exact > HASH_CELL) expect(gap).toBe(inside ? -Infinity : Infinity);
       else expect(gap).toBeCloseTo((inside ? -exact : exact) * METRE, 6);
     }
   });
@@ -439,9 +439,10 @@ describe("the bark gap", () => {
     for (let c = 0; c < 300; c++) {
       const scale = 1 + rng() * 4, turn = rng() * 2 * Math.PI, s = standTree(BOX, scale, turn), k = scale * METRE;
       const p = fromScan(s, (rng() - 0.5) * 0.14, -0.03 + rng() * 0.25, (rng() - 0.5) * 0.14, { x: 0, y: 0, z: 0 });
-      barkNearest(s, p.x, p.y, p.z, Infinity, hit);
+      barkNearest(s, p.x, p.y, p.z, Infinity, null, hit);
+      // with no bark within HASH_CELL the gap is the deep side's, Infinity or -Infinity
+      if (hit.gap === Infinity) { expect(Math.abs(barkGap(s, p.x, p.y, p.z))).toBe(Infinity); continue; }
       expect(hit.gap).toBe(barkGap(s, p.x, p.y, p.z));
-      if (hit.gap === Infinity) continue;
       found++;
       // the bark point is on the box (10 by 21 by 10 cm, its floor 1 cm under the foot): back in the
       // scan's frame, within every face and on one of them, to the mesh's own float32 precision (half a
@@ -467,7 +468,7 @@ describe("the bark gap", () => {
         ? Math.min(0.05 - Math.abs(u), 0.05 - Math.abs(v), y + 0.01, 0.2 - y)
         : Math.hypot(Math.max(Math.abs(u) - 0.05, 0), Math.max(-0.01 - y, 0, y - 0.2), Math.max(Math.abs(v) - 0.05, 0))) * METRE;
       if (Math.abs(exact - reach) < 1e-6) continue;
-      barkNearest(s, u * METRE, y * METRE, v * METRE, reach, hit);
+      barkNearest(s, u * METRE, y * METRE, v * METRE, reach, null, hit);
       if (exact > reach) { expect(hit.gap).toBe(Infinity); far++; continue; }
       expect(hit.gap).toBeCloseTo(inside ? -exact : exact, 6);
       near++;
@@ -481,11 +482,11 @@ describe("the bark gap", () => {
     // 1e-7 units inside the face
     const rounded = (): number[] => [hit.gap, hit.nx, hit.ny, hit.nz].map(q => Math.round(q * 1e6) / 1e6 + 0);
     // a point on the box's +u face at turn 0 and scale 1: no gap, out along +x
-    barkNearest(standTree(BOX, 1, 0), 0.05 * METRE, 0.05 * METRE, 0.013 * METRE, Infinity, hit);
+    barkNearest(standTree(BOX, 1, 0), 0.05 * METRE, 0.05 * METRE, 0.013 * METRE, Infinity, null, hit);
     expect(rounded()).toStrictEqual([0, 1, 0, 0]);
     // at scale 2 turned a quarter, (0, 0.1, -0.08) m from the foot is the scan's (-0.04, 0.05, 0): 1 cm
     // inside its -u face (2 cm at scale 2), which faces -z once turned
-    barkNearest(standTree(BOX, 2, Math.PI / 2), 0, 0.1 * METRE, -0.08 * METRE, Infinity, hit);
+    barkNearest(standTree(BOX, 2, Math.PI / 2), 0, 0.1 * METRE, -0.08 * METRE, Infinity, null, hit);
     expect(rounded()).toStrictEqual([Math.round(-0.02 * METRE * 1e6) / 1e6, 0, 0, -1]);
   });
 

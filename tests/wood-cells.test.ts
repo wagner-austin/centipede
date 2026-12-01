@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { TreeLayout } from "../src/tree-layout.js";
 import { newBarkHit, type BarkHit } from "../src/bark-nearest.js";
+import type { FieldAtFoot } from "../src/bark-seam.js";
 import { CONTACT_CAP, GRID_RES, buildScan, mayHoldWood, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import { box as boxScan, triangles } from "./tree-fixtures.js";
 
@@ -102,12 +103,12 @@ describe("the layout's wood", () => {
     // is not. Both are under the cap from the box's foot, though 0.55 + 0.5 from the world's 0 is not
     const layout = new TreeLayout([{ i: 0, j: 0, x: 100, y: 0.5, z: 100, shape: standTree(BOX, SCALE, 0) }]), find = layout.woodNearest.bind(layout);
     let searches = 0;
-    layout.woodNearest = (x: number, y: number, z: number, reach: number, hit: BarkHit): BarkHit => { searches++; return find(x, y, z, reach, hit); };
+    layout.woodNearest = <P,>(x: number, y: number, z: number, reach: number, field: FieldAtFoot<P> | null, hit: BarkHit): BarkHit => { searches++; return find(x, y, z, reach, field, hit); };
     const beside = layout.insideWood(100.06, 0.55, 100, 0), besideSearches = searches;
     const inside = layout.insideWood(100.04, 0.55, 100, 0), insideSearches = searches;
     expect([beside, besideSearches, inside, insideSearches]).toStrictEqual([false, 0, true, 1]);
     // the point beside it is outside the wood by the search too, 1 cm off the box's +x side
-    expect(find(100.06, 0.55, 100, Infinity, newBarkHit()).gap).toBeCloseTo(0.01, 6);
+    expect(find(100.06, 0.55, 100, Infinity, null, newBarkHit()).gap).toBeCloseTo(0.01, 6);
   });
 
   test("counts a point within the whisker outside the bark as inside, and a negative whisker asks that much wood round it", () => {

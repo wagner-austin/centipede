@@ -33,8 +33,8 @@ function reference(
 }
 
 describe("a hit with nothing found yet", () => {
-  test("has no bark, so no point or way out, and no work done: gap Infinity, the rest of its answer NaN, its counts 0", () => {
-    expect(newBarkHit()).toStrictEqual({ gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, cubes: 0, read: 0, measured: 0 });
+  test("has no bark, so no point or way out, no face, triangle or tree, and no work done: gap Infinity, the rest of its answer NaN, its counts 0", () => {
+    expect(newBarkHit()).toStrictEqual({ gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, tri: -1, fx: NaN, fy: NaN, fz: NaN, tree: null, cubes: 0, read: 0, measured: 0 });
   });
 });
 
@@ -48,7 +48,7 @@ describe("the scan's bounds", () => {
     const beyond: [number, number, number][] = [
       [-0.0625 - r, mid, 0], [0.0625 + r, mid, 0], [0, -0.015625 - r, 0], [0, 0.25 + r, 0], [0, mid, -0.0625 - r], [0, mid, 0.0625 + r],
     ];
-    for (const [x, y, z] of beyond) expect(barkNearest(box, x, y, z, r, newBarkHit()).gap).toBe(r);
+    for (const [x, y, z] of beyond) expect(barkNearest(box, x, y, z, r, null, newBarkHit()).gap).toBe(r);
   });
 });
 
@@ -66,7 +66,7 @@ describe("the nearest bark on one triangle", () => {
       const p: [number, number, number] = [(rng() - 0.5) * 0.03, 0.03 + (rng() - 0.5) * 0.03, (rng() - 0.5) * 0.03];
       const want = reference(p, a, b, t), d = Math.hypot(...sub(p, want.q));
       if (d > 0.019) continue;
-      const hit = barkNearest(s, p[0] * METRE, p[1] * METRE, p[2] * METRE, Infinity, newBarkHit());
+      const hit = barkNearest(s, p[0] * METRE, p[1] * METRE, p[2] * METRE, Infinity, null, newBarkHit());
       expect(Math.abs(hit.gap)).toBeCloseTo(d * METRE, 6);
       expect(hit.x).toBeCloseTo(want.q[0] * METRE, 6);
       expect(hit.y).toBeCloseTo(want.q[1] * METRE, 6);
@@ -86,7 +86,7 @@ const exact = (...tris: [number, number, number][][]): TreeShape => standTree(bu
  * out's zeros are read as +0: turning by sine 0 and cosine 1 signs them as the arithmetic falls.
  */
 function search(s: TreeShape, p: readonly [number, number, number]): number[] {
-  const hit = barkNearest(s, p[0], p[1], p[2], Infinity, newBarkHit());
+  const hit = barkNearest(s, p[0], p[1], p[2], Infinity, null, newBarkHit());
   return [hit.gap, hit.x, hit.y, hit.z, hit.nx + 0, hit.ny + 0, hit.nz + 0, hit.read, hit.measured];
 }
 
@@ -99,7 +99,7 @@ describe("the scan's bounds, passed", () => {
       [-0.0625 - past, mid, 0], [0.0625 + past, mid, 0], [0, -0.015625 - past, 0], [0, 0.25 + past, 0], [0, mid, -0.0625 - past], [0, mid, 0.0625 + past],
     ];
     for (const [x, y, z] of beyond) {
-      const hit = barkNearest(box, x, y, z, 0.0078125, newBarkHit());
+      const hit = barkNearest(box, x, y, z, 0.0078125, null, newBarkHit());
       expect([hit.gap, hit.cubes]).toStrictEqual([Infinity, 0]);
     }
   });

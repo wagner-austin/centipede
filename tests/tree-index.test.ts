@@ -30,7 +30,7 @@ const local = (t: PlacedTree, x: number, z: number): [number, number] => [wrapCo
 function everyBark(x: number, y: number, z: number): BarkHit {
   const hit = newBarkHit();
   for (const t of WORLD) {
-    const [lx, lz] = local(t, x, z), one = barkNearest(t.shape, lx, y - t.y, lz, Infinity, newBarkHit());
+    const [lx, lz] = local(t, x, z), one = barkNearest(t.shape, lx, y - t.y, lz, Infinity, null, newBarkHit());
     hit.cubes += one.cubes;
     hit.read += one.read;
     hit.measured += one.measured;
@@ -86,7 +86,7 @@ describe("the layout's grids", () => {
   test("leave every query's answer that of every tree asked in turn, among the limbs, by the trunks and anywhere", () => {
     let bark = 0, walls = 0, woodOnly = 0;
     for (const [x, y, z] of points()) {
-      const got = LAYOUT.woodNearest(x, y, z, Infinity, newBarkHit()), want = everyBark(x, y, z);
+      const got = LAYOUT.woodNearest(x, y, z, Infinity, null, newBarkHit()), want = everyBark(x, y, z);
       expect(answer(got)).toStrictEqual(answer(want));
       expect([got.cubes <= want.cubes, got.measured <= want.measured]).toStrictEqual([true, true]);
       if (want.gap !== Infinity) bark++;
@@ -109,7 +109,7 @@ describe("the layout's grids", () => {
     const layout = new TreeLayout(WORLD), rng = seededRandom(71);
     let warm = 0, cold = 0, found = 0;
     const ask = (x: number, y: number, z: number): void => {
-      const got = layout.woodNearest(x, y, z, Infinity, newBarkHit()), want = everyBark(x, y, z);
+      const got = layout.woodNearest(x, y, z, Infinity, null, newBarkHit()), want = everyBark(x, y, z);
       expect(answer(got)).toStrictEqual(answer(want));
       expect([got.cubes <= want.cubes, got.measured <= want.measured]).toStrictEqual([true, true]);
       warm += got.cubes; cold += want.cubes;
@@ -128,7 +128,7 @@ describe("the layout's grids", () => {
       }
       // a point that is not a number finds nothing and leaves the bound as it was, and the same point
       // round the world's wrap, far from the bark found last, is searched from cold
-      expect(layout.woodNearest(x, Number.NaN, z, Infinity, newBarkHit()).gap).toBe(Infinity);
+      expect(layout.woodNearest(x, Number.NaN, z, Infinity, null, newBarkHit()).gap).toBe(Infinity);
       ask(x, y, z);
       ask(x + WORLD_SIZE, y, z - WORLD_SIZE);
     }
@@ -144,10 +144,10 @@ describe("the layout's grids", () => {
     for (const [x, y, z] of points().slice(0, 400)) {
       const within = Math.hypot(x - last.x, y - last.y, z - last.z), want = { cubes: 0, read: 0, measured: 0 };
       for (const t of layout.nearWood(x, z)) {
-        const [lx, lz] = local(t, x, z), one = barkNearest(t.shape, lx, y - t.y, lz, within, newBarkHit());
+        const [lx, lz] = local(t, x, z), one = barkNearest(t.shape, lx, y - t.y, lz, within, null, newBarkHit());
         want.cubes += one.cubes; want.read += one.read; want.measured += one.measured;
       }
-      layout.woodNearest(x, y, z, Infinity, hit);
+      layout.woodNearest(x, y, z, Infinity, null, hit);
       expect({ cubes: hit.cubes, read: hit.read, measured: hit.measured }).toStrictEqual(want);
       if (want.measured > 0) worked++;
       // its answer is every tree's asked in turn, nothing kept from the query before: the whole answer where

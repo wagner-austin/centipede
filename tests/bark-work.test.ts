@@ -107,7 +107,7 @@ describe("a bark search's work", () => {
       const vy = v + 1, vz = v + 2, which = q % 4;
       const pt = v3(held(p[v], v, p.length) + off(), held(p[vy], vy, p.length) + off(), held(p[vz], vz, p.length) + off());
       const reach = held(reaches[which], which, reaches.length), r = Math.min(reach, HASH_CELL);
-      const got = barkNearest(s, pt.x * METRE, pt.y * METRE, pt.z * METRE, reach * METRE, newBarkHit()), want = rule(scan, pt, r, both);
+      const got = barkNearest(s, pt.x * METRE, pt.y * METRE, pt.z * METRE, reach * METRE, null, newBarkHit()), want = rule(scan, pt, r, both);
       expect([got.cubes, got.read, got.measured]).toStrictEqual([want.cubes, want.read, want.measured]);
       if (want.nearest === Infinity) expect(got.gap).toBe(Infinity);
       else { expect(Math.abs(got.gap) / METRE).toBeCloseTo(want.nearest, 9); found++; }

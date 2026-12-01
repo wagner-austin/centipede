@@ -130,7 +130,9 @@ describe("placing the world's trees", () => {
     // docs/plans/trees.md, revision 4: the soil lines read off the diffuse maps, and 1 cm under them kept
     expect(SOIL_LINE).toStrictEqual({ island_tree_01: 0.05, island_tree_02: 0.06 });
     expect(BURIED).toBe(0.01);
-    const plan = new Map([["island_tree_01", { bytes: islandTree01, line: 0.05 }], ["island_tree_02", { bytes: islandTree02, line: 0.06 }]]);
+    // and each one's cut, as the climbing harness measured it (tests/tree-trunks.test.ts), closed under it
+    // by closeCut's skirt of 2 cut and floor of cut - 2 triangles
+    const plan = new Map([["island_tree_01", { bytes: islandTree01, line: 0.05, cut: 72 }], ["island_tree_02", { bytes: islandTree02, line: 0.06, cut: 64 }]]);
     const y = (m: TrunkMesh, t: number, c: number): number => {
       const q = t + c, k = held(m.indices[q], q, m.indices.length) * 3 + 1;
       return held(m.positions[k], k, m.positions.length);
@@ -140,13 +142,13 @@ describe("placing the world's trees", () => {
       if (p === undefined) throw new Error(`no plan row for ${scan.id}`);
       const raw = decodeTrunk(dataUrlBytes(p.bytes));
       // the game's scan keeps exactly the triangles with some corner above 1 cm under the line, and
-      // drops the rest, the photographs' ground among them
+      // drops the rest, the photographs' ground among them; the cut's closing follows them
       let keep = 0;
       for (let t = 0; t < raw.indices.length; t += 3) if (Math.max(y(raw, t, 0), y(raw, t, 1), y(raw, t, 2)) > p.line - 0.01) keep++;
-      expect(scan.mesh.indices.length).toBe(keep * 3);
+      expect(scan.mesh.indices.length).toBe((keep + 3 * p.cut - 2) * 3);
       expect(keep * 3).toBeLessThan(raw.indices.length);
       // stood on its line: no kept triangle lies wholly more than 1 cm under it (float32's rounding of the shift aside)
-      for (let t = 0; t < scan.mesh.indices.length; t += 3) {
+      for (let t = 0; t < keep * 3; t += 3) {
         expect(Math.max(y(scan.mesh, t, 0), y(scan.mesh, t, 1), y(scan.mesh, t, 2))).toBeGreaterThan(-0.01 - 1e-7);
       }
     }
@@ -201,10 +203,11 @@ describe("the layout's queries", () => {
   test("find wood and its gap as the nearest tree's bark does", () => {
     let inside = 0;
     for (const [x, y, z] of points(600)) {
+      // the nearest tree's bark, or where none is near, deep in a tree's wood before outside them all
       let gap = Infinity;
       for (const t of WORLD) {
         const [lx, lz] = local(t, x, z), g = barkGap(t.shape, lx, y - t.y, lz);
-        if (Math.abs(g) < Math.abs(gap)) gap = g;
+        if (Math.abs(g) < Math.abs(gap) || (g === -Infinity && gap === Infinity)) gap = g;
       }
       expect(LAYOUT.woodGap(x, y, z)).toBe(gap);
       // within a whisker either way of the bark too, as a foot's or a cast's start check asks
@@ -222,10 +225,10 @@ describe("the layout's queries", () => {
       let want = { gap: Infinity, at: [0, 0, 0], out: [0, 1, 0] };
       for (const t of WORLD) {
         const [lx, lz] = local(t, x, z);
-        barkNearest(t.shape, lx, y - t.y, lz, reach, one);
+        barkNearest(t.shape, lx, y - t.y, lz, reach, null, one);
         if (Math.abs(one.gap) < Math.abs(want.gap)) want = { gap: one.gap, at: [x - lx + one.x, t.y + one.y, z - lz + one.z], out: [one.nx, one.ny, one.nz] };
       }
-      LAYOUT.woodNearest(x, y, z, reach, got);
+      LAYOUT.woodNearest(x, y, z, reach, null, got);
       expect(got.gap).toBe(want.gap);
       if (want.gap === Infinity) continue;
       near++;
@@ -291,8 +294,8 @@ describe("the layout's queries", () => {
     const a = 0.05 * METRE + 1, h = 0.1 * METRE;
     const west: PlacedTree = { i: 0, j: 0, x: -a, y: 0, z: 0, shape: standTree(BOX, 1, 0) }, east: PlacedTree = { ...west, i: 1, x: a };
     const pair = new TreeLayout([west, east]), w = newBarkHit(), e = newBarkHit();
-    expect(barkNearest(west.shape, a, h, 0, Infinity, w).gap).toBe(barkNearest(east.shape, -a, h, 0, Infinity, e).gap);
-    const hit = pair.woodNearest(0, h, 0, Infinity, newBarkHit());
+    expect(barkNearest(west.shape, a, h, 0, Infinity, null, w).gap).toBe(barkNearest(east.shape, -a, h, 0, Infinity, null, e).gap);
+    const hit = pair.woodNearest(0, h, 0, Infinity, null, newBarkHit());
     // the west box's +x face, and the way out of it
     expect(hit.x).toBeLessThan(0);
     expect(hit.nx).toBeCloseTo(1, 9);
