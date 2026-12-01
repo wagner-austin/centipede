@@ -42,7 +42,7 @@ function clear(ground: Ground, rocks: readonly Obstacle[], p: THREE.Vector3, gap
   const w = ground.trees.wall(p.x, p.z, true, _hit);
   if (w.dist < gap) { p.x += w.nx * (gap - w.dist); p.z += w.nz * (gap - w.dist); }
   p.y = Math.max(p.y, ground.surface(p.x, p.z) + gap, ...rocks.map(r => rockTopAt(r, p.x, p.z) + gap));
-  const b = ground.trees.woodNearest(p.x, p.y, p.z, BARK_REACH, _bark);
+  const b = ground.trees.woodNearest(p.x, p.y, p.z, BARK_REACH, null, _bark);
   if (b.gap !== Infinity) {
     const out = Math.max(0, gap - b.gap);
     p.x += b.nx * out; p.y += b.ny * out; p.z += b.nz * out;

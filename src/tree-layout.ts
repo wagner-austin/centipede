@@ -12,8 +12,9 @@
 import islandTree01 from "./assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "./assets/trees/island_tree_02.trunk.bin?inline";
 import { BODY_FRONT, startGap, type StartPose } from "./start.js";
-import { dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
-import { barkNearest, newBarkHit, type BarkHit } from "./bark-nearest.js";
+import { closeCut, dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
+import { barkNearest, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
+import type { FieldAtFoot } from "./bark-seam.js";
 import {
   HASH_CELL, START_CLEAR, barkTop, buildScan, mayHoldWood, nearestWall, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "./tree-shape.js";
@@ -74,10 +75,13 @@ export const SOIL_LINE = { island_tree_01: 0.05, island_tree_02: 0.06 } as const
  */
 export const BURIED = 0.01;
 
-/** Each scan's contact data, stood in the soil to its soil line, built once when the module loads. */
+/**
+ * Each scan's contact data, stood in the soil to its soil line with its cut closed BURIED under its
+ * lowest bark (closeCut), built once when the module loads.
+ */
 export const SCANS: readonly ScanModel[] = [
-  buildScan("island_tree_01", standInSoil(decodeTrunk(dataUrlBytes(islandTree01)), SOIL_LINE.island_tree_01, BURIED)),
-  buildScan("island_tree_02", standInSoil(decodeTrunk(dataUrlBytes(islandTree02)), SOIL_LINE.island_tree_02, BURIED)),
+  buildScan("island_tree_01", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree01)), SOIL_LINE.island_tree_01, BURIED), BURIED)),
+  buildScan("island_tree_02", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree02)), SOIL_LINE.island_tree_02, BURIED), BURIED)),
 ];
 
 /** A tree in the world: its cell (its identity), where its foot stands, the soil's height there, and its shape. */
@@ -148,10 +152,19 @@ export class TreeLayout {
   private readonly one = newBarkHit();
   private readonly bark = newBarkHit();
   /**
-   * The bark point woodNearest found last, in its query's coordinates (Infinity before any is found).
-   * Any bark point bounds the next search, and a body's points are asked in turn, each beside the last.
+   * The bark point woodNearest found last, in its query's coordinates (Infinity before any is found),
+   * of all the bark and of what stands over a field: any bark point bounds the next search of all the
+   * bark, and any exposed one the next search of what is exposed. A body's points are asked in turn,
+   * each beside the last.
    */
   private readonly lastBark = { x: Infinity, y: Infinity, z: Infinity };
+  private readonly lastExposed = { x: Infinity, y: Infinity, z: Infinity };
+  /**
+   * The farthest woodNearest answers for, in units: each tree's triangle hash is searched no farther
+   * than HASH_CELL of its scan from the point (TreeShape's barkNearest), so a search that finds no
+   * bark within this has found that none is so near. Infinity where there are no trees.
+   */
+  readonly woodReach: number;
 
   /**
    * Args:
@@ -159,6 +172,7 @@ export class TreeLayout {
    */
   constructor(trees: readonly PlacedTree[]) {
     this.trees = trees;
+    this.woodReach = Math.min(Infinity, ...trees.map(t => HASH_CELL * t.shape.k));
     this.ground = Array.from({ length: REACH_N * REACH_N }, () => []);
     this.wood = Array.from({ length: REACH_N * REACH_N }, () => []);
     const plan = { x: NaN, z: NaN };
@@ -229,12 +243,10 @@ export class TreeLayout {
   }
 
   /**
-   * Whether (x, y, z) is inside a trunk's wood, within HASH_CELL of its bark (some 11 units at the
-   * trees' scale): deeper in, no bark is near and woodGap reads Infinity. Nothing reaches deeper. The
-   * camera's arm is walked out from the followed body and stops at the first point near bark. Every
-   * body and leg point is within a leg of a head kept WALL_CLEARANCE off the bark. Both meet the wood
-   * through its shell, where this reads true. Within whisker outside the bark counts as inside too, and
-   * a negative whisker asks for that much wood round the point. A point no near tree's wood comes within
+   * Whether (x, y, z) is inside a trunk's wood (woodGap: by its nearest bark within HASH_CELL, some 11
+   * units at the trees' scale, and deeper in by its column's crossings, deepInWood). Within whisker
+   * outside the bark counts as inside too, and a negative whisker asks for that much wood round the
+   * point. A point no near tree's wood comes within
    * |whisker| of (TreeShape's mayHoldWood: most of a body's points, on the soil beside a trunk) is
    * answered with no search.
    */
@@ -270,9 +282,19 @@ export class TreeLayout {
     return hit;
   }
 
-  /** How far (x, y, z) is outside the bark, negative inside the wood; Infinity where none is near. */
+  /**
+   * How far (x, y, z) is outside the bark, negative inside the wood. Where no near tree's bark is within
+   * HASH_CELL of it (woodNearest at its full reach), -Infinity deep in a tree's wood (deepInWood) and
+   * Infinity outside them all.
+   */
   woodGap(x: number, y: number, z: number): number {
-    return this.woodNearest(x, y, z, Infinity, this.bark).gap;
+    const gap = this.woodNearest(x, y, z, Infinity, null, this.bark).gap;
+    if (gap !== Infinity) return gap;
+    for (const t of this.nearWood(x, z)) {
+      const p = this.toLocal(t, x, z);
+      if (deepInWood(t.shape, p.x, y - t.y, p.z)) return -Infinity;
+    }
+    return Infinity;
   }
 
   /**
@@ -282,23 +304,29 @@ export class TreeLayout {
    * last, so no tree's search reaches past that (and LAST_BARK_SLACK): the answer is the same, and a point beside the last
    * one asked reads a few hash cubes, not 27. A point across the world's wrap from it, or a search
    * before any bark is found, is bounded only by its reach. hit.cubes, hit.read and hit.measured sum the trees' work.
+   * Under a field, the bark it buries is none (barkNearest), and the bound is the exposed point found last.
    *
    * Args:
    *   x, y, z (number): the world point.
    *   reach (number): how near the bark must be (units).
+   *   field (FieldAtFoot<P> | null): the world's field whose buried bark is no answer, read from each
+   *     tree's foot in turn; null for all the bark.
    *   hit (BarkHit): written; its gap stays Infinity where no tree's bark is within reach.
    *
    * Returns:
    *   BarkHit: hit.
    */
-  woodNearest(x: number, y: number, z: number, reach: number, hit: BarkHit): BarkHit {
+  woodNearest<P>(x: number, y: number, z: number, reach: number, field: FieldAtFoot<P> | null, hit: BarkHit): BarkHit {
     hit.gap = Infinity;
+    hit.tri = -1;
+    hit.tree = null;
     hit.cubes = 0;
     hit.read = 0;
     hit.measured = 0;
-    const last = this.lastBark, within = Math.min(reach, Math.hypot(x - last.x, y - last.y, z - last.z) + LAST_BARK_SLACK);
+    const last = field === null ? this.lastBark : this.lastExposed, within = Math.min(reach, Math.hypot(x - last.x, y - last.y, z - last.z) + LAST_BARK_SLACK);
     for (const t of this.nearWood(x, z)) {
-      const p = this.toLocal(t, x, z), one = barkNearest(t.shape, p.x, y - t.y, p.z, within, this.one);
+      const p = this.toLocal(t, x, z), under = field === null ? null : field.foot(x - p.x, t.y, z - p.z);
+      const one = barkNearest(t.shape, p.x, y - t.y, p.z, within, under, this.one);
       hit.cubes += one.cubes;
       hit.read += one.read;
       hit.measured += one.measured;
@@ -306,6 +334,7 @@ export class TreeLayout {
       hit.gap = one.gap;
       hit.x = x - p.x + one.x; hit.y = t.y + one.y; hit.z = z - p.z + one.z;
       hit.nx = one.nx; hit.ny = one.ny; hit.nz = one.nz;
+      hit.tri = one.tri; hit.fx = one.fx; hit.fy = one.fy; hit.fz = one.fz; hit.tree = t;
       last.x = hit.x; last.y = hit.y; last.z = hit.z;
     }
     return hit;

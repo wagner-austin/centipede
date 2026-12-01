@@ -83,6 +83,58 @@ export interface ScanModel {
   readonly spheres: Float64Array;
   /** The plan middle (u, v) of every column of cubes holding a triangle, two floats a column. */
   readonly columns: Float32Array;
+  /**
+   * Where the upright line through each such column's middle crosses the closed shell (closeCut), by
+   * columnKey: each column's run of the table's items holds its heights (scan metres), ascending, as
+   * float32 bits, and `heights` reads that one buffer as float32s. A point is inside the shell where an
+   * odd number of them lie above it.
+   */
+  readonly crossings: IntTable;
+  readonly heights: Float32Array;
+}
+
+/** A plan column of hash cubes' own key: its two indices, each offset into [0, 2 HASH_BIAS). */
+export const columnKey = (i: number, k: number): number => (i + HASH_BIAS) * 2 * HASH_BIAS + (k + HASH_BIAS);
+
+/**
+ * Which side of the upright line through (pu, pv) a triangle's edge from (au, av) to (bu, bv) passes
+ * in plan: 1 where the line is on the edge's left as it runs, -1 on its right. The turn is worked from
+ * each end and the two told apart, f(a, b) - f(b, a), which swapping the ends negates to the bit (a
+ * float subtraction's operands swapped negate its answer exactly), so the two triangles sharing an edge
+ * read the one side however its rounding falls. An exact 0, the line on the edge, is broken by moving
+ * the line a vanishing (e, e^2) (simulation of simplicity). An edge upright in plan, which no line
+ * crosses, has no side: its turn and both its tie terms are 0.
+ */
+export function edgeSide(au: number, av: number, bu: number, bv: number, pu: number, pv: number): number {
+  const o = ((bu - au) * (pv - av) - (bv - av) * (pu - au)) - ((au - bu) * (pv - bv) - (av - bv) * (pu - bu));
+  // moved by (e, e^2), o gains 2 ((bu - au) e^2 - (bv - av) e): the e term rules unless the edge runs along u
+  return o !== 0 ? Math.sign(o) : bv !== av ? Math.sign(av - bv) : Math.sign(bu - au);
+}
+
+/**
+ * Each column's crossings: the height at which the upright line through its middle meets each
+ * triangle listed in it whose plan holds the line (edgeSide alike on all three edges), sorted.
+ */
+function columnCrossings(tris: Float32Array, columns: ReadonlyMap<number, { readonly u: number; readonly v: number; readonly tris: readonly number[] }>): Pick<ScanModel, "crossings" | "heights"> {
+  const runs = new Map<number, number[]>();
+  for (const [key, c] of columns) {
+    const met: number[] = [];
+    for (const t of c.tris) {
+      const q = (corner: number, axis: number): number => held(tris[t * 9 + corner * 3 + axis], t * 9 + corner * 3 + axis, tris.length);
+      const ab = edgeSide(q(0, 0), q(0, 2), q(1, 0), q(1, 2), c.u, c.v), bc = edgeSide(q(1, 0), q(1, 2), q(2, 0), q(2, 2), c.u, c.v);
+      if (ab === 0 || ab !== bc || bc !== edgeSide(q(2, 0), q(2, 2), q(0, 0), q(0, 2), c.u, c.v)) continue;
+      // the plane's height on the line: each corner weighted by the plan area the line cuts off opposite it
+      const wa = (q(2, 0) - q(1, 0)) * (c.v - q(1, 2)) - (q(2, 2) - q(1, 2)) * (c.u - q(1, 0));
+      const wb = (q(0, 0) - q(2, 0)) * (c.v - q(2, 2)) - (q(0, 2) - q(2, 2)) * (c.u - q(2, 0));
+      const wc = (q(1, 0) - q(0, 0)) * (c.v - q(0, 2)) - (q(1, 2) - q(0, 2)) * (c.u - q(0, 0));
+      met.push((wa * q(0, 1) + wb * q(1, 1) + wc * q(2, 1)) / (wa + wb + wc));
+    }
+    if (met.length === 0) continue;
+    met.sort((x, y) => x - y);
+    runs.set(key, Array.from(new Uint32Array(Float32Array.from(met).buffer)));
+  }
+  const crossings = intTable(runs);
+  return { crossings, heights: new Float32Array(crossings.items.buffer, crossings.items.byteOffset, crossings.items.length) };
 }
 
 /** A tree's shape: its scan, stood at a scale (over the scan's own size) and turned about its foot. */
@@ -312,8 +364,8 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
     footprint = Math.max(footprint, Math.hypot(ox + ((k % n) + 0.5) * GRID_RES, oz + (Math.floor(k / n) + 0.5) * GRID_RES));
   }
   enclose(bark, wall, n);
-  // the cubes' triangles by key, and each column's middle by its plan cube, "i k"
-  const hash = new Map<number, number[]>(), columns = new Map<string, readonly [number, number]>();
+  // the cubes' triangles by key, and each column's middle and triangles by columnKey
+  const hash = new Map<number, number[]>(), columns = new Map<number, { readonly u: number; readonly v: number; readonly tris: number[] }>();
   // the corners are float32s, and none lies in [10.22, fround(10.22)): the float32 at or past the reach
   // is the first refused, and the one before it the last taken
   if ([...lo, ...hi].some(q => Math.abs(q) >= Math.fround(HASH_REACH))) throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
@@ -321,7 +373,8 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
     const cell = (a: number, f: (q: number, r: number, s: number) => number): number =>
       Math.floor(f(tri(t * 9 + a), tri(t * 9 + 3 + a), tri(t * 9 + 6 + a)) / HASH_CELL);
     for (const i of span(cell(0, Math.min), cell(0, Math.max))) for (const k of span(cell(2, Math.min), cell(2, Math.max))) {
-      columns.set(`${i} ${k}`, [(i + 0.5) * HASH_CELL, (k + 0.5) * HASH_CELL]);
+      const column = columns.get(columnKey(i, k));
+      if (column) column.tris.push(t); else columns.set(columnKey(i, k), { u: Math.fround((i + 0.5) * HASH_CELL), v: Math.fround((k + 0.5) * HASH_CELL), tris: [t] });
       for (const j of span(cell(1, Math.min), cell(1, Math.max))) {
         const list = hash.get(hashKey(i, j, k));
         if (list) list.push(t); else hash.set(hashKey(i, j, k), [t]);
@@ -348,7 +401,8 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   enclose(woodCells, woodCells, n);
   return { id, mesh, normals, ox, oz, n, floor, wallMarks: columnMarks(wall, n), barkMarks: columnMarks(bark, n), freeMarks: columnMarks(free, n), woodCells, footprint,
     ground: Math.max(...corners.map(([cx, cz]) => Math.hypot(cx, cz))), lo, hi,
-    hash: intTable(hash), corners: tris, spheres: boundingSpheres(tris), columns: Float32Array.from([...columns.values()].flat()) };
+    hash: intTable(hash), corners: tris, spheres: boundingSpheres(tris), columns: Float32Array.from([...columns.values()].flatMap(c => [c.u, c.v])),
+    ...columnCrossings(tris, columns) };
 }
 
 /**

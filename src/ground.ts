@@ -31,16 +31,20 @@ export class Ground {
   }
 
   /**
-   * Whether p is in the ground: below the surface plus a whisker (negative: allowed that far in), or
-   * inside the wood (TreeLayout.insideWood).
+   * Whether p is in the ground, within a whisker (negative: allowed that far in): below the soil or a
+   * stone's top plus the whisker, or nearer the wood than the whisker outside it, or deeper in. The
+   * solids are Surface.cast's, and the whisker is the same over each: a root's top is the wood's,
+   * never a height filling the open space under it, and bark a foot climbs is no other solid than bark
+   * it stands on (board task 389b1076).
    */
   inside(p: THREE.Vector3, whisker: number): boolean {
-    return p.y < this.surface(p.x, p.z) + whisker || this.trees.insideWood(p.x, p.y, p.z, 0);
+    return p.y < this.stones.surface(p.x, p.z) + whisker || this.trees.insideWood(p.x, p.y, p.z, whisker);
   }
 
   /**
-   * How far p is clear of the trees' bark: above walkable bark's top, or outside the wood; Infinity
-   * where no bark is near. The soil is not bark: a point under bare soil is clear of it.
+   * How far p is clear of the trees' bark: above walkable bark's top, or outside the wood; where no
+   * bark is near, Infinity outside the wood and -Infinity deep in it (TreeLayout.woodGap). The soil is
+   * not bark: a point under bare soil is clear of it.
    */
   barkClearance(p: THREE.Vector3): number {
     const rise = this.trees.rise(p.x, p.z);

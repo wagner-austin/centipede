@@ -8,6 +8,34 @@ import { held } from "./util.js";
 /** A cell no triangle covers. */
 export const NONE = -1e9;
 
+/** Four corners of a height cell, including sample's flat rim convention. */
+export interface GridCell {
+  a: number; b: number; c: number; d: number;
+  full: boolean;
+  top: number;
+}
+
+/** Scratch storage for a grid cell; readGridCell fills every field. */
+export const newGridCell = (): GridCell => ({ a: NONE, b: NONE, c: NONE, d: NONE, full: false, top: NONE });
+
+/** Read a valid cell once, sharing the bilinear versus flat partial-cell rule across queries. */
+export function readGridCell(heights: Float32Array | Float64Array, n: number, i: number, j: number, out: GridCell): GridCell {
+  const k = j * n + i;
+  out.a = held(heights[k], k, heights.length);
+  out.b = held(heights[k + 1], k + 1, heights.length);
+  out.c = held(heights[k + n], k + n, heights.length);
+  out.d = held(heights[k + n + 1], k + n + 1, heights.length);
+  out.full = out.a > NONE && out.b > NONE && out.c > NONE && out.d > NONE;
+  out.top = Math.max(out.a, out.b, out.c, out.d);
+  return out;
+}
+
+/** A cell's bilinear height, or its highest filled corner where it is partial. */
+export function cellHeight(cell: GridCell, u: number, w: number): number {
+  const { a, b, c, d } = cell;
+  return cell.full ? (a * (1 - u) + b * u) * (1 - w) + (c * (1 - u) + d * u) * w : cell.top;
+}
+
 /**
  * The highest point of the triangles over each cell centre of an n x n grid at (ox, oz).
  *
@@ -123,15 +151,17 @@ export function dilate(src: Float32Array, n: number, r: number): Float32Array {
  * h(p) = max over q of h(q) - slope * |p - q|, by a two-pass 8-neighbour chamfer sweep, in place.
  *
  * Args:
- *   h (Float32Array): an n x n grid of heights, rewritten.
+ *   h (Float32Array | Float64Array): an n x n grid of heights, rewritten: in a Float64Array, as a
+ *     slope bound built on it needs, neighbours then differ by the slope times their distance to
+ *     within a double's rounding.
  *   n (number): cells per side.
  *   res (number): cell size.
  *   slope (number): the steepest descent allowed.
  *
  * Returns:
- *   Float32Array: h.
+ *   Float32Array | Float64Array: h.
  */
-export function slopeLimit(h: Float32Array, n: number, res: number, slope: number): Float32Array {
+export function slopeLimit<T extends Float32Array | Float64Array>(h: T, n: number, res: number, slope: number): T {
   const a = slope * res, d = slope * res * Math.SQRT2;
   const lift = (k: number, from: number, drop: number): void => {
     h[k] = Math.max(held(h[k], k, h.length), held(h[from], from, h.length) - drop);
@@ -160,21 +190,22 @@ export function slopeLimit(h: Float32Array, n: number, res: number, slope: numbe
 /**
  * A box mean of half-width r cells over an n x n grid, as two separable passes (run twice it is
  * close to a Gaussian); the window shrinks at the grid's edges. Rounds off the ramp's kinks so the
- * body's pitch changes gradually and rigid plates stay on it.
+ * body's pitch changes gradually and rigid plates stay on it. Each mean is held in a double, so a
+ * bound on how far neighbours differ survives it to within a double's rounding. Each sum reads only
+ * its own window: subtracting departed samples from a rolling sum leaves signed roundoff in empty
+ * windows, inventing support where the body's grid must be exactly zero (board task 8323859c).
  */
-export function blur(h: Float32Array, n: number, r: number): Float32Array {
-  const tmp = new Float32Array(n * n), out = new Float32Array(n * n);
-  const pass = (src: Float32Array, dst: Float32Array, idx: (line: number, i: number) => number): void => {
+export function blur(h: Float32Array | Float64Array, n: number, r: number): Float64Array {
+  const tmp = new Float64Array(n * n), out = new Float64Array(n * n);
+  const pass = (src: Float32Array | Float64Array, dst: Float64Array, idx: (line: number, i: number) => number): void => {
     for (let line = 0; line < n; line++) {
       // the line's i-th cell of src
       const cell = (i: number): number => { const k = idx(line, i); return held(src[k], k, src.length); };
-      let s = 0;
-      for (let k = 0; k <= Math.min(n - 1, r); k++) s += cell(k);
       for (let i = 0; i < n; i++) {
         const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
+        let s = 0;
+        for (let k = lo; k <= hi; k++) s += cell(k);
         dst[idx(line, i)] = s / (hi - lo + 1);
-        if (i + r + 1 < n) s += cell(i + r + 1);
-        if (i - r >= 0) s -= cell(i - r);
       }
     }
   };
@@ -190,14 +221,158 @@ export function blur(h: Float32Array, n: number, r: number): Float32Array {
  * Returns:
  *   number: the height, or NONE off the grid or where all four corners are empty.
  */
-export function sample(grid: Float32Array, ox: number, oz: number, n: number, res: number, x: number, z: number): number {
+export function sample(grid: Float32Array | Float64Array, ox: number, oz: number, n: number, res: number, x: number, z: number): number {
   const fx = (x - ox) / res - 0.5, fz = (z - oz) / res - 0.5;
   const i = Math.floor(fx), j = Math.floor(fz);
   if (i < 0 || j < 0 || i >= n - 1 || j >= n - 1) return NONE;
-  const tx = fx - i, tz = fz - j, k = j * n + i, cell = (c: number): number => held(grid[c], c, grid.length);
-  const a = cell(k), b = cell(k + 1), c = cell(k + n), d = cell(k + n + 1);
-  if (a > NONE && b > NONE && c > NONE && d > NONE) {
-    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  const tx = fx - i, tz = fz - j;
+  return cellHeight(readGridCell(grid, n, i, j, _sampleCell), tx, tz);
+}
+
+const _sampleCell = newGridCell();
+
+/** A height field's height at a point, and how fast it rises there going along x and along z. */
+export interface FieldSlope { y: number; sx: number; sz: number }
+
+/** The quadratic B-spline's weights on the centres before, at and after the nearest, t cells past it, and their rates of change with t. */
+const weights = (t: number, w: Float64Array, dw: Float64Array): void => {
+  w[0] = 0.5 * (0.5 - t) ** 2; w[1] = 0.75 - t * t; w[2] = 0.5 * (0.5 + t) ** 2;
+  dw[0] = t - 0.5; dw[1] = -2 * t; dw[2] = 0.5 + t;
+};
+const _wx = new Float64Array(3), _wz = new Float64Array(3), _dx = new Float64Array(3), _dz = new Float64Array(3);
+
+/**
+ * The quadratic B-spline over a grid of full cell-centred samples, with its slope, over the grid's
+ * square; cells past the grid's edge count 0. Along each axis it weighs the three centres nearest the
+ * point by (1/2 - t)^2 / 2, 3/4 - t^2 and (1/2 + t)^2 / 2, t the point's offset from the nearest in
+ * cells. Unlike sample's bilinear blend, whose slope turns at once at every row and column of centres,
+ * its slope runs on continuously, a blend of neighbouring cells' differences, so it is no steeper
+ * along either axis than the steepest of them, and turns no faster than splineBends says; and its
+ * weights' mean along each axis is the point and their spread a quarter of a square cell, as the
+ * bilinear blend's is at most. At the square's edge it weighs only the outermost cells and the 0s past
+ * them, so where the outermost cells are 0 it comes down to 0, slope and all, there: continuous with
+ * the 0 off the square.
+ *
+ * Args:
+ *   grid (Float64Array): n * n samples, row by row along z, none empty.
+ *   ox, oz (number): the grid's origin.
+ *   n (number): cells per side.
+ *   res (number): cell size.
+ *   x, z (number): where it is read.
+ *   out (FieldSlope): written and returned.
+ *
+ * Returns:
+ *   FieldSlope: out; 0, 0 and 0 off the grid's square.
+ */
+export function spline(grid: Float64Array, ox: number, oz: number, n: number, res: number, x: number, z: number, out: FieldSlope): FieldSlope {
+  out.y = 0; out.sx = 0; out.sz = 0;
+  const fx = (x - ox) / res - 0.5, fz = (z - oz) / res - 0.5;
+  if (fx < -0.5 || fz < -0.5 || fx > n - 0.5 || fz > n - 0.5) return out;
+  const i = Math.round(fx), j = Math.round(fz);
+  weights(fx - i, _wx, _dx); weights(fz - j, _wz, _dz);
+  for (let b = 0; b < 3; b++) {
+    const row = j + b - 1;
+    if (row < 0 || row >= n) continue;
+    const wz = held(_wz[b], b, 3), dz = held(_dz[b], b, 3);
+    for (let a = 0; a < 3; a++) {
+      const col = i + a - 1;
+      if (col < 0 || col >= n) continue;
+      const k = row * n + col, v = held(grid[k], k, grid.length), wx = held(_wx[a], a, 3);
+      out.y += wx * wz * v;
+      out.sx += held(_dx[a], a, 3) * wz * v;
+      out.sz += wx * dz * v;
+    }
   }
-  return Math.max(a, b, c, d);
+  out.sx /= res; out.sz /= res;
+  return out;
+}
+
+/** How fast a spline's slope may turn near each cell centre, its way curving up (a hollow) and down (a crest), each n * n. */
+export interface SplineBends { readonly rise: Float64Array; readonly fall: Float64Array }
+
+/**
+ * How fast spline's slope may turn, for each unit across the ground, near each cell centre, curving
+ * up and curving down: the cell's largest second difference along an axis (rise) or its largest
+ * negated (fall), at least 0, plus the largest mixed difference of the four 2 x 2 blocks holding it,
+ * over res^2; cells past the grid's edge count 0. Where a point's nearest centre is (i, j), spline's
+ * second derivative along x is a blend of the second differences along x at (i, j - 1), (i, j) and
+ * (i, j + 1), along z likewise, and across both a blend of the mixed differences of the four blocks
+ * holding (i, j). A 2 x 2 symmetric matrix's largest eigenvalue is at most its larger diagonal entry
+ * plus its off-diagonal one's size, so the field there curves up along no line faster than the most
+ * rise over the 3 x 3 cells round (i, j), and down no faster than the most fall.
+ *
+ * Args:
+ *   grid (Float64Array): n * n samples, row by row along z.
+ *   n (number): cells per side.
+ *   res (number): cell size.
+ *
+ * Returns:
+ *   SplineBends: n * n bounds each, row by row along z.
+ */
+export function splineBends(grid: Float64Array, n: number, res: number): SplineBends {
+  const v = (i: number, j: number): number => {
+    const k = j * n + i;
+    return i < 0 || j < 0 || i >= n || j >= n ? 0 : held(grid[k], k, grid.length);
+  };
+  const mixed = (i: number, j: number): number => Math.abs(v(i + 1, j + 1) - v(i, j + 1) - v(i + 1, j) + v(i, j));
+  const rise = new Float64Array(n * n), fall = new Float64Array(n * n), r2 = res * res;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = v(i, j), xx = v(i - 1, j) - 2 * c + v(i + 1, j), zz = v(i, j - 1) - 2 * c + v(i, j + 1);
+    const across = Math.max(mixed(i - 1, j - 1), mixed(i, j - 1), mixed(i - 1, j), mixed(i, j));
+    rise[j * n + i] = (Math.max(0, xx, zz) + across) / r2;
+    fall[j * n + i] = (Math.max(0, -xx, -zz) + across) / r2;
+  }
+  return { rise, fall };
+}
+
+/**
+ * A grid's max pyramid: the grid itself, then each level the most of the 2 x 2 blocks of the one
+ * before (the last row or column alone where the side is odd), down to one cell.
+ *
+ * Args:
+ *   grid (Float64Array): n * n values, row by row along z.
+ *   n (number): cells per side.
+ *
+ * Returns:
+ *   Float64Array[]: the levels, the grid first.
+ */
+export function maxPyramid(grid: Float64Array, n: number): Float64Array[] {
+  const levels = [grid];
+  for (let side = n, prev = grid; side > 1;) {
+    const next = Math.ceil(side / 2), level = new Float64Array(next * next);
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+      const k = (j >> 1) * next + (i >> 1), from = j * side + i;
+      level[k] = Math.max(held(level[k], k, level.length), held(prev[from], from, prev.length));
+    }
+    levels.push(level);
+    side = next; prev = level;
+  }
+  return levels;
+}
+
+/**
+ * At least the most of a grid's cells (i, j) with i0 <= i <= i1 and j0 <= j <= j1, from its max
+ * pyramid: the blocks of the first level at which the range spans at most two along each axis, so
+ * read in at most four values. 0 where the range holds no cell of the grid.
+ *
+ * Args:
+ *   levels (readonly Float64Array[]): from maxPyramid; its values at least 0.
+ *   n (number): the grid's cells per side.
+ *   i0, j0, i1, j1 (number): the range, clamped to the grid.
+ *
+ * Returns:
+ *   number: the bound.
+ */
+export function pyramidMax(levels: readonly Float64Array[], n: number, i0: number, j0: number, i1: number, j1: number): number {
+  const li = Math.max(0, i0), lj = Math.max(0, j0), hi = Math.min(n - 1, i1), hj = Math.min(n - 1, j1);
+  if (li > hi || lj > hj) return 0;
+  let level = 0, side = n;
+  while ((hi >> level) - (li >> level) > 1 || (hj >> level) - (lj >> level) > 1) { side = Math.ceil(side / 2); level++; }
+  const grid = held(levels[level], level, levels.length);
+  let most = 0;
+  for (let j = lj >> level; j <= hj >> level; j++) for (let i = li >> level; i <= hi >> level; i++) {
+    const k = j * side + i;
+    most = Math.max(most, held(grid[k], k, grid.length));
+  }
+  return most;
 }

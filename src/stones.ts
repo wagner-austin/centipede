@@ -6,9 +6,22 @@
  * rides at: the stone's top widened by the belly's half-width (so no edge pokes through the
  * underside) and then ramped down at a slope a centipede's body can drape over, so the body tilts up
  * onto a stone and back down rather than stepping. The grids are grid.ts's, which the trees share.
+ *
+ * The body's grid holds how far the stone's ramp stands over the soil, blurred, and the body rides the
+ * soil plus the most any stone adds there, read by a quadratic B-spline so its slope runs on
+ * continuously between cell centres. The grid reaches far enough that the ramp has come down to the
+ * soil before its edge, so a stone adds nothing at the edge and the body field is continuous across
+ * it, and no steeper anywhere than BODY_FIELD_SLOPE: a surface the body's nearest-point query can
+ * follow (board task 389b1076). Read bilinearly, as it was, its slope turned at once at every row and
+ * column of the 0.03 cells, and a point 0.34 off it had no point where the normal, read across 0.01,
+ * passed through it at its nearest: the nearest lay up to 2e-3 aside, and some 5e-5 nearer.
  */
-import { NONE, blur, dilate, rasterTop, sample, slopeLimit } from "./grid.js";
-import { terrainHeight } from "./terrain.js";
+import { NONE, blur, dilate, maxPyramid, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope } from "./grid.js";
+import type { HeightParts } from "./height-parts.js";
+import type * as THREE from "three";
+import { castGrid, newGridHit, type GridHit } from "./grid-cast.js";
+import { gridClearsTube } from "./grid-clearance.js";
+import { TERRAIN_BEND, TERRAIN_SLOPE, terrainClears, terrainHeight, terrainRise } from "./terrain.js";
 import { held } from "./util.js";
 
 const TOP_RES = 0.02;
@@ -16,6 +29,29 @@ const BODY_RES = 0.03;
 export const BELLY_HALF_WIDTH = 0.17;   // the belly's half-width, plates included
 export const BODY_SLOPE = 0.85;         // steepest the body drapes over a stone (about 40 degrees)
 const BLUR = 0.12;                      // how far the ramp's kinks are rounded off
+/** The blur's half-width in body cells: each of its box means spans 2 BLUR_CELLS + 1 cells. */
+const BLUR_CELLS = Math.round(BLUR / BODY_RES);
+/** How many body cells the stone's top is widened by: the belly and the blur's reach. */
+const WIDEN_CELLS = Math.ceil((BELLY_HALF_WIDTH + BLUR) / BODY_RES);
+/**
+ * The mean squared distance from a point of the cells its body height is made of: along each axis two
+ * box means of 2 BLUR_CELLS + 1 cells, ((2 BLUR_CELLS + 1)^2 - 1) / 12 square cells each, and the
+ * spline's blend of the cell centres round it, a quarter of one; over both axes.
+ */
+const SPREAD = 2 * (2 * (((2 * BLUR_CELLS + 1) ** 2 - 1) / 12) + 0.25) * BODY_RES ** 2;
+/**
+ * What a stone's height over the soil is raised by before it is blurred, so the body is never under
+ * the stone's top: the weights a body height is made of have their mean at the point, so the soil
+ * they average stands at most half TERRAIN_BEND times SPREAD over the soil at the point. Some 1.5 mm.
+ */
+const LIFT = 0.5 * TERRAIN_BEND * SPREAD;
+/**
+ * The body field's steepest slope: the soil's, plus a stone's blurred height over it. Neighbouring
+ * cells of that height differ by at most (BODY_SLOPE + TERRAIN_SLOPE) of a cell (the ramp falls at
+ * BODY_SLOPE, the soil under it rises at TERRAIN_SLOPE, and a box mean keeps any such bound), so its
+ * spline is at most that steep along each axis and sqrt 2 times it along any line. Some 1.546.
+ */
+export const BODY_FIELD_SLOPE = TERRAIN_SLOPE + Math.SQRT2 * (BODY_SLOPE + TERRAIN_SLOPE);
 
 /** A stone shape's own grids, worked out once and reused by every stone of the shape. */
 export interface StoneShape {
@@ -24,7 +60,7 @@ export interface StoneShape {
   readonly nT: number;
   readonly nB: number;
   readonly top: Float32Array;
-  readonly ramped: Float32Array;
+  readonly ramped: Float64Array;
   readonly peak: number;
 }
 
@@ -33,21 +69,36 @@ export interface StoneShape {
  * top surface, and the body field before it meets the soil (widened by the belly plus the blur's
  * reach, so the rounded field still clears the stone's top, then ramped down at the drape slope).
  *
+ * The body grid reaches past the footprint until the ramp, falling at BODY_SLOPE from the stone's
+ * highest corner, has come down under soil that may rise toward the edge at TERRAIN_SLOPE from a base
+ * at or under the soil at the centre (StoneField.add refuses one over it), and then far enough again
+ * that the blur carries none of the stone to the grid's outer cells.
+ *
  * Args:
  *   tris (Float32Array): 9 floats per triangle.
- *   r (number): the footprint radius.
- *   height (number): the stone's top.
+ *   r (number): the footprint radius: no corner lies farther from the origin across the ground.
  *
  * Returns:
  *   StoneShape: the grids.
  */
-export function stoneShape(tris: Float32Array, r: number, height: number): StoneShape {
-  const margin = BELLY_HALF_WIDTH + 3 * BLUR + (height + 0.2) / BODY_SLOPE + 0.1;
-  const half = r + margin;
+export function stoneShape(tris: Float32Array, r: number): StoneShape {
+  let highest = NONE;
+  for (let t = 1; t < tris.length; t += 3) highest = Math.max(highest, held(tris[t], t, tris.length));
+  // a body cell is raised from a triangle when its centre is within half a cell's diagonal of the
+  // footprint, and widening carries that up to WIDEN_CELLS cells' diagonals farther
+  const reach = r + (WIDEN_CELLS + 0.5) * BODY_RES * Math.SQRT2;
+  // from `clear` out the ramp, at most highest - BODY_SLOPE (d - reach) at d from the centre, with
+  // the lift, is under the soil, at least the base less TERRAIN_SLOPE d
+  const clear = (highest + BODY_SLOPE * reach + LIFT) / (BODY_SLOPE - TERRAIN_SLOPE);
+  // two blurs carry a cell's height 2 BLUR_CELLS cells along each axis: the outer cell centres are
+  // that far and half a cell more inside the grid's edge
+  const half = clear + (2 * BLUR_CELLS + 0.5) * BODY_RES;
   const nT = Math.ceil((2 * r + 0.1) / TOP_RES), nB = Math.ceil((2 * half) / BODY_RES);
   const top = rasterTop(tris, -r - 0.05, -r - 0.05, nT, TOP_RES);
-  const widened = dilate(rasterTop(tris, -half, -half, nB, BODY_RES), nB, Math.ceil((BELLY_HALF_WIDTH + BLUR) / BODY_RES));
-  const ramped = slopeLimit(widened, nB, BODY_RES, BODY_SLOPE);
+  const widened = dilate(rasterTop(tris, -half, -half, nB, BODY_RES), nB, WIDEN_CELLS);
+  // ramped in doubles, so neighbours differ by at most BODY_SLOPE of their distance, as
+  // BODY_FIELD_SLOPE takes them to, to within a double's rounding
+  const ramped = slopeLimit(Float64Array.from(widened), nB, BODY_RES, BODY_SLOPE);
   let peak = NONE;
   for (const v of top) peak = Math.max(peak, v);
   return { r, half, nT, nB, top, ramped, peak };
@@ -64,7 +115,11 @@ export interface Stone {
   tox: number;
   toz: number;
   readonly nT: number;
-  readonly body: Float32Array;
+  /** How far the stone stands over the soil at each body cell centre, blurred: 0 by the grid's edge. */
+  readonly body: Float64Array;
+  /** How fast the body grid's spline curves up and down near each of its cells (splineBends), each as a max pyramid. */
+  readonly rises: readonly Float64Array[];
+  readonly falls: readonly Float64Array[];
   box: number;
   boz: number;
   readonly nB: number;
@@ -79,7 +134,6 @@ export interface Stone {
 const CELL = 4;
 /** A bucket's column and row. */
 const cellKey = (i: number, j: number): readonly [number, number] => [i, j];
-const NO_STONES: readonly Stone[] = [];
 
 /**
  * Whether stone s's top grid answers any point within r of (x, z) on both axes: sample reads a point
@@ -91,14 +145,46 @@ function reaches(s: Stone, x: number, z: number, r: number): boolean {
   return x + r >= s.tox + lo && x - r < s.tox + hi && z + r >= s.toz + lo && z - r < s.toz + hi;
 }
 
-export class StoneField {
+/** The soil at (x, z) with `over` and its slope (sx, sz) added, and the soil's exact slope (terrainRise), into out. */
+function onSoil(x: number, z: number, over: number, sx: number, sz: number, out: FieldSlope): FieldSlope {
+  out.y = terrainHeight(x, z) + over;
+  out.sx = terrainRise(x, z, 1, 0) + sx;
+  out.sz = terrainRise(x, z, 0, 1) + sz;
+  return out;
+}
+const NO_STONES: readonly Stone[] = [];
+
+/**
+ * A stone spline's bound within r of (x, z), from one of its bends' pyramids: the most over the
+ * cells round every centre nearest a point within r, a point's nearest centre being the rounding of
+ * its offset in cells and its bound the 3 x 3 cells round that (splineBends, pyramidMax).
+ */
+function bentWithin(stone: Stone, levels: readonly Float64Array[], x: number, z: number, r: number): number {
+  const cell = (v: number, o: number): number => Math.round((v - o) / BODY_RES - 0.5);
+  return pyramidMax(levels, stone.nB, cell(x - r, stone.box) - 1, cell(z - r, stone.boz) - 1, cell(x + r, stone.box) + 1, cell(z + r, stone.boz) + 1);
+}
+
+/** A ray's first entry into a stone (StoneField.castTop): a GridHit, and the stone. */
+export interface StoneHit extends GridHit {
+  stone: Stone | null;
+}
+
+/** A StoneHit with nothing found yet. */
+export const newStoneHit = (): StoneHit => ({ ...newGridHit(), stone: null });
+
+export class StoneField implements HeightParts<Stone> {
   readonly stones: Stone[] = [];
   private readonly cells = new Map<number, Map<number, Stone[]>>();
+  private readonly one = newGridHit();
+  /** One stone's spline reading, and the field's for body(). */
+  private readonly stoneSlope: FieldSlope = { y: 0, sx: 0, sz: 0 };
+  private readonly slope: FieldSlope = { y: 0, sx: 0, sz: 0 };
 
+  /** Every bucket the stone's body grid's square overlaps: the field it adds lies within that square (spline). */
   private bucketsOf(s: Stone): (readonly [number, number])[] {
-    const keys: (readonly [number, number])[] = [];
-    for (let i = Math.floor((s.x - s.half) / CELL); i <= Math.floor((s.x + s.half) / CELL); i++) {
-      for (let j = Math.floor((s.z - s.half) / CELL); j <= Math.floor((s.z + s.half) / CELL); j++) keys.push(cellKey(i, j));
+    const keys: (readonly [number, number])[] = [], side = s.nB * BODY_RES;
+    for (let i = Math.floor(s.box / CELL); i <= Math.floor((s.box + side) / CELL); i++) {
+      for (let j = Math.floor(s.boz / CELL); j <= Math.floor((s.boz + side) / CELL); j++) keys.push(cellKey(i, j));
     }
     return keys;
   }
@@ -148,35 +234,40 @@ export class StoneField {
   }
 
   /**
-   * Add a stone of a shape with its centre at (x, z) and its base at height y. Only the blend into
-   * the soil under it is worked out here; the shape's own grids are reused.
+   * Add a stone of a shape with its centre at (x, z) and its base at height y. Only how far it stands
+   * over the soil under it is worked out here; the shape's own grids are reused.
    *
    * Args:
    *   shape (StoneShape): from stoneShape.
    *   x (number): its centre's x.
-   *   y (number): its base's height.
+   *   y (number): its base's height, at or under the soil at its centre.
    *   z (number): its centre's z.
    *
    * Returns:
    *   Stone: its record, for remove.
+   *
+   * Raises:
+   *   RangeError: STONE_BASE_ABOVE_SOIL for a base over the soil at the centre, from which the shape's
+   *     ramp is not known to come down to the soil by its grid's edge.
    */
   add(shape: StoneShape, x: number, y: number, z: number): Stone {
+    const soil = terrainHeight(x, z);
+    if (y > soil) throw new RangeError(`STONE_BASE_ABOVE_SOIL: a stone at (${x}, ${z}) on a base at ${y}, above the soil's ${soil} there`);
     const { r, half, nT, nB } = shape;
     const tox = x - r - 0.05, toz = z - r - 0.05;
     const box = x - half, boz = z - half;
     const top = shape.top.map(v => (v > NONE ? v + y : NONE));
-    const floored = new Float32Array(nB * nB);
+    // how far the ramp, lifted, stands over the soil at each cell centre; nothing where it is under
+    const over = new Float64Array(nB * nB);
     for (let j = 0; j < nB; j++) for (let i = 0; i < nB; i++) {
-      // never blur toward the "nothing here" value: soil height is the floor the ramp blends into (a
-      // cell with no ramp, NONE, stays far below any soil when raised by the base height)
       const k = j * nB + i;
-      floored[k] = Math.max(held(shape.ramped[k], k, shape.ramped.length) + y, terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
+      over[k] = Math.max(0, held(shape.ramped[k], k, shape.ramped.length) + y + LIFT - terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
     }
-    const br = Math.round(BLUR / BODY_RES);
-    const body = blur(blur(floored, nB, br), nB, br);
+    const body = blur(blur(over, nB, BLUR_CELLS), nB, BLUR_CELLS);
+    const bends = splineBends(body, nB, BODY_RES), rises = maxPyramid(bends.rise, nB), falls = maxPyramid(bends.fall, nB);
     // the top grid holds single floats, each point rounded from its height on the base, so the
     // highest it holds is the shape's peak on the base rounded the same way (rounding keeps order)
-    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, box, boz, nB };
+    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, rises, falls, box, boz, nB };
     this.stones.push(stone);
     this.index(stone);
     return stone;
@@ -218,11 +309,154 @@ export class StoneField {
   /** What a foot stands on at (x, z). */
   surface(x: number, z: number): number { return Math.max(terrainHeight(x, z), this.stoneTop(x, z)); }
 
-  /** What the body rides on at (x, z): never lower than the surface, smoothed over stones. */
-  body(x: number, z: number): number {
-    let h = terrainHeight(x, z);
-    for (const s of this.near(x, z)) h = Math.max(h, sample(s.body, s.box, s.boz, s.nB, BODY_RES, x, z));
-    return h;
+  /**
+   * Continuous segment clearance: certified vertical gap over analytic soil and a square tube of
+   * half-width/height gap over every stone's bilinear grid. The tube contains the circular article;
+   * cell closures include raised sides. Each stone's peak skips its detailed grid query only when
+   * the whole segment is above it. Equality is clear; the base is included.
+   */
+  clears(p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
+    if (!terrainClears(p, d, len, gap)) return false;
+    const low = Math.min(p.y, p.y + d.y * len);
+    for (const s of this.crossed(p.x, p.z, p.x + d.x * len, p.z + d.z * len, gap)) {
+      if (low >= s.peak + gap) continue;
+      if (!gridClearsTube({ heights: s.top, ox: s.tox, oz: s.toz, n: s.nT, res: TOP_RES }, p, d, len, gap)) return false;
+    }
+    return true;
+  }
+
+  /** Every stone listed in the buckets of an expanded segment box, once in field order. */
+  private crossed(x: number, z: number, ex: number, ez: number, margin: number): Set<Stone> {
+    const near = new Set<Stone>();
+    for (let i = Math.floor((Math.min(x, ex) - margin) / CELL); i <= Math.floor((Math.max(x, ex) + margin) / CELL); i++) {
+      for (let j = Math.floor((Math.min(z, ez) - margin) / CELL); j <= Math.floor((Math.max(z, ez) + margin) / CELL); j++) {
+        for (const s of this.bucket(i, j)) near.add(s);
+      }
+    }
+    return near;
+  }
+
+  /** What the body rides on at (x, z): bodyAt's height. */
+  body(x: number, z: number): number { return this.bodyAt(x, z, this.slope).y; }
+
+  /**
+   * What the body rides on at (x, z), with its slope: the soil, and over it the most any stone stands
+   * there, read from its grid by the quadratic B-spline (spline); never lower than the surface.
+   * Continuous everywhere, a stone adding nothing at its grid's edge, and no steeper than
+   * BODY_FIELD_SLOPE; its slope continuous too over each stone's grid and the soil, so the body's
+   * nearest-point query finds the field's nearest points where its normal passes through the point
+   * (Surface.nearest). Where two stones' grids overlap, the higher stands, and the slope turns at once
+   * where they cross.
+   *
+   * Args:
+   *   x, z (number): where it is read.
+   *   out (FieldSlope): written and returned: the height, and the soil's exact slope (terrainRise)
+   *     plus the highest stone's.
+   *
+   * Returns:
+   *   FieldSlope: out.
+   */
+  bodyAt(x: number, z: number, out: FieldSlope): FieldSlope {
+    let over = 0, sx = 0, sz = 0;
+    for (const s of this.near(x, z)) {
+      // a stone's grid adds nothing off its centres
+      spline(s.body, s.box, s.boz, s.nB, BODY_RES, x, z, this.stoneSlope);
+      if (this.stoneSlope.y > over) { over = this.stoneSlope.y; sx = this.stoneSlope.sx; sz = this.stoneSlope.sz; }
+    }
+    return onSoil(x, z, over, sx, sz, out);
+  }
+
+  /**
+   * One part of what the body rides on at (x, z), with its slope: the soil with one stone's field over
+   * it, or the soil alone. The body field is the highest of its parts everywhere, so the solid under
+   * it is theirs together, and each part's slope runs on continuously everywhere, with no crease where
+   * two stones' fields cross.
+   *
+   * Args:
+   *   stone (Stone | null): the stone, or null for the soil alone.
+   *   x, z (number): where it is read.
+   *   out (FieldSlope): written and returned.
+   *
+   * Returns:
+   *   FieldSlope: out.
+   */
+  partAt(stone: Stone | null, x: number, z: number, out: FieldSlope): FieldSlope {
+    if (stone === null) return onSoil(x, z, 0, 0, 0, out);
+    const s = spline(stone.body, stone.box, stone.boz, stone.nB, BODY_RES, x, z, this.stoneSlope);
+    return onSoil(x, z, s.y, s.sx, s.sz, out);
+  }
+
+  /**
+   * The fastest a part curves up along any line, for each unit across the ground, within r of (x, z)
+   * in plan: the soil's TERRAIN_BEND, and for a stone's part its spline's rise too (bentWithin).
+   *
+   * Args:
+   *   stone (Stone | null): the stone, or null for the soil alone.
+   *   x, z (number): the plan point.
+   *   r (number): how far round it.
+   *
+   * Returns:
+   *   number: the bound.
+   */
+  riseWithin(stone: Stone | null, x: number, z: number, r: number): number {
+    return stone === null ? TERRAIN_BEND : TERRAIN_BEND + bentWithin(stone, stone.rises, x, z, r);
+  }
+
+  /** The fastest a part curves down along any line within r of (x, z) in plan, as riseWithin its rise. */
+  fallWithin(stone: Stone | null, x: number, z: number, r: number): number {
+    return stone === null ? TERRAIN_BEND : TERRAIN_BEND + bentWithin(stone, stone.falls, x, z, r);
+  }
+
+  /**
+   * Every stone that may add body height within r of (x, z) in plan, the point's own included where
+   * r is 0, into out, each once in bucket order. A grid outside the disc adds nothing. Nor does a
+   * spline whose value and gradient are zero at the centre and whose rise and fall bounds are zero
+   * over the entire disc: its Hessian is zero there, so it is affine and therefore identically zero.
+   * The bounds include every spline cell that can contribute, not just the centre's. Omitting
+   * such duplicate terrain parts lets the shared nearest search certify a smooth surface without
+   * mistaking a zero contribution for another face (board task 8323859c).
+   *
+   * Returns:
+   *   Stone[]: out, emptied first.
+   */
+  within(x: number, z: number, r: number, out: Stone[]): Stone[] {
+    out.length = 0;
+    for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
+      for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+        for (const s of this.bucket(i, j)) {
+          const side = s.nB * BODY_RES, dx = Math.max(0, s.box - x, x - s.box - side), dz = Math.max(0, s.boz - z, z - s.boz - side);
+          if (Math.hypot(dx, dz) > r || out.includes(s)) continue;
+          const f = spline(s.body, s.box, s.boz, s.nB, BODY_RES, x, z, this.stoneSlope);
+          if (f.y !== 0 || f.sx !== 0 || f.sz !== 0
+            || bentWithin(s, s.rises, x, z, r) !== 0 || bentWithin(s, s.falls, x, z, r) !== 0) out.push(s);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Where a ray first enters a stone, through its top or the upright side where its top ends, of
+   * every stone listed in a bucket the ray crosses; stones exactly as near in the field's order.
+   *
+   * Args:
+   *   ray (THREE.Ray): the ray, starting outside every stone; t counts its direction's length.
+   *   far (number): how far along it to look, in t.
+   *   hit (StoneHit): written and returned; t stays Infinity and stone null when it enters none.
+   *
+   * Returns:
+   *   StoneHit: hit.
+   */
+  castTop(ray: THREE.Ray, far: number, hit: StoneHit): StoneHit {
+    hit.t = Infinity;
+    hit.stone = null;
+    const o = ray.origin, ex = o.x + ray.direction.x * far, ez = o.z + ray.direction.z * far;
+    // every stone listed in a bucket the ray's plan box covers, each once however many it spans
+    for (const s of this.crossed(o.x, o.z, ex, ez, 0)) {
+      castGrid({ heights: s.top, ox: s.tox, oz: s.toz, n: s.nT, res: TOP_RES }, ray, far, this.one);
+      if (this.one.t < hit.t) { hit.t = this.one.t; hit.nx = this.one.nx; hit.ny = this.one.ny; hit.nz = this.one.nz; hit.stone = s; }
+    }
+    return hit;
   }
 
   /** The stone whose top is under (x, z), or null. */
