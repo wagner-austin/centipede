@@ -5,11 +5,14 @@
  * in [0, 1) falls under it, so a draw equal to the chance does not take it. The autopilot's draws are
  * handed in, so each case names exactly the draws it uses and a draw past them fails the case.
  */
+import * as THREE from "three";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, CLEARANCE, Pace, Steering, slide } from "../src/steering.js";
+import { SurfaceKind } from "../src/surface.js";
 import { at, makeNoise3, type Uniform } from "../src/util.js";
+import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 // open floor, the real ground with no trees and so no walls, made afresh for each case
@@ -61,7 +64,7 @@ describe("the autopilot's pace", () => {
 describe("the player's turn", () => {
   const driven = (heading: number): Steering => {
     const st = new Steering([], OPEN, draws());
-    st.auto = false; st.v = 100; st.drive = { heading, mag: 1 };
+    st.auto = false; st.v = 100; st.drive = headingDrive(heading, 1);
     return st;
   };
 
@@ -77,10 +80,10 @@ describe("the player's turn", () => {
     // by search); the head is well inside its ring, so the urgency is all of 0.35 + 0.65 * -0.15, and
     // the rock lies to the right (+x), so the player is steered left, at a weight of 0.3
     const st = new Steering([rock(0.0009886859966642596, -0.00015, 0.3)], OPEN, draws());
-    st.auto = false; st.v = 100; st.drive = { heading: 0, mag: 1 };
+    st.auto = false; st.v = 100; st.drive = headingDrive(0, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-(0.35 + 0.65 * -0.15) * 4 * 0.3, 12);
     const behind = new Steering([rock(0.0009886859966642596, -0.0002, 0.3)], OPEN, draws());
-    behind.auto = false; behind.v = 100; behind.drive = { heading: 0, mag: 1 };
+    behind.auto = false; behind.v = 100; behind.drive = headingDrive(0, 1);
     expect(behind.turnRate(0, 0, 0, 0, [])).toBe(0);
   });
 });
@@ -149,6 +152,18 @@ describe("following a rock", () => {
     expect(yes.hugging).toBe(1);
   });
 
+  test("on bark lets go of the rock it followed, and wanders as with nothing near", () => {
+    // following from 0.5 for 4 seconds, then on a trunk's face at 0.75: no rock is near on bark, so
+    // it hugs nothing and turns by its wander alone, held to the limit and no ring
+    const st = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5)), near = R + CLEARANCE + 0.3;
+    facing(st, near, 0.5);
+    expect(st.hugging).toBe(1);
+    st.bark = { head: { x: 0, y: 0.3, z: -near, nx: 0, ny: 0, nz: -1, kind: SurfaceKind.Bark }, fwd: new THREE.Vector3(0, 1, 0), overHead: (out): THREE.Vector3 => out.set(0, 0.3, -near) };
+    const turn = facing(st, near, 0.75), limit = st.v / 0.75 + 0.15;
+    expect(st.hugging).toBe(0);
+    expect(turn).toBe(Math.max(-limit, Math.min(limit, wander(0.75))));
+  });
+
   test("is still following at the very moment its time is up, and lets go after", () => {
     // a draw of 0.5 makes it follow for 2 + 0.5 * 4 = 4 seconds from 0.5, to 4.5 exactly; the rock
     // it let go of is not taken up again at once
@@ -178,13 +193,15 @@ describe("following a rock", () => {
 
   test("met head-on, goes round to its right with the rock on its left, turning left to circle it", () => {
     // facing +z straight at the rock, the way from rock to head is (0, -1) and the tangent either
-    // (1, 0) or (-1, 0): it takes (1, 0), to its right. 0.48 out from the ring, it leans in by the
-    // cap of 0.7, so it wants atan2(1, 0.7); the rock then lies on its left, so circling at this
-    // distance takes v / d to the left (negative), at v = 3
+    // (1, 0) or (-1, 0): it takes (1, 0), to its right. 0.48 out from the ring of 0.5 + 0.66, the
+    // head is 1.64 from the rock, and even the tightest right turn, a circle of 0.75 * 1.25 (the legs
+    // push up to 1.25 times the speed asked) centred 0.9375 to its right, comes within
+    // hypot(0.9375, 1.64) - 0.9375 = 0.95 of the rock, 0.21 inside the ring: so it turns right at
+    // the whole limit, 3 / 0.75 + 0.15 (board task 27d49884, claim 6d88f796)
     const st = new Steering([rock(0, 0, R)], OPEN, draws(0.2, 0.5));
     st.v = 3;
     const d = R + CLEARANCE + 0.48;
-    expect(facing(st, d, 0.5)).toBeCloseTo(0.35 * wander(0.5) + 3 * Math.atan2(1, 0.7) - 3 / d, 9);
+    expect(facing(st, d, 0.5)).toBeCloseTo(3 / 0.75 + 0.15, 12);
     expect(st.hugging).toBe(1);
   });
 });

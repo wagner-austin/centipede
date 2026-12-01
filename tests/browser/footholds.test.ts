@@ -113,7 +113,8 @@ describe("beside a tall boulder", () => {
     g.bug.update(1e-6);
     const leg = legAt(g, 8, 1), S = stride(0), D = duty(0), open = new THREE.Vector3();
     g.bug.gait.landingSpot(leg, 0, S, D, open);
-    const rock = boulderBeside(g, leg, open, 0.02, 6, 1.2);
+    // its kept-off edge at the hip itself (claim 621e3292, upheld): 0.02 out, a turned knee clears the own spot
+    const rock = boulderBeside(g, leg, open, 0, 6, 1.2);
     for (const p of triedSpots(g, leg, rock)) expect(unfit(g, leg, p)).toBe(true);
     // with none clear the spot given is its own, for the raised foot to keep heading toward
     const own = new THREE.Vector3();

@@ -58,14 +58,16 @@ function spot(g: Game, leg: Leg, remaining: number, shift: number, S: number, D:
 }
 
 /**
- * A stem two tall and 0.07 across in radius, halfway from where the leg's hip will be at touchdown,
- * `remaining` cycles from now, to the leg's own spot then, so the leg standing there would cross it.
+ * A stem two tall and 0.2 across in radius, halfway from where the leg's hip will be at touchdown,
+ * `remaining` cycles from now, to the leg's own spot then, so the leg standing there would cross it:
+ * round a thinner one (0.07 to 0.15) the leg turns its knee about hip-to-ankle and stands (claims
+ * e67719fb and cd4a3585).
  */
 function stemAcross(g: Game, leg: Leg, remaining: number, S: number, D: number): Obstacle {
   const pose = g.bug.body.trail.pose(segS(leg.i) - S * remaining, newPose());
   const hip = hipOn(poseMatrix(pose, new THREE.Matrix4(), new THREE.Quaternion()), leg.i, leg.side, new THREE.Vector3());
   const m = hip.lerp(spot(g, leg, remaining, 0, S, D), 0.5);
-  const stem: Obstacle = { kind: "rock", x: m.x, z: m.z, y: g.world.ground.surface(m.x, m.z), r: 0.07, env: new Float32Array(8).fill(2) };
+  const stem: Obstacle = { kind: "rock", x: m.x, z: m.z, y: g.world.ground.surface(m.x, m.z), r: 0.2, env: new Float32Array(8).fill(2) };
   g.world.rocks.push(stem);
   g.bug.body.findNearRocks();
   return stem;

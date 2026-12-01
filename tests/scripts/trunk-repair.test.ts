@@ -1,14 +1,14 @@
 /**
- * The trunk repair (scripts/trunk-repair.ts) on small meshes worked by hand: welding by exact position,
- * dropping triangles doubled back on their own corners in each of the six orders three corners take,
- * which triangle pairs cross and which only touch, the hash's pairs matching every pair checked by
+ * The trunk repair (scripts/trunk-repair.ts) on small meshes worked by hand: dropping triangles
+ * doubled back on their own corners in each of the six orders three corners take, which triangle
+ * pairs cross and which only touch, the hash's pairs matching every pair checked by
  * trianglesCross over generated soups, a corner moved to its neighbours' mean, an edge walked twice,
  * and a repair that relaxes a crossing away in exactly as many passes as it allows against one that
  * needs one more.
  */
 import { describe, expect, test } from "vitest";
-import { RELAX_PASSES, crossings, dropBackToBack, relax, repairTrunk, requireManifold, trianglesCross, weld } from "../../scripts/trunk-repair.js";
-import type { TrunkMesh } from "../../src/tree-scan.js";
+import { RELAX_PASSES, crossings, dropBackToBack, relax, repairTrunk, requireManifold, trianglesCross } from "../../scripts/trunk-repair.js";
+import { weld, type TrunkMesh } from "../../src/tree-scan.js";
 import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 
@@ -25,12 +25,6 @@ const FLAT = [-0.02, -0.02, 0, 0.04, -0.02, 0, -0.02, 0.04, 0];
 const UPRIGHT = [0, -0.01, -0.01, 0, 0.02, -0.01, 0, -0.01, 0.02];
 // a closed tetrahedron wound outward: each edge walked once each way
 const TETRA = { positions: f32(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1), indices: u32(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3) };
-
-describe("welding", () => {
-  test("numbers each position in the order it first appears, -0 the same as 0", () => {
-    expect([...weld(f32(0, 0, 0, 1, 0, 0, 0, 0, 0, -0, 0, 0, 1, 0, 0))]).toStrictEqual([0, 1, 0, 0, 1]);
-  });
-});
 
 describe("dropping doubled faces", () => {
   test("drops each triangle wound against a kept one on its corners, in every order of three corners", () => {

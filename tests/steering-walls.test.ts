@@ -14,6 +14,7 @@ import { TreeLayout, placeTrees, type PlacedTree } from "../src/tree-layout.js";
 import { WORLD_SEED } from "../src/world.js";
 import { METRE, newWallHit, standTree } from "../src/tree-shape.js";
 import { seededRandom } from "../src/world/random.js";
+import { headingDrive } from "./drive-fixtures.js";
 import { ell, openTrees } from "./tree-fixtures.js";
 
 const rock = (x: number, z: number, r: number): Obstacle => ({ kind: "rock", x, z, y: 0, r, env: new Float32Array(8) });
@@ -42,32 +43,66 @@ describe("the clearance kept from walls", () => {
   });
 });
 
+/**
+ * How far a head passes a ring of radius `ring` round (cx, cz) the better of two ways, worked from the
+ * circle's geometry: going straight on, how far its line ahead misses the ring (its distance from the
+ * centre where the centre is behind it); turning away from the centre's side round a circle of radius
+ * 0.75 times the legs' most push of 1.25, how far that circle misses it.
+ */
+function ringMargin(x: number, z: number, heading: number, cx: number, cz: number, ring: number): number {
+  const hx = Math.sin(heading), hz = Math.cos(heading), dx = cx - x, dz = cz - z, across = dx * hz - dz * hx, wide = 0.75 * 1.25;
+  const line = (dx * hx + dz * hz > 0 ? Math.abs(across) : Math.hypot(dx, dz)) - ring;
+  // the away circle's centre stands `wide` to the side of the head the ring's centre is not
+  const side = across > 0 ? -1 : 1, ax = x + side * wide * hz, az = z - side * wide * hx;
+  return Math.max(line, Math.hypot(cx - ax, cz - az) - ring - wide);
+}
+
+/** The margin under which a ring may bound a head's turn, as steering-rings.test.ts works it: 1.25 times the driven dash of 5.2, plus 0.75 times 1.25 times the creep turn of 0.15, over a 60th of an own second, and 0.05 over that. */
+const RING_FREE = (1.25 * 5.2 + 0.75 * 1.25 * 0.15) / 60 + 0.05;
+
 describe("a wall ahead", () => {
   test("is steered from as a boulder standing where its wide circle does, by the player and the autopilot", () => {
+    // test claim adcddc04 on board task 389b1076, upheld: the autopilot steers from the wall as from the
+    // boulder everywhere. The player climbs walls, so its turn equals the boulder's only where the
+    // boulder's ring bounds nothing, its margin RING_FREE or more; elsewhere the boulder, an obstacle
+    // the player is kept out of, turns it the more away from the circle's centre
     const next = seededRandom(41), hit = newWallHit();
-    let turned = 0, tried = 0;
-    while (tried < 300) {
-      // a head somewhere round the L, outside the clearance and within 6 of it, facing anywhere
+    let turned = 0, tried = 0, free = 0, bounded = 0;
+    while (tried < 500) {
+      // a head somewhere round the L, outside the clearance and within 6 of it, facing anywhere; the
+      // last 200 within 0.3 of it, where the boulder's ring bounds the player's turn
       const x = (next() * 2 - 1) * 100, z = (next() * 2 - 1) * 60, w = TREES.wall(x, z, true, hit);
-      if (w.dist < WALL_CLEARANCE || w.dist > WALL_CLEARANCE + 6) continue;
+      if (w.dist < WALL_CLEARANCE || w.dist > WALL_CLEARANCE + (tried < 300 ? 6 : 0.3)) continue;
       tried++;
       const heading = next() * 2 * Math.PI;
       const circle = rock(w.x - w.nx * WALL_CIRCLE, w.z - w.nz * WALL_CIRCLE, WALL_CIRCLE + WALL_CLEARANCE - CLEARANCE);
       for (const auto of [false, true]) {
         const walled = new Steering([], TREES, seededRandom(5)), rocked = new Steering([circle], OPEN, seededRandom(5));
-        for (const st of [walled, rocked]) { st.auto = auto; st.v = 2; st.drive = { heading: heading + 0.3, mag: 1 }; }
-        const turn = walled.turnRate(x, z, heading, 1, []);
-        expect(turn).toBeCloseTo(rocked.turnRate(x, z, heading, 1, []), 9);
+        for (const st of [walled, rocked]) { st.auto = auto; st.v = 2; st.drive = headingDrive(heading + 0.3, 1); }
+        const turn = walled.turnRate(x, z, heading, 1, []), boulder = rocked.turnRate(x, z, heading, 1, []);
+        if (auto || ringMargin(x, z, heading, circle.x, circle.z, circle.r + CLEARANCE) >= RING_FREE) {
+          expect(turn).toBeCloseTo(boulder, 9);
+          if (!auto) free++;
+        } else {
+          // the way of turning that takes the heading off the centre's bearing: turned a little that
+          // way, the angle between heading and bearing grows
+          const bearing = Math.atan2(circle.x - x, circle.z - z), off = (h: number): number => Math.abs(Math.atan2(Math.sin(h - bearing), Math.cos(h - bearing)));
+          const away = off(heading + 1e-6) > off(heading - 1e-6) ? 1 : -1;
+          expect(away * boulder).toBeGreaterThanOrEqual(away * turn - 1e-9);
+          bounded++;
+        }
         if (turn !== new Steering([], OPEN, seededRandom(5)).turnRate(x, z, heading, 1, [])) turned++;
       }
     }
-    // and near a wall it does change the turn
+    // and near a wall it does change the turn; both of the player's cases are met
     expect(turned).toBeGreaterThan(100);
+    expect(free).toBeGreaterThan(20);
+    expect(bounded).toBeGreaterThan(20);
   });
 
   test("is not there with no tree near", () => {
     const st = new Steering([], TREES, seededRandom(5)), open = new Steering([], OPEN, seededRandom(5));
-    for (const s of [st, open]) { s.v = 2; s.drive = { heading: 1, mag: 1 }; }
+    for (const s of [st, open]) { s.v = 2; s.drive = headingDrive(1, 1); }
     expect(st.turnRate(900, 900, 0, 1, [])).toBe(open.turnRate(900, 900, 0, 1, []));
   });
 });
@@ -76,7 +111,7 @@ describe("the hard limit", () => {
   test("puts a head inside a trunk's clearance back on it along its normal, sliding the heading along the bark", () => {
     const st = new Steering([], TREES, seededRandom(5)), hit = newWallHit();
     // 1 out from the box's -x face on its middle line, heading in (+x is heading pi / 2)
-    const pos = { x: -(HALF + 1), z: 0 };
+    const pos = { x: -(HALF + 1), y: 0, z: 0 };
     // the hit is reused by every query, so what it read before the push is copied out of it
     const before = TREES.wall(pos.x, pos.z, true, hit), { nx, nz, dist } = before, cx = before.x, cz = before.z;
     expect(dist).toBeLessThan(WALL_CLEARANCE);
@@ -105,9 +140,9 @@ describe("the hard limit", () => {
     // step out along -x until the wall is just past the clearance
     let x = -HALF;
     while (TREES.wall(x, 0, true, hit).dist < WALL_CLEARANCE + 1e-9) x -= 0.001;
-    const pos = { x, z: 0 };
+    const pos = { x, y: 0, z: 0 };
     expect(st.constrain(pos, 0.4, [])).toBe(0.4);
-    expect(pos).toStrictEqual({ x, z: 0 });
+    expect(pos).toStrictEqual({ x, y: 0, z: 0 });
     expect(st.wallContacts).toBe(0);
   });
 
@@ -124,7 +159,7 @@ describe("the hard limit", () => {
         // the clearance, kept only where that leaves it clear of every wall
         const a = next() * 2 * Math.PI, r = next() * t.shape.footprint * 1.1;
         const w = layout.wall(t.x + Math.sin(a) * r, t.z + Math.cos(a) * r, true, hit), off = WALL_CLEARANCE + next() * 0.5;
-        const pos = { x: w.x + w.nx * off, z: w.z + w.nz * off };
+        const pos = { x: w.x + w.nx * off, y: 0, z: w.z + w.nz * off };
         if (layout.wall(pos.x, pos.z, true, hit).dist < WALL_CLEARANCE) continue;
         // and one step from there, any way, that takes it inside the clearance
         const b = next() * 2 * Math.PI, s = next() * 0.5;
@@ -146,7 +181,7 @@ describe("the hard limit", () => {
     // 1 out from the box's -x face moved a world's width over, where a coordinate's ulp is 1.1e-13: one
     // push sets the head on the clearance, and the distance read back from it, rounded, is no push away
     const far = new TreeLayout([{ i: 0, j: 0, x: 990, y: 0, z: 0, shape: standTree(ell(), SCALE, 0) }]);
-    const st = new Steering([], far, seededRandom(5)), hit = newWallHit(), pos = { x: 990 - (HALF + 1), z: 0 };
+    const st = new Steering([], far, seededRandom(5)), hit = newWallHit(), pos = { x: 990 - (HALF + 1), y: 0, z: 0 };
     st.constrain(pos, Math.PI / 2, []);
     expect(st.wallContacts).toBe(1);
     expect(Math.abs(far.wall(pos.x, pos.z, true, hit).dist - WALL_CLEARANCE)).toBeLessThanOrEqual(WALL_ROUNDING);
@@ -157,7 +192,7 @@ describe("the hard limit", () => {
     for (let k = 0; k < 200; k++) {
       const st = new Steering([], TREES, seededRandom(5));
       // inside the clearance of both the box's +x face and the arm's +z face, near where they meet
-      const pos = { x: HALF + next() * 8, z: -0.02 * K + next() * WALL_CLEARANCE };
+      const pos = { x: HALF + next() * 8, y: 0, z: -0.02 * K + next() * WALL_CLEARANCE };
       st.constrain(pos, next() * 6, []);
       expect(TREES.wall(pos.x, pos.z, true, hit).dist).toBeGreaterThanOrEqual(WALL_CLEARANCE - 1e-6);
     }

@@ -10,7 +10,7 @@ import { TEMPO } from "../../src/centipede.js";
 import { COMPANIONS } from "../../src/flock.js";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
-import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP } from "../../src/steering.js";
+import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, climbing } from "../../src/steering.js";
 import { BrowserStore, STORE_KEY } from "../../src/store.js";
 import { angleDiff, at } from "../../src/util.js";
 import { makeGame } from "./page.js";
@@ -144,13 +144,19 @@ describe("catching butterflies", () => {
   });
 
   test("past the companion limit the longest-riding one is let go and flies off", () => {
-    const g = makeGame();
-    run(g, 0.5);
+    // from a start whose walk ahead stays on open ground (test claim ad6fae9b): from the origin's it
+    // meets a trunk and climbs it, out of reach of butterflies set at rest on the soil
+    const g = makeGame(undefined, { x: -150, z: 0, heading: 0 });
+    let climbed = 0;
+    const onFloor = (seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) { g.tick(DT); if (climbing(g.bug.trail.head)) climbed++; } };
+    onFloor(0.5);
     for (let k = 0; k < COMPANIONS + 1; k++) {
       placeAhead(g, 4, 0);
       g.stick.updatePosition(0, -1);
-      live(g, 3);
+      onFloor(3 / TEMPO);
     }
+    // the walk's premise: on the soil throughout
+    expect(climbed).toBe(0);
     // every placed one is caught, and any others the walk came across on the way
     expect(g.flock.caught).toBeGreaterThanOrEqual(COMPANIONS + 1);
     expect(g.flock.companions.length).toBe(COMPANIONS);

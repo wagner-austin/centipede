@@ -4,8 +4,8 @@
  * - each tree's girth against the sourced ancient-oak range the plan keeps as the scale target (the
  *   scans are not oaks or maples, so the species' height ranges no longer describe them);
  * - each tree's scale against the plan's chosen range;
- * - each trunk's cut, where the scan's own ground was removed, under the soil all round, so no gap
- *   shows at its foot.
+ * - each trunk's cut, where the scan's own ground was removed, closed by a skirt and floor and under
+ *   the soil all round, so no gap shows at its foot.
  *
  * Girth is read as a tape reads it (the Ancient Tree Inventory's "narrowest girth at or below 1.5m"):
  * the perimeter of the convex hull of the trunk's cross-section 200 units (1.5 m) above the soil at its
@@ -37,6 +37,20 @@ function part(geo: THREE.BufferGeometry, component: string): THREE.Mesh {
   mesh.userData["kind"] = PartKind.TrunkLow;
   return mesh;
 }
+
+/** Each corner of a tree's delivered triangles, in world coordinates, part by part. */
+function drawnCorners(meshes: readonly THREE.Mesh[]): THREE.Vector3[] {
+  const out: THREE.Vector3[] = [];
+  for (const m of meshes) {
+    m.updateWorldMatrix(true, false);
+    const pos = m.geometry.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+  }
+  return out;
+}
+
+/** The corners of each shipped scan's cut, as tests/climb/mesh-solid.test.ts counts them. */
+const CUT: Readonly<Record<string, number>> = { island_tree_01: 72, island_tree_02: 64 };
 
 /** Each edge of a tree's delivered triangles that only one triangle uses, its ends welded by position across parts. */
 function openEdges(meshes: readonly THREE.Mesh[]): [THREE.Vector3, THREE.Vector3][] {
@@ -106,12 +120,19 @@ describe("every tree of the world", () => {
       expect(t.shape.scale).toBeGreaterThanOrEqual(SCALE.lo);
       expect(t.shape.scale).toBeLessThan(SCALE.hi);
 
-      // the trunk's cut: the delivered surface is closed but where the scan's ground was removed, and
-      // every end of every edge left open there lies under the soil at its own point
-      const open = openEdges(inst.meshes);
-      expect(open.length, `${name} has no cut`).toBeGreaterThan(20);
-      for (const [a, b] of open) for (const q of [a, b]) {
-        expect(q.y, `${name} cut at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}`).toBeLessThan(terrainHeight(q.x, q.z));
+      // the trunk's cut, where the scan's own ground was removed: closeCut runs a skirt straight down
+      // from each of its corners to a floor across it, so the delivered surface is closed, and the
+      // floor's corners, all at the trunk's lowest drawn height, one under each of the cut's 72 or 64
+      // corners (tests/climb/mesh-solid.test.ts's count), lie under the soil at their own points, and
+      // so does the corner of the cut straight over each
+      expect(openEdges(inst.meshes), `${name} is open`).toStrictEqual([]);
+      const corners = drawnCorners(inst.meshes), low = corners.reduce((y, q) => Math.min(y, q.y), Infinity);
+      const floor = [...new Map(corners.filter(q => q.y === low).map(q => [`${q.x} ${q.z}`, q])).values()];
+      expect(floor.length, `${name} floor corners`).toBe(CUT[t.shape.scan.id]);
+      for (const f of floor) {
+        const cut = corners.filter(q => q.x === f.x && q.z === f.z && q.y > low).reduce((y, q) => Math.min(y, q.y), Infinity);
+        expect(cut, `${name} cut over ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`).toBeLessThan(terrainHeight(f.x, f.z));
+        expect(f.y, `${name} floor at ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`).toBeLessThan(cut);
       }
     }
   }, 600_000);

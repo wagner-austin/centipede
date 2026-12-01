@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { LEG, legScale } from "../../src/dimensions.js";
 import { duty, stride } from "../../src/gait.js";
-import { hipOf, poseLeg } from "../../src/leg-pose.js";
+import { UP, hipOf, poseLeg } from "../../src/leg-pose.js";
 import { measure } from "../../src/measure.js";
 import { newStats } from "../../src/stats.js";
 import { legAt, makeGame } from "./page.js";
@@ -47,7 +47,7 @@ test("a foot swinging under its hip from one side to the other keeps its leg out
     for (let frames = 0; leg.step.kind === "swinging" && frames < 200; frames++) {
       gait.update(DT, 0, 0, 0, 0, S, D, newStats());
       hipOf(body, i, side, leg.hip);
-      const dist = poseLeg(body, i, leg.hip, leg.foot, { knee: leg.knee, ankle: leg.ankle, out, tipEnd });
+      const dist = poseLeg(body, i, leg.hip, leg.foot, UP, UP, { knee: leg.knee, ankle: leg.ankle, out, tipEnd });
       measure(stats, body, [leg], null);
       if (dist < least - 1e-9) tight.push(`k ${k} leg ${i},${side}: ${dist.toFixed(4)} < ${least.toFixed(4)}`);
       // an ankle above the hip never has the femur pointing back away from it

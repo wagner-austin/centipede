@@ -16,6 +16,7 @@ import { buildModel } from "../../src/model.js";
 import { terrainHeight } from "../../src/terrain.js";
 import { TreeLayout } from "../../src/tree-layout.js";
 import { METRE, ROOT_SLOPE_MAX, buildScan, newWallHit, standTree } from "../../src/tree-shape.js";
+import { headingDrive } from "../drive-fixtures.js";
 import { ridgeMesh } from "../tree-fixtures.js";
 
 /** A cross of the walk, chosen where the soil is near level: the ridge's foot, and its soil height. */
@@ -45,7 +46,7 @@ describe("crossing a ridge of bark", () => {
     expect(ground.trees.wall(AT.x, AT.z + 2, true, newWallHit()).dist).toBeGreaterThan(0);
     const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: AT.x, z: AT.z - 20, heading: 0 });
     bug.steer.auto = false;
-    bug.steer.drive = { heading: 0, mag: 1 };
+    bug.steer.drive = headingDrive(0, 1);
     bug.steer.dash = dash;
     for (let k = 0; k < 1200; k++) bug.update(1 / 60);
     const s = bug.stats;

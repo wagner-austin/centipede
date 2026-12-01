@@ -15,7 +15,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { LEG, legScale } from "../src/dimensions.js";
-import { ankleRise, keepUnfolded, placeTarsus, unfoldedReach, type LegPose } from "../src/leg-pose.js";
+import { UP, ankleRise, keepUnfolded, placeTarsus, unfoldedReach, type LegPose } from "../src/leg-pose.js";
 import { seededRandom } from "../src/world/random.js";
 
 /** The share a landing may fold its leg to, as gait.ts's FOLD_LAND states it. */
@@ -42,7 +42,7 @@ function hipCos(i: number, d: number): number {
 /** The ankle placeTarsus stands on `foot`. */
 function ankleOn(i: number, hip: THREE.Vector3, foot: THREE.Vector3): THREE.Vector3 {
   const pose: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-  placeTarsus(i, hip, foot, pose);
+  placeTarsus(i, hip, foot, UP, pose);
   return pose.ankle;
 }
 
@@ -64,7 +64,7 @@ describe("a foot whose ankle lies nearer its hip than the limit", () => {
     expect(was).toBeLessThan(foldReach(0, 0));
     expect(hipCos(0, was)).toBeLessThan(-0.9);
     const before = foot.clone();
-    keepUnfolded(0, hip, foot, new THREE.Vector3(49.987, -0.028, 32.435), FOLD);
+    keepUnfolded(0, hip, foot, new THREE.Vector3(49.987, -0.028, 32.435), UP, FOLD);
     const now = ankleOn(0, hip, foot).distanceTo(hip);
     // the right angle lies farther out than the fold limit for this leg, so it is the one reached
     expect(now).toBeGreaterThan(foldReach(0, FOLD));
@@ -80,7 +80,7 @@ describe("a foot whose ankle lies nearer its hip than the limit", () => {
     const hip = new THREE.Vector3(0, 0.4, 0), foot = footUnder(3, hip, new THREE.Vector3(0.03, 0.3, 0.01));
     expect(ankleOn(3, hip, foot).y).toBeCloseTo(0.3, 12);
     expect(ankleOn(3, hip, foot).distanceTo(hip)).toBeLessThan(foldReach(3, FOLD));
-    keepUnfolded(3, hip, foot, new THREE.Vector3(1, 0, 0), FOLD);
+    keepUnfolded(3, hip, foot, new THREE.Vector3(1, 0, 0), UP, FOLD);
     const now = ankleOn(3, hip, foot).distanceTo(hip);
     expect(now).toBeCloseTo(foldReach(3, FOLD), 9);
     expect(hipCos(3, now)).toBeLessThan(0);
@@ -90,7 +90,7 @@ describe("a foot whose ankle lies nearer its hip than the limit", () => {
     // its ankle stands straight above it, 0.05 below the hip
     const hip = new THREE.Vector3(2, 0.3, -1), foot = new THREE.Vector3(2, 0.25 - ankleRise(6), -1), toward = new THREE.Vector3(5, 0, 3);
     expect(ankleOn(6, hip, foot).distanceTo(hip)).toBeCloseTo(0.05, 12);
-    keepUnfolded(6, hip, foot, toward, FOLD);
+    keepUnfolded(6, hip, foot, toward, UP, FOLD);
     expect(ankleOn(6, hip, foot).distanceTo(hip)).toBeCloseTo(foldReach(6, FOLD), 9);
     // (5, 3) lies along (3, 4) from the hip
     const gx = foot.x - hip.x, gz = foot.z - hip.z;
@@ -102,7 +102,7 @@ describe("a foot whose ankle lies nearer its hip than the limit", () => {
     const hip = new THREE.Vector3(2, 0.3, -1), foot = new THREE.Vector3(2, 0.6, -1), toward = new THREE.Vector3(2, 0, 4);
     // with no outward direction the ankle stands straight above the foot, already beyond the limit
     expect(ankleOn(6, hip, foot).distanceTo(hip)).toBeGreaterThan(unfoldedReach(6, 1, FOLD));
-    keepUnfolded(6, hip, foot, toward, FOLD);
+    keepUnfolded(6, hip, foot, toward, UP, FOLD);
     // now the tarsus leans in from a foot out toward +z, so its ankle stands straight above the hip
     const ankle = ankleOn(6, hip, foot);
     expect(Math.hypot(ankle.x - hip.x, ankle.z - hip.z)).toBeLessThan(1e-12);
@@ -127,7 +127,7 @@ describe("over generated hips and feet", () => {
       const was = ankleOn(i, hip, foot), above = was.y > hip.y, wasD = was.distanceTo(hip);
       // the limit: the fold limit, and for an ankle above the hip the femur at a right angle
       const short = wasD < foldReach(i, fold) - 1e-9 || (above && hipCos(i, wasD) < -1e-9);
-      keepUnfolded(i, hip, foot, new THREE.Vector3(hip.x + 1, 0, hip.z), fold);
+      keepUnfolded(i, hip, foot, new THREE.Vector3(hip.x + 1, 0, hip.z), UP, fold);
       expect(foot.y).toBe(before.y);
       // straight out along its own bearing from the hip, along the ground, never in
       const gx = foot.x - hip.x, gz = foot.z - hip.z;

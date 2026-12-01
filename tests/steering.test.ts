@@ -4,13 +4,16 @@
  * that keep the head out of rocks and off its own body, and the autopilot turning round when wedged.
  * Steering reads nothing but numbers, so it runs here without a browser.
  */
+import * as THREE from "three";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
-import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, Steering, slide } from "../src/steering.js";
-import type { Point2 } from "../src/trail.js";
+import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, Steering, slide, type Footing } from "../src/steering.js";
+import { SurfaceKind } from "../src/surface.js";
+import type { Point2, Point3 } from "../src/trail.js";
 import { angleDiff, at } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
+import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 const DT = 1 / 60;
@@ -56,7 +59,7 @@ describe("slide", () => {
 describe("the speed each driver asks for", () => {
   test("the player's full stick walks at DRIVEN_WALK times the base speed, rising 6.5 a second", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.drive = { heading: 0, mag: 1 };
+    st.auto = false; st.drive = headingDrive(0, 1);
     st.updateBehaviour(0.1, 0.1);
     expect(st.v).toBeCloseTo(0.65, 12);
     expect(st.state).toBe(Pace.Walk);
@@ -66,7 +69,7 @@ describe("the speed each driver asks for", () => {
 
   test("half a stick walks at half the speed, a dash at DRIVEN_DASH, and no stick stops at 9 a second", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.drive = { heading: 0, mag: 0.5 };
+    st.auto = false; st.drive = headingDrive(0, 0.5);
     ease(st, 2);
     expect(st.v).toBeCloseTo(BASE_SPEED * DRIVEN_WALK * 0.5, 12);
     st.dash = true;
@@ -81,7 +84,7 @@ describe("the speed each driver asks for", () => {
 
   test("reared up, it creeps at REAR_CREEP of the walk whatever is asked", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.drive = { heading: 0, mag: 1 }; st.dash = true; st.rearing = true;
+    st.auto = false; st.drive = headingDrive(0, 1); st.dash = true; st.rearing = true;
     ease(st, 3);
     expect(st.v).toBeCloseTo(BASE_SPEED * REAR_CREEP, 12);
   });
@@ -134,33 +137,33 @@ describe("the speed each driver asks for", () => {
 describe("the turn rate", () => {
   test("is never tighter than the legs follow: speed over 0.75 plus 0.15", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.drive = { heading: Math.PI / 2, mag: 1 };
+    st.auto = false; st.drive = headingDrive(Math.PI / 2, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(0.15, 12);
     st.v = 3;
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(3 / 0.75 + 0.15, 12);
     st.v = 0.6;
     // asked a quarter turn: 3.4 per radian, within the limit
-    st.drive = { heading: 0.2, mag: 1 };
+    st.drive = headingDrive(0.2, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(3.4 * 0.2, 12);
   });
 
   test("asked to turn right round, the player's turn commits to the side it last turned", () => {
     const st = new Steering([], OPEN, seededRandom(99));
     st.auto = false; st.v = 3;
-    st.drive = { heading: 0.5, mag: 1 };
+    st.drive = headingDrive(0.5, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeGreaterThan(0);
     // 3.0 to the left is the long way round, but it keeps turning right rather than dither
-    st.drive = { heading: -3.0, mag: 1 };
+    st.drive = headingDrive(-3.0, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(3 / 0.75 + 0.15, 12);
-    st.drive = { heading: -0.5, mag: 1 };
+    st.drive = headingDrive(-0.5, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeLessThan(0);
-    st.drive = { heading: 3.0, mag: 1 };
+    st.drive = headingDrive(3.0, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-(3 / 0.75 + 0.15), 12);
   });
 
   test("a boulder dead ahead bends the player's path to one side by the worked amount", () => {
     const st = new Steering([rock(0, 2, 0.5)], OPEN, seededRandom(99));
-    st.auto = false; st.v = 3; st.drive = { heading: 0, mag: 1 };
+    st.auto = false; st.v = 3; st.drive = headingDrive(0, 1);
     // distance 2, ring 0.5 + CLEARANCE, edge 0.84 of LOOK 2.2, straight ahead, a third of the autopilot's weight
     const edge = 2 - (0.5 + CLEARANCE), urgency = (1 - edge / 2.2) ** 2;
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-urgency * 4 * 0.3, 12);
@@ -168,13 +171,13 @@ describe("the turn rate", () => {
 
   test("a boulder behind or far off changes nothing, and neither does one under the head", () => {
     const st = new Steering([rock(0, -2, 0.5), rock(0, 9, 0.5), rock(0, 0, 0.5)], OPEN, seededRandom(99));
-    st.auto = false; st.v = 3; st.drive = { heading: 0, mag: 1 };
+    st.auto = false; st.v = 3; st.drive = headingDrive(0, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBe(0);
   });
 
   test("its own body's far segments ahead bend the player's path too", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.v = 3; st.drive = { heading: 0, mag: 1 };
+    st.auto = false; st.v = 3; st.drive = headingDrive(0, 1);
     const body: Point2[] = [...Array.from({ length: 6 }, () => ({ x: 0, z: -5 })), { x: 0.2, z: 1.5 }];
     expect(st.turnRate(0, 0, 0, 0, body)).toBeLessThan(0);
   });
@@ -201,7 +204,7 @@ function autoAdded(rocks: Obstacle[], body: Point2[]): number {
 /** The player's turn toward straight ahead with this rock, less with none: what it adds. */
 function playerAdded(r: Obstacle): number {
   const st = new Steering([r], OPEN, seededRandom(99)), bare = new Steering([], OPEN, seededRandom(99));
-  for (const s of [st, bare]) { s.auto = false; s.v = 100; s.drive = { heading: 0, mag: 1 }; }
+  for (const s of [st, bare]) { s.auto = false; s.v = 100; s.drive = headingDrive(0, 1); }
   return st.turnRate(0, 0, 0, 0, []) - bare.turnRate(0, 0, 0, 0, []);
 }
 
@@ -251,9 +254,35 @@ describe("the autopilot wedged", () => {
     }
     expect(st.escapes).toBe(1);
     expect(st.hugging).toBe(0);
-    // turning round: as hard as allowed, toward a heading about half a circle away
+    // turning round, toward a heading about half a circle away: the rock's ring of 0.5 + 0.66 lies
+    // 0.34 dead ahead, and even the tightest turn, a circle of 0.75 * 1.25 (the legs push up to 1.25
+    // times the speed asked), comes within hypot(0.9375, 1.5) - 0.9375 = 0.83 of the rock, 0.33
+    // inside the ring: so it turns at the whole limit, v / 0.75 + 0.15, past the turn round's own 3
+    // (board task 27d49884, claim 8f6be079)
     const turn = st.turnRate(0, 0, 0, t + DT, []);
-    expect(Math.abs(turn)).toBe(3);
+    expect(Math.abs(turn)).toBeCloseTo(st.v / 0.75 + 0.15, 12);
+    expect(Math.abs(turn)).toBeGreaterThan(3);
+  });
+
+  test("a wedge check begun on the floor starts again when the head goes onto bark, and is read there", () => {
+    // the head stands still throughout: 1.9 s on the floor, then on a trunk's face, where the body
+    // rides 0.1 over the floor point the check began from. Begun again on bark at 1.9, the check is
+    // read at 3.9, two seconds on: never against the floor's from 0, whose 0.1 would be under a
+    // quarter of the way and turn it round at 2
+    const st = new Steering([], OPEN, seededRandom(99));
+    const on: Footing = { head: { x: 0, y: 0.1, z: 0, nx: 1, ny: 0, nz: 0, kind: SurfaceKind.Bark }, fwd: new THREE.Vector3(0, 1, 0), overHead: (out) => out.set(0, 0.1, 0) };
+    const walk = (from: number, to: number): void => {
+      for (let k = Math.round(from / DT); k < Math.round(to / DT); k++) {
+        st.updateBehaviour(DT, (k + 1) * DT);
+        st.turnRate(0, 0, 0, (k + 1) * DT, []);
+      }
+    };
+    walk(0, 1.9);
+    st.bark = on;
+    walk(1.9, 2.2);
+    expect([st.escapes, st.hugging]).toStrictEqual([0, 0]);
+    walk(2.2, 4);
+    expect(st.escapes).toBe(1);
   });
 
   test("a head that walks on as far as it meant to is never taken for wedged", () => {
@@ -312,7 +341,7 @@ function roam(rocks: Obstacle[], spacing: number, seconds: number): { st: Steeri
   const period = 3 * spacing, half = period / 2;
   const wrap = (c: number): number => c > half ? -period : c < -half ? period : 0;
   let t = 0, h = 0;
-  const pos = { x: 0.5, z: 0.5 };
+  const pos = { x: 0.5, y: 0, z: 0.5 };
   for (let k = 0; k < Math.round(seconds / DT); k++) {
     t += DT;
     const v = st.updateBehaviour(DT, t);
@@ -360,7 +389,7 @@ describe("the autopilot among rocks", () => {
 describe("the hard limits", () => {
   test("a head inside a rock's clearance ring is put on the ring, sliding along it", () => {
     const st = new Steering([rock(0, 0, 1)], OPEN, seededRandom(99));
-    const pos = { x: 0, z: -0.5 };
+    const pos = { x: 0, y: 0, z: -0.5 };
     const h = st.constrain(pos, 0, []);
     expect(pos.x).toBe(0);
     expect(pos.z).toBeCloseTo(-(1 + CLEARANCE), 12);
@@ -371,8 +400,8 @@ describe("the hard limits", () => {
   test("a head the limits have just put on a ring, or off its body, is outside and not met again", () => {
     // pushed straight back along an axis, the head lands exactly on the ring and exactly 0.42 off the spine
     const st = new Steering([rock(0, 0, 1)], OPEN, seededRandom(99));
-    const body: Point2[] = [...Array.from({ length: 5 }, () => ({ x: 9, z: 9 })), { x: 5, z: 0.5 }];
-    const pos = { x: 0, z: -0.5 }, off = { x: 5, z: 0.2 };
+    const body: Point3[] = [...Array.from({ length: 5 }, () => ({ x: 9, y: 0, z: 9 })), { x: 5, y: 0, z: 0.5 }];
+    const pos = { x: 0, y: 0, z: -0.5 }, off = { x: 5, y: 0, z: 0.2 };
     st.constrain(pos, 0, []); st.constrain(off, 0, body);
     expect([st.contacts, st.selfContacts]).toStrictEqual([1, 1]);
     const ring = { ...pos }, spine = { ...off };
@@ -383,16 +412,16 @@ describe("the hard limits", () => {
 
   test("a head outside every ring is left where it is", () => {
     const st = new Steering([rock(5, 5, 1)], OPEN, seededRandom(99));
-    const pos = { x: 0, z: 0 };
+    const pos = { x: 0, y: 0, z: 0 };
     expect(st.constrain(pos, 0.4, [])).toBe(0.4);
-    expect(pos).toStrictEqual({ x: 0, z: 0 });
+    expect(pos).toStrictEqual({ x: 0, y: 0, z: 0 });
     expect(st.contacts).toBe(0);
   });
 
   test("a head on its own body, from the sixth segment back, is put 0.42 off that segment's spine", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    const body: Point2[] = [...Array.from({ length: 5 }, () => ({ x: 9, z: 9 })), { x: 0, z: 0.2 }];
-    const pos = { x: 0, z: 0 };
+    const body: Point3[] = [...Array.from({ length: 5 }, () => ({ x: 9, y: 0, z: 9 })), { x: 0, y: 0, z: 0.2 }];
+    const pos = { x: 0, y: 0, z: 0 };
     st.constrain(pos, 0, body);
     expect(pos.x).toBe(0);
     expect(pos.z).toBeCloseTo(0.2 - 0.42, 12);
@@ -401,10 +430,10 @@ describe("the hard limits", () => {
 
   test("a head exactly on a segment's spine has no way out to be pushed, and is left", () => {
     const st = new Steering([], OPEN, seededRandom(99));
-    const body: Point2[] = [...Array.from({ length: 5 }, () => ({ x: 9, z: 9 })), { x: 1, z: 1 }];
-    const pos = { x: 1, z: 1 };
+    const body: Point3[] = [...Array.from({ length: 5 }, () => ({ x: 9, y: 0, z: 9 })), { x: 1, y: 0, z: 1 }];
+    const pos = { x: 1, y: 0, z: 1 };
     st.constrain(pos, 0, body);
-    expect(pos).toStrictEqual({ x: 1, z: 1 });
+    expect(pos).toStrictEqual({ x: 1, y: 0, z: 1 });
     expect(st.selfContacts).toBe(0);
   });
 
@@ -413,7 +442,7 @@ describe("the hard limits", () => {
     const st = new Steering([rock(0, 0, 1)], OPEN, seededRandom(99));
     for (let k = 0; k < 300; k++) {
       const a = next() * 2 * Math.PI, d = 0.01 + next() * 3;
-      const pos = { x: Math.cos(a) * d, z: Math.sin(a) * d };
+      const pos = { x: Math.cos(a) * d, y: 0, z: Math.sin(a) * d };
       st.constrain(pos, next() * 6, []);
       expect(Math.hypot(pos.x, pos.z)).toBeGreaterThanOrEqual(1 + CLEARANCE - 1e-12);
     }

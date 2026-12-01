@@ -27,32 +27,41 @@ export function adjacent(x: number, up: boolean): number {
   return out;
 }
 
+/** How many neighbouring lines exactlyAcross tries, and how far apart across one another they lie. */
+export const LINES = 400, LINE_GAP = 1e-7;
+
 /**
- * The double c from lo toward hi at which g(c) equals want exactly, g crossing want once between
- * them: bisected down to neighbouring doubles, then the 40 doubles each side of the crossing tried.
+ * A line and the double along it at which a quantity equals a limit exactly. A limit one line meets
+ * between two doubles, as it mostly does, is met exactly on some line beside it: from w 0, LINES lines
+ * LINE_GAP apart across are tried, and the first on which line(w) crosses want at a double giving want
+ * itself is taken (board task 389b1076, claims 42f0456e, 3af0e5da and 64af1cb9). The line is chosen by
+ * the quantity alone, never by what a test then asks of the point.
  *
  * Args:
- *   g ((c: number) => number): the quantity at c.
- *   lo (number): one end, where g is on one side of want.
- *   hi (number): the other end, where g is on the other.
+ *   line ((w: number) => (c: number) => number): the quantity at c along the line w across.
+ *   lo (number): one end, where each line's quantity is on one side of want.
+ *   hi (number): the other end, where it is on the other.
  *   want (number): the limit.
  *
  * Returns:
- *   number: c with g(c) === want.
+ *   { w: number; c: number }: the line, and c with line(w)(c) === want.
  *
  * Raises:
- *   Error: NOT_BRACKETED when g(lo) and g(hi) lie on the same side of want, and NO_EXACT_DOUBLE when
- *     no double near the crossing gives want itself.
+ *   Error: NOT_BRACKETED when a line's quantity at lo and at hi lie on the same side of want, and
+ *     NO_EXACT_LINE when no double near the crossing on any of the lines gives want itself.
  */
-export function exactly(g: (c: number) => number, lo: number, hi: number, want: number): number {
-  const c = crossing(g, lo, hi, want);
-  if (c === undefined) throw new Error(`NO_EXACT_DOUBLE: none between ${lo} and ${hi} gives ${want}`);
-  return c;
+export function exactlyAcross(line: (w: number) => (c: number) => number, lo: number, hi: number, want: number): { w: number; c: number } {
+  for (let k = 0; k < LINES; k++) {
+    const w = k * LINE_GAP, c = crossing(line(w), lo, hi, want);
+    if (c !== undefined) return { w, c };
+  }
+  throw new Error(`NO_EXACT_LINE: none of ${String(LINES)} lines ${String(LINE_GAP)} apart gives ${String(want)} between ${String(lo)} and ${String(hi)}`);
 }
 
 /**
- * As exactly, but undefined when no double near the crossing gives want itself, for a search that
- * then tries a neighbouring line.
+ * The double c from lo toward hi at which g(c) equals want exactly, g crossing want once between
+ * them: bisected down to neighbouring doubles, then the 40 doubles each side of the crossing tried;
+ * undefined when none of them gives want itself, and exactlyAcross tries a neighbouring line.
  *
  * Args:
  *   g ((c: number) => number): the quantity at c.
@@ -66,7 +75,7 @@ export function exactly(g: (c: number) => number, lo: number, hi: number, want: 
  * Raises:
  *   Error: NOT_BRACKETED when g(lo) and g(hi) lie on the same side of want.
  */
-export function crossing(g: (c: number) => number, lo: number, hi: number, want: number): number | undefined {
+function crossing(g: (c: number) => number, lo: number, hi: number, want: number): number | undefined {
   const below = g(lo) < want;
   if (below === g(hi) < want) throw new Error(`NOT_BRACKETED: g(${lo}) = ${g(lo)} and g(${hi}) = ${g(hi)} against ${want}`);
   let a = lo, b = hi;

@@ -1,7 +1,9 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HeldKeys } from "../src/client/held-keys.js";
 import { AnalogJoystick } from "../src/overlay/AnalogJoystick.js";
-import { screenPush, worldWish } from "../src/input.js";
+import { cameraWish, screenPush, type PushCamera } from "../src/input.js";
+import { wishAlong } from "../src/steering.js";
 
 describe("movement", () => {
   it("samples a quick tap once and a held key continuously without replaying a released press", () => {
@@ -66,21 +68,39 @@ describe("movement", () => {
     held.down("w"); held.down("d");
     expect(screenPush(stick, held)).toEqual({ x: 1, y: -1, mag: 1 });
     held.releaseAll(); stick.release();
-    expect(worldWish(null, 1)).toBeNull();
+    expect(cameraWish(null, orbit(1))).toBeNull();
   });
 
-  it("rotates screen directions with the camera without changing their magnitude", () => {
+  it("hands the steering the push and the camera's frame as they are", () => {
+    const camera = orbit(0.7), wish = cameraWish({ x: 0.25, y: -0.5, mag: 0.6 }, camera);
+    if (wish === null) throw new Error("TEST_WISH_MISSING");
+    expect(wish).toStrictEqual({ x: 0.25, y: -0.5, mag: 0.6, up: { x: 0, y: 1, z: 0 }, ahead: { x: -Math.sin(0.7), y: 0, z: -Math.cos(0.7) } });
+  });
+
+  it("on the floor, rotates screen directions with the camera without changing their magnitude", () => {
     // Independent reference: add the camera yaw to the screen vector's polar angle.
+    const n = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3();
     for (let yaw = -6; yaw <= 6; yaw += 0.25) {
       for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1]]) {
         if (x === undefined || y === undefined) throw new Error("TEST_VECTOR_MISSING");
-        const wish = worldWish({ x, y, mag: 0.4 }, yaw);
+        const wish = cameraWish({ x, y, mag: 0.4 }, orbit(yaw));
         if (wish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(wish, n, along);
         const angle = Math.atan2(x, y) + yaw;
-        expect(Math.sin(wish.heading)).toBeCloseTo(Math.sin(angle), 12);
-        expect(Math.cos(wish.heading)).toBeCloseTo(Math.cos(angle), 12);
+        // level exactly (+ 0 reads a negative zero as zero)
+        expect(along.y + 0).toBe(0);
+        expect(along.x).toBeCloseTo(Math.sin(angle), 12);
+        expect(along.z).toBeCloseTo(Math.cos(angle), 12);
         expect(wish.mag).toBe(0.4);
       }
     }
   });
 });
+
+/**
+ * A camera on the floor's orbit at yaw az, worked by hand: its frame is the world's, up +y, and it
+ * stands out along (sin az, cos az) from what it looks at, so its level way ahead is back along that.
+ */
+function orbit(az: number): PushCamera {
+  return { up: new THREE.Vector3(0, 1, 0), ahead: out => out.set(-Math.sin(az), 0, -Math.cos(az)) };
+}

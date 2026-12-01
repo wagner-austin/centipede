@@ -15,13 +15,13 @@ import { describe, expect, test } from "vitest";
 import { LEG, legScale, segS } from "../../src/dimensions.js";
 import { duty, stride, type Gait, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
-import { hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
+import { UP, hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
 import { newPose, poseMatrix } from "../../src/trail.js";
 import type { Obstacle } from "../../src/rocks.js";
 import { newStats, type BugStats } from "../../src/stats.js";
 import { seededRandom } from "../../src/world/random.js";
 import { BERTH, boulderBeside } from "./boulders.js";
-import { crossing, exactly } from "./doubles.js";
+import { exactlyAcross } from "./doubles.js";
 import { legAt, makeGame } from "./page.js";
 
 const DT = 1 / 60;
@@ -57,10 +57,14 @@ const stepOf = (leg: Leg): Leg["step"] => leg.step;
 /** A point stood on the ground at (x, z). */
 const onGround = (g: Game, x: number, z: number): THREE.Vector3 => new THREE.Vector3(x, g.world.ground.surface(x, z) + 0.004, z);
 
-/** The foot at distance d from the hip along the horizontal unit direction u, stood on the ground. */
-function along(g: Game, hip: THREE.Vector3, u: THREE.Vector3, d: number): THREE.Vector3 {
-  return onGround(g, hip.x + u.x * d, hip.z + u.z * d);
+/** The foot d from the hip along the horizontal unit direction u and w across it (to u's left), stood on the ground. */
+function along(g: Game, hip: THREE.Vector3, u: THREE.Vector3, d: number, w: number): THREE.Vector3 {
+  return onGround(g, hip.x + u.x * d - u.z * w, hip.z + u.z * d + u.x * w);
 }
+
+/** A leg's reach at a foot d out from its hip along u, on the line w across it: exactlyAcross's quantity. */
+const reachAlong = (g: Game, gait: Gait, leg: Leg, hip: THREE.Vector3, u: THREE.Vector3) =>
+  (w: number) => (d: number): number => gait.reach(leg, along(g, hip, u, d, w));
 
 /** The horizontal unit direction from the leg's hip through its neutral spot: straight out along the leg. */
 function outward(g: Game, leg: Leg): { hip: THREE.Vector3; u: THREE.Vector3 } {
@@ -82,10 +86,10 @@ describe("a planted foot", () => {
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), rnd = seededRandom(23);
     // boulders round the leg, near enough that the neutral spot is pushed about their edges, one of
     // them over the neutral spot itself
-    boulderBeside(g, leg, along(g, hip, u, 1), 0.55, 0.35, 0.3);
+    boulderBeside(g, leg, along(g, hip, u, 1, 0), 0.55, 0.35, 0.3);
     for (const turn of [0.9, -0.8]) {
       const c = Math.cos(turn), s = Math.sin(turn);
-      boulderBeside(g, leg, along(g, hip, new THREE.Vector3(u.x * c - u.z * s, 0, u.x * s + u.z * c), 1), 0.4 + rnd() * 0.4, 0.15 + rnd() * 0.2, 0.3);
+      boulderBeside(g, leg, along(g, hip, new THREE.Vector3(u.x * c - u.z * s, 0, u.x * s + u.z * c), 1, 0), 0.4 + rnd() * 0.4, 0.15 + rnd() * 0.2, 0.3);
     }
     const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3());
     let standing = 0, farStanding = 0, stepping = 0;
@@ -137,13 +141,13 @@ describe("a planted foot", () => {
   test("at exactly 0.995 of its reach stands, and stretched past it steps early", () => {
     const { g, gait, S, D } = still();
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg);
-    const reachAt = (d: number): number => gait.reach(leg, along(g, hip, u, d));
-    const edge = exactly(reachAt, 0.3, 4, STRAIN);
-    // straight out along the leg its foot is not left behind, so the reach alone decides
-    const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3()), foot = along(g, hip, u, edge);
+    // straight out along the leg, or on the first line beside it where a double meets the strain exactly
+    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, STRAIN);
+    // out along the leg its foot is not left behind, so the reach alone decides
+    const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3()), foot = along(g, hip, u, edge, w);
     expect(Math.hypot(foot.x - n.x, foot.z - n.z)).toBeLessThan(leftLimit(S) - 0.02);
     expect(stepsFrom(gait, leg, foot, S, D)).toStrictEqual({ steps: false, forced: 0 });
-    expect(stepsFrom(gait, leg, along(g, hip, u, edge * (1 + 1e-6)), S, D)).toStrictEqual({ steps: true, forced: 1 });
+    expect(stepsFrom(gait, leg, along(g, hip, u, edge * (1 + 1e-6), w), S, D)).toStrictEqual({ steps: true, forced: 1 });
   });
 
   test("of a new centipede was set down in the first step cycle, and steps when its phase runs a whole cycle in one frame", () => {
@@ -170,9 +174,9 @@ describe("a foot's reach", () => {
     const { g, gait } = still();
     for (const leg of [legAt(g, 0, -1), legAt(g, 8, 1), legAt(g, 13, 1)]) {
       const { hip, u } = outward(g, leg);
-      const whole = exactly(d => gait.reach(leg, along(g, hip, u, d)), 0.3, 4, 1);
+      const { w, c: whole } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, 1);
       const t: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-      placeTarsus(leg.i, hip, along(g, hip, u, whole), t);
+      placeTarsus(leg.i, hip, along(g, hip, u, whole, w), UP, t);
       expect(t.ankle.distanceTo(hip) / (AERIAL_REACH * (LEG.femur + LEG.tibia) * legScale(leg.i))).toBeCloseTo(1, 12);
     }
   });
@@ -182,10 +186,10 @@ describe("a foothold", () => {
   test("is one at exactly the strain reach and none past it", () => {
     const { g, gait } = still();
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg);
-    const edge = exactly(d => gait.reach(leg, along(g, hip, u, d)), 0.3, 4, STRAIN);
-    expect(gait.standable(leg, along(g, hip, u, edge * 0.99))).toBe(true);
-    expect(gait.standable(leg, along(g, hip, u, edge))).toBe(true);
-    const past = along(g, hip, u, edge * (1 + 1e-6));
+    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, STRAIN);
+    expect(gait.standable(leg, along(g, hip, u, edge * 0.99, w))).toBe(true);
+    expect(gait.standable(leg, along(g, hip, u, edge, w))).toBe(true);
+    const past = along(g, hip, u, edge * (1 + 1e-6), w);
     expect(gait.reach(leg, past)).toBeGreaterThan(STRAIN);
     expect(gait.standable(leg, past)).toBe(false);
   });
@@ -195,25 +199,19 @@ describe("a foothold", () => {
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), ls = legScale(leg.i);
     const a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
     const pose: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-    // the foot d out along the leg and w across it
-    const footAt = (d: number, w: number): THREE.Vector3 => onGround(g, hip.x + u.x * d - u.z * w, hip.z + u.z * d + u.x * w);
-    const foldAt = (w: number) => (d: number): number => (poseLeg(g.bug.body, leg.i, hip, footAt(d, w), pose) - folded) / (a + b - folded);
+    const foldAt = (w: number) => (d: number): number => (poseLeg(g.bug.body, leg.i, hip, along(g, hip, u, d, w), UP, UP, pose) - folded) / (a + b - folded);
     // out along the leg the fold tightens to nothing about a third of the way out, then opens again:
     // the limit is where it opens past a tenth. A step of one double along a line moves the fold by
-    // several doubles of a tenth, so lines a ten-millionth apart are tried until one meets it exactly
-    const hit = Array.from({ length: 400 }, (_, k) => k * 1e-7)
-      .map(w => ({ w, d: crossing(foldAt(w), 0.35, 1.2, FOLD) }))
-      .find(h => h.d !== undefined);
-    if (hit?.d === undefined) throw new Error("no line meets the fold limit exactly");
-    const { w, d: edge } = hit;
+    // several doubles of a tenth, so neighbouring lines are tried until one meets it exactly
+    const { w, c: edge } = exactlyAcross(foldAt, 0.35, 1.2, FOLD);
     // two thousandths of a unit either side of the fold limit, which open and tighten the fold by about
     // a thousandth of the way, and at it
     const loosen = edge + 2e-3, tighten = edge - 2e-3;
     expect(foldAt(w)(loosen) - FOLD).toBeGreaterThan(5e-4);
     expect(FOLD - foldAt(w)(tighten)).toBeGreaterThan(5e-4);
-    expect(gait.standable(leg, footAt(loosen, w))).toBe(true);
-    expect(gait.standable(leg, footAt(edge, w))).toBe(true);
-    expect(gait.standable(leg, footAt(tighten, w))).toBe(false);
+    expect(gait.standable(leg, along(g, hip, u, loosen, w))).toBe(true);
+    expect(gait.standable(leg, along(g, hip, u, edge, w))).toBe(true);
+    expect(gait.standable(leg, along(g, hip, u, tighten, w))).toBe(false);
   });
 });
 
@@ -221,7 +219,7 @@ describe("a foothold", () => {
  * A leg whose foot is set down at `foot` now, as its segment goes on along its path: where its hip will
  * be once the segment has gone `ahead`, worked from the trail; whether the leg drawn from there to the
  * foot is inside anything; how far its hip is from its ankle there, as a share of femur and tibia laid
- * straight; and a thin stem, taller than the leg, stood under the middle of its tibia there.
+ * straight; and a stem, taller than the leg, that the leg meets there however its knee is turned.
  */
 function riding(g: Game, leg: Leg, foot: THREE.Vector3): {
   inside: (ahead: number) => boolean; stretch: (ahead: number) => number; stemUnder: (ahead: number) => void;
@@ -231,7 +229,7 @@ function riding(g: Game, leg: Leg, foot: THREE.Vector3): {
     hipOn(poseMatrix(body.trail.pose(segS(leg.i) - ahead, newPose()), new THREE.Matrix4(), new THREE.Quaternion()), leg.i, leg.side, new THREE.Vector3());
   const posed = (hip: THREE.Vector3): LegPose => {
     const pose: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-    poseLeg(body, leg.i, hip, foot, pose);
+    poseLeg(body, leg.i, hip, foot, UP, UP, pose);
     return pose;
   };
   const inside = (ahead: number): boolean => {
@@ -243,9 +241,13 @@ function riding(g: Game, leg: Leg, foot: THREE.Vector3): {
     return hip.distanceTo(p.ankle) / ((LEG.femur + LEG.tibia) * legScale(leg.i));
   };
   const stemUnder = (ahead: number): void => {
-    const m = posed(hipAt(ahead)), at = new THREE.Vector3().lerpVectors(m.knee, m.ankle, 0.5);
+    // claims 0551274c and 2479b951, upheld: a knee turned about hip-to-ankle passes round a thin stem,
+    // but every turn carries the femur's 0.35 sample round one circle about that line; the stem stands
+    // on the line there, half again as wide as the circle
+    const hip = hipAt(ahead), m = posed(hip), d = new THREE.Vector3().subVectors(m.ankle, hip).normalize(), femur = new THREE.Vector3().subVectors(m.knee, hip);
+    const along = femur.dot(d), round = femur.addScaledVector(d, -along).length(), at = hip.clone().addScaledVector(d, 0.35 * along);
     const ground = g.world.ground.surface(at.x, at.z);
-    const stem: Obstacle = { kind: "stem", x: at.x, z: at.z, y: ground, r: 0.05, env: new Float32Array(8).fill(at.y - ground + 0.3) };
+    const stem: Obstacle = { kind: "stem", x: at.x, z: at.z, y: ground, r: 1.5 * 0.35 * round, env: new Float32Array(8).fill(hip.y - ground + 1) };
     g.world.rocks.push(stem);
     body.findNearRocks();
   };
@@ -263,9 +265,8 @@ describe("a landing spot", () => {
     expect(ride.inside(0)).toBe(false);
     expect(ride.inside(S * D)).toBe(false);
     expect(ride.inside((S * D) / 2)).toBe(true);
-    const got = new THREE.Vector3();
-    gait.landingSpot(leg, 0, S, D, got);
-    expect(got.distanceTo(own)).toBeGreaterThan(0.1);
+    // the hip's own path passes it, so no spot along the body is a foothold either
+    expect(gait.landingSpot(leg, 0, S, D, new THREE.Vector3())).toBe(false);
   });
 
   test("is kept where the leg would sweep through a stem only after its lift-off, its whole stance clear and within reach", () => {
@@ -386,7 +387,7 @@ describe("a swinging foot", () => {
     const { g, gait, S, D } = still();
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), start = leg.p, end = leg.p + 0.34;
     // lifted three units out along the leg, far past anything femur and tibia reach
-    leg.lift.copy(along(g, hip, u, 3));
+    leg.lift.copy(along(g, hip, u, 3, 0));
     leg.step = { kind: "swinging", start, end };
     stepStill(gait, S, D);
     // where the swing's path put the foot before any pull: a tenth of the way to its landing, still past reach
@@ -410,7 +411,7 @@ describe("a swinging foot", () => {
     const far = new THREE.Vector3(u.x * c - u.z * s, 0, u.x * s + u.z * c);
     const swingFrom = (): void => {
       leg.p = start;
-      leg.lift.copy(along(g, hip, far, 3));
+      leg.lift.copy(along(g, hip, far, 3, 0));
       leg.foot.copy(leg.lift);
       leg.step = { kind: "swinging", start, end };
       stepStill(gait, S, D);
@@ -450,7 +451,7 @@ describe("a raised leg", () => {
   function ankleOf(g: Game, leg: Leg): { hip: THREE.Vector3; ankle: THREE.Vector3 } {
     const hip = hipOf(g.bug.body, leg.i, leg.side, new THREE.Vector3());
     const t: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-    placeTarsus(leg.i, hip, leg.foot, t);
+    placeTarsus(leg.i, hip, leg.foot, UP, t);
     return { hip, ankle: t.ankle };
   }
 

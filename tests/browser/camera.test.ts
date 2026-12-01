@@ -26,7 +26,7 @@ function placed(ground: Ground, az: number, dist: number): THREE.PerspectiveCame
   cam.el = 0;
   cam.az = az;
   cam.dist = dist;
-  cam.update(1 / 60, cam.target);
+  cam.update(1 / 60, cam.target, cam.up);
   return camera;
 }
 

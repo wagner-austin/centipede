@@ -18,7 +18,7 @@ const GAP = 1 / 64;
 /** Whether the stretch from a to b clears the rock. */
 function clears(a: THREE.Vector3, b: THREE.Vector3): boolean {
   const d = b.clone().sub(a);
-  return rockClears(ROCK, a, d.clone().normalize(), d.length(), GAP);
+  return rockClears(ROCK, a, d.clone().normalize(), d.length(), GAP, 0);
 }
 
 /** Both ways along the stretch from a to b. */
@@ -75,37 +75,37 @@ describe("a stretch over the rock", () => {
 
   test("standing upright, exactly its gap above the top, is clear, and the least bit lower is not", () => {
     // at radius 0.125, ring 0: 0.5 + 1/64 = 0.515625
-    expect(rockClears(ROCK, v(0.125, 0.515625, 0), v(0, 1, 0), 0.25, GAP)).toBe(true);
-    expect(rockClears(ROCK, v(0.125, 0.515625 - 2 ** -20, 0), v(0, 1, 0), 0.25, GAP)).toBe(false);
+    expect(rockClears(ROCK, v(0.125, 0.515625, 0), v(0, 1, 0), 0.25, GAP, 0)).toBe(true);
+    expect(rockClears(ROCK, v(0.125, 0.515625 - 2 ** -20, 0), v(0, 1, 0), 0.25, GAP, 0)).toBe(false);
   });
 
   test("standing upright on a ring's edge is judged as over the ring inside, as running along or off it is", () => {
     // Codex's review of e68af7b: at radius 0.75, the edge of rings 2 and 3, upright for 0.1 at 0.2,
     // which clears ring 3 (0.140625) but not ring 2 (0.265625)
-    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(0, 1, 0), 0.1, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(1, 0, 0), 0.1, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(0.75, 0.27, 0), v(0, 1, 0), 0.1, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(1, 0, 0), 0.1, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(0.75, 0.27, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(true);
   });
 
   test("standing upright on the centre is judged over the middle ring, and on the footprint's edge over the outermost", () => {
-    expect(rockClears(ROCK, v(0, 0.515625, 0), v(0, 1, 0), 0.1, GAP)).toBe(true);
-    expect(rockClears(ROCK, v(0, 0.515625 - 2 ** -20, 0), v(0, 1, 0), 0.1, GAP)).toBe(false);
+    expect(rockClears(ROCK, v(0, 0.515625, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(true);
+    expect(rockClears(ROCK, v(0, 0.515625 - 2 ** -20, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(false);
     // radius 1 exactly: ring 3's 0.140625; any further out, nothing
-    expect(rockClears(ROCK, v(1, 0.13, 0), v(0, 1, 0), 0.1, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(1, 0.15, 0), v(0, 1, 0), 0.1, GAP)).toBe(true);
-    expect(rockClears(ROCK, v(1 + 2 ** -20, -1, 0), v(0, 1, 0), 0.1, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(1, 0.13, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(1, 0.15, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(true);
+    expect(rockClears(ROCK, v(1 + 2 ** -20, -1, 0), v(0, 1, 0), 0.1, GAP, 0)).toBe(true);
   });
 
   test("starting on a ring's edge and running out of it is judged as over the ring inside", () => {
     // from radius 0.75 out along +x at 0.2: over ring 3 (0.140625) but on ring 2's edge (0.265625)
-    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(1, 0, 0), 0.5, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(0.75, 0.27, 0), v(1, 0, 0), 0.5, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(0.75, 0.2, 0), v(1, 0, 0), 0.5, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(0.75, 0.27, 0), v(1, 0, 0), 0.5, GAP, 0)).toBe(true);
   });
 
   test("ending on a ring's edge from outside it is judged as over the ring inside", () => {
     // from radius 1 in along -x for 0.25 at 0.2: over ring 3, ending on ring 2's edge
-    expect(rockClears(ROCK, v(1, 0.2, 0), v(-1, 0, 0), 0.25, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(1, 0.27, 0), v(-1, 0, 0), 0.25, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(1, 0.2, 0), v(-1, 0, 0), 0.25, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(1, 0.27, 0), v(-1, 0, 0), 0.25, GAP, 0)).toBe(true);
   });
 
   test("level across the middle exactly its gap above the top ring is clear, and the least bit lower is not", () => {
@@ -122,9 +122,9 @@ describe("a stretch over the rock", () => {
   });
 
   test("of no length, it is judged at its one point", () => {
-    expect(rockClears(ROCK, v(0.125, 0.4, 0), v(1, 0, 0), 0, GAP)).toBe(false);
-    expect(rockClears(ROCK, v(0.125, 0.52, 0), v(1, 0, 0), 0, GAP)).toBe(true);
-    expect(rockClears(ROCK, v(1.5, -1, 0), v(1, 0, 0), 0, GAP)).toBe(true);
+    expect(rockClears(ROCK, v(0.125, 0.4, 0), v(1, 0, 0), 0, GAP, 0)).toBe(false);
+    expect(rockClears(ROCK, v(0.125, 0.52, 0), v(1, 0, 0), 0, GAP, 0)).toBe(true);
+    expect(rockClears(ROCK, v(1.5, -1, 0), v(1, 0, 0), 0, GAP, 0)).toBe(true);
   });
 });
 
@@ -166,9 +166,9 @@ describe("any rock and any stretch", () => {
       const steep = i % 10 === 0 ? v(0, i % 20 === 0 ? 1 : -1, 0) : v(2 * rng() - 1, (2 * rng() - 1) * (i % 2 === 0 ? 0.1 : 1), 2 * rng() - 1);
       const d = steep.normalize(), len = 3 * rng(), gap = 0.05 * rng();
       const want = planClears(rock, p, d, len, gap);
-      expect(rockClears(rock, p, d, len, gap)).toBe(want);
+      expect(rockClears(rock, p, d, len, gap, 0)).toBe(want);
       const end = p.clone().addScaledVector(d, len);
-      expect(rockClears(rock, end, d.clone().negate(), len, gap)).toBe(want);
+      expect(rockClears(rock, end, d.clone().negate(), len, gap, 0)).toBe(want);
       if (want) clear++; else notClear++;
     }
     // both answers are common, so neither is given everywhere

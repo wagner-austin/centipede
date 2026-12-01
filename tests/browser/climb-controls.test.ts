@@ -1,0 +1,110 @@
+/**
+ * The player's controls on the bark (board task 389b1076, A3), through a real Game's own loop: four
+ * ticks of 1/60 s and a drawn frame of their length, as the page's loop runs, so the camera's frame
+ * follows the body onto the trunk and every push is made in it (decision b811500b). The keys climb the
+ * trunk ahead of the start and come back down it; the camera orbited round the body on the trunk
+ * stays out of the wood and a push still runs where it shows; and a stick let go on the trunk hands
+ * the walk to the autopilot there, which keeps it whole.
+ */
+import * as THREE from "three";
+import { expect, test } from "vitest";
+import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
+import { cameraWish } from "../../src/input.js";
+import { climbing, wishAlong } from "../../src/steering.js";
+import { makeGame } from "./page.js";
+
+/** Ticks drawn as one frame, each 1/60 s of the wall clock. */
+const TICKS = 4, DT = 1 / 60;
+/** Wall seconds a drawn frame spans: 4/60, so 0.2 of the centipede's own. */
+const FRAME = TICKS * DT;
+
+/** One drawn frame of the page's loop. */
+function frame(g: Game): void {
+  for (let i = 0; i < TICKS; i++) g.tick(DT);
+  g.render(FRAME);
+}
+
+/** Drawn frames until the head rides bark, at most `most`; how many it took. */
+function untilBark(g: Game, most: number): number {
+  let k = 0;
+  while (k < most && !climbing(g.bug.trail.head)) { frame(g); k++; }
+  expect(climbing(g.bug.trail.head)).toBe(true);
+  return k;
+}
+
+/** The walk kept whole: no unfinished number, no leg in the ground, none stretched past its reach. */
+function expectWhole(g: Game): void {
+  const s = g.bug.stats;
+  expect(s.nonFinite).toBe(0);
+  expect(s.legInSurface).toBe(0);
+  expect(s.stretchOver).toBe(0);
+}
+
+const key = (type: "keydown" | "keyup", k: string): void => { window.dispatchEvent(new KeyboardEvent(type, { key: k })); };
+
+test("W climbs the trunk ahead of the start and S brings it back down onto the soil", () => {
+  const g = makeGame();
+  key("keydown", "w");
+  untilBark(g, 150);
+  const foot = g.bug.trail.head.y;
+  // 15 of its own seconds up the trunk: it gains height and stays on the bark
+  for (let k = 0; k < 75; k++) { frame(g); expect(climbing(g.bug.trail.head)).toBe(true); }
+  const top = g.bug.trail.head.y;
+  expect(top - foot).toBeGreaterThan(10);
+  key("keyup", "w");
+  key("keydown", "s");
+  let low = top, k = 0;
+  while (k < 500 && climbing(g.bug.trail.head)) { frame(g); low = Math.min(low, g.bug.trail.head.y); k++; }
+  key("keyup", "s");
+  // off the trunk's foot onto the soil, below where it set off up the bark
+  expect(climbing(g.bug.trail.head)).toBe(false);
+  expect(low).toBeLessThan(foot + 1);
+  expect(g.bug.steer.auto).toBe(false);
+  expectWhole(g);
+});
+
+test("orbited round the body on the trunk, the camera stays out of the wood and a push still runs where it shows", () => {
+  const g = makeGame(), ground = g.bug.body.ground, n = new THREE.Vector3(), wish = new THREE.Vector3();
+  g.stick.updatePosition(0, -1);
+  untilBark(g, 150);
+  for (let k = 0; k < 50; k++) frame(g);
+  // a whole turn round it, a twentieth of a radian a frame, the stick held up
+  let inWood = 0;
+  for (let k = 0; k < 126; k++) {
+    g.cam.az += 0.05;
+    frame(g);
+    const c = g.camera.position;
+    if (ground.trees.woodGap(c.x, c.y, c.z) <= 0) inWood++;
+  }
+  expect(inWood).toBe(0);
+  // held still for 5 own seconds, the head runs along the push carried onto what it stands on
+  for (let k = 0; k < 25; k++) frame(g);
+  const h = g.bug.trail.head, was = new THREE.Vector3(h.x, h.y, h.z);
+  const drive = cameraWish({ x: 0, y: -1, mag: 1 }, g.cam);
+  if (drive === null) throw new Error("TEST_WISH_MISSING");
+  wishAlong(drive, n.set(h.nx, h.ny, h.nz), wish);
+  frame(g);
+  const moved = new THREE.Vector3(g.bug.trail.head.x, g.bug.trail.head.y, g.bug.trail.head.z).sub(was);
+  expect(climbing(g.bug.trail.head)).toBe(true);
+  expect(moved.normalize().angleTo(wish)).toBeLessThan(0.35);
+  expectWhole(g);
+});
+
+test("let go on the trunk, the walk passes to the autopilot there and stays whole", () => {
+  const g = makeGame();
+  g.stick.updatePosition(0, -1);
+  untilBark(g, 150);
+  for (let k = 0; k < 50; k++) frame(g);
+  g.stick.release();
+  // the idle wait, and the frame it ends in
+  for (let k = 0; k <= Math.ceil(IDLE_TO_AUTO / FRAME); k++) frame(g);
+  expect(g.bug.steer.auto).toBe(true);
+  expect(g.bug.steer.drive).toBeNull();
+  expect(climbing(g.bug.trail.head)).toBe(true);
+  // 10 of its own seconds on its own from there: it walks, and keeps every leg whole
+  const h = g.bug.trail.head, was = new THREE.Vector3(h.x, h.y, h.z);
+  for (let k = 0; k < 50; k++) frame(g);
+  const now = g.bug.trail.head;
+  expect(was.distanceTo(new THREE.Vector3(now.x, now.y, now.z))).toBeGreaterThan(3);
+  expectWhole(g);
+});

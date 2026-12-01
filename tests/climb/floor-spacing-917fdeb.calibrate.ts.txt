@@ -1,0 +1,39 @@
+// Floor calibration of drawn segment spacing: the real Trail (main checkout, read-only) walked on
+// flat ground across speeds, turn radii and frame rates, stepped the way centipede.ts steps it
+// (own clock TEMPO x wall, substeps of at most OWN_STEP, phase by v/stride, undA eased to its target).
+import { Trail, newPose } from "/home/corvis/PROJECTS/centipede/src/trail.ts";
+import { SEGMENTS, SPACING, segS } from "/home/corvis/PROJECTS/centipede/src/dimensions.ts";
+import { stride } from "/home/corvis/PROJECTS/centipede/src/gait.ts";
+import { TEMPO, OWN_STEP } from "/home/corvis/PROJECTS/centipede/src/centipede.ts";
+import { lerp, smoothstep } from "/home/corvis/PROJECTS/centipede/src/util.ts";
+
+const speeds = [0.8, 2.3, 3.105, 4.5, 5.2];
+const radii = [Infinity, 5, 2, 1, 0.75];
+const dts = [1 / 144, 1 / 60, 1 / 30, 1 / 20];
+let gMin = Infinity, gMax = 0;
+const rows: string[] = [];
+for (const v of speeds) for (const R of radii) for (const dt of dts) {
+  const t = new Trail(0, 0, 0, { body: () => 0 });
+  let phi = 0, lo = Infinity, hi = 0;
+  const frames = Math.ceil(8 / dt);
+  for (let f = 0; f < frames; f++) {
+    const own = dt * TEMPO, n = Math.ceil(own / OWN_STEP), h = own / n;
+    for (let k = 0; k < n; k++) {
+      t.heading += Number.isFinite(R) ? (v * h) / R : 0;
+      t.advance(t.head.x + Math.sin(t.heading) * v * h, t.head.z + Math.cos(t.heading) * v * h);
+      phi += (v / stride(v)) * h;
+      t.undA = lerp(t.undA, 0.045 * smoothstep(1.4, 3.2, v), Math.min(1, h * 3));
+      t.undPhase = phi * Math.PI;
+    }
+    if (f * dt < 3) continue;
+    for (let i = 1; i < SEGMENTS; i++) {
+      const a = t.pose(segS(i - 1), newPose()), b = t.pose(segS(i), newPose());
+      const c = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+      lo = Math.min(lo, c); hi = Math.max(hi, c);
+    }
+  }
+  gMin = Math.min(gMin, lo); gMax = Math.max(gMax, hi);
+  rows.push(JSON.stringify({ v, R, hz: Math.round(1 / dt), min: lo / SPACING, max: hi / SPACING }));
+}
+console.log(rows.join("\n"));
+console.log(JSON.stringify({ envelopeMin: gMin, envelopeMax: gMax, ratioMin: gMin / SPACING, ratioMax: gMax / SPACING }));

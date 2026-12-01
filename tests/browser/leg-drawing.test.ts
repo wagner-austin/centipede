@@ -127,7 +127,7 @@ describe("every leg drawn", () => {
     const stretch = legs.map(leg => {
       const hip = hipOf(body, leg.i, leg.side, new THREE.Vector3());
       const t: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-      placeTarsus(leg.i, hip, leg.foot, t);
+      placeTarsus(leg.i, hip, leg.foot, UP, t);
       return t.ankle.distanceTo(hip) / ((LEG.femur + LEG.tibia) * legScale(leg.i));
     });
     const stats = newStats();

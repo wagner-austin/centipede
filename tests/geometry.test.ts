@@ -1,13 +1,12 @@
 /**
- * The geometry helpers and the trail, checked against values worked by hand: reading a list by index,
- * a bone of no length, merging geometries with and without colours and uvs, a mesh's triangles
- * whether indexed or not, and points along a straight trail, before its head and past its end.
+ * The geometry helpers, checked against values worked by hand: reading a list by index, a bone of no
+ * length, merging geometries with and without colours and uvs, and a mesh's triangles whether indexed
+ * or not. The trail's path, which these cases held before it lay on the surface's every face, is
+ * trail.test.ts's.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { trianglesAt } from "../src/rocks.js";
-import { StoneField } from "../src/stones.js";
-import { Trail } from "../src/trail.js";
 import { at, held, mergePlaced, setBone } from "../src/util.js";
 
 describe("at", () => {
@@ -91,23 +90,5 @@ describe("trianglesAt", () => {
     g.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
     g.setIndex([2, 1, 0]);
     expect([...trianglesAt(g, 0, 0, 0)]).toStrictEqual([0, 1, 0, 1, 0, 0, 0, 0, 0]);
-  });
-});
-
-describe("a straight trail", () => {
-  // 460 points 0.03 apart: 13.8 of path behind the head
-  const trail = new Trail(0, 0, 0, new StoneField());
-  const point = (s: number): number[] => { const p = trail.point(s, { x: 0, z: 0 }); return [p.x, p.z]; };
-
-  test("runs back along -z from a head facing +z", () => {
-    expect(point(5)[0]).toBeCloseTo(0, 12);
-    expect(point(5)[1]).toBeCloseTo(-5, 9);
-    expect(point(13.8)[1]).toBeCloseTo(-13.8, 9);
-  });
-
-  test("goes on ahead of the head along its heading, and stops at its own end", () => {
-    expect(point(-2)).toStrictEqual([0, 2]);
-    expect(point(20)[1]).toBeCloseTo(-13.8, 9);
-    expect(point(1e9)).toStrictEqual(point(20));
   });
 });

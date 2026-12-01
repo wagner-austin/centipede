@@ -160,7 +160,7 @@ test("a blur between capture release and its event leaves camera input at rest",
 });
 
 test("landscape framing brings the animal closer without changing user zoom", (): void => {
-  game.cam.update(1 / 60, game.cam.target);
+  game.cam.update(1 / 60, game.cam.target, game.cam.up);
   // 17 world units at portrait rest, shortened by sqrt(height / width) in landscape.
   expect(game.camera.position.distanceTo(game.cam.target)).toBeCloseTo(17 * Math.sqrt(412 / 860), 6);
   expect(game.cam.dist).toBe(17);
@@ -255,7 +255,7 @@ test("camera limits zoom and elevation and can hold a fixed follow target", asyn
   await mouse("mouseReleased", 430, 200);
   game.cam.follow = false;
   const target = game.cam.target.clone();
-  game.cam.update(1, target.clone().set(100, 100, 100));
+  game.cam.update(1, target.clone().set(100, 100, 100), game.cam.up);
   expect(game.cam.target.equals(target)).toBe(true);
 });
 
@@ -264,11 +264,11 @@ test("following, the camera closes its gap as quickly as the centipede lives, an
   // second closes 0.066 of a 10 m gap, whatever the camera's height
   game.cam.follow = true;
   const from = game.cam.target.clone();
-  game.cam.update(0.01, from.clone().setX(from.x + 10));
+  game.cam.update(0.01, from.clone().setX(from.x + 10), game.cam.up);
   expect(game.cam.target.x - from.x).toBeCloseTo(10 * 2.2 * 3 * 0.01, 9);
   // a step long enough to close more than the whole gap (half a second is 3.3 of it) lands on the goal, never past it
   const goal = game.cam.target.clone().setX(game.cam.target.x + 10);
-  game.cam.update(0.5, goal);
+  game.cam.update(0.5, goal, game.cam.up);
   expect(game.cam.target.x).toBeCloseTo(goal.x, 9);
   // the wind's clock is the game's own seconds, not the centipede's three times quicker ones
   game.tick(0.02);

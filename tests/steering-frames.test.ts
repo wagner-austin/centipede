@@ -8,9 +8,10 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
 import { BASE_SPEED, CLEARANCE, Steering } from "../src/steering.js";
-import type { Point2 } from "../src/trail.js";
+import type { Point3 } from "../src/trail.js";
 import { angleDiff, makeNoise3 } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
+import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 const DT = 1 / 60;
@@ -24,17 +25,17 @@ const rock = (x: number, z: number, r: number): Obstacle => ({ kind: "rock", x, 
  * A point turned by θ about the origin the way a heading's direction (sin h, cos h) turns when θ is added
  * to the heading, then moved by (dx, dz): (sin h, cos h) goes to (sin(h + θ), cos(h + θ)).
  */
-function moved(p: Point2, θ: number, dx: number, dz: number): Point2 {
-  return { x: p.x * Math.cos(θ) + p.z * Math.sin(θ) + dx, z: p.z * Math.cos(θ) - p.x * Math.sin(θ) + dz };
+function moved(p: Point3, θ: number, dx: number, dz: number): Point3 {
+  return { x: p.x * Math.cos(θ) + p.z * Math.sin(θ) + dx, y: p.y, z: p.z * Math.cos(θ) - p.x * Math.sin(θ) + dz };
 }
 
-/** A scene: the head, its heading, rocks near it, and a body whose segments lie round it. */
-interface Scene { readonly head: Point2; readonly heading: number; readonly rocks: Obstacle[]; readonly body: Point2[] }
+/** A scene on level floor: the head, its heading, rocks near it, and a body whose segments lie round it. */
+interface Scene { readonly head: Point3; readonly heading: number; readonly rocks: Obstacle[]; readonly body: Point3[] }
 
 /** A scene drawn from `next`: the head within 3 of the origin, three rocks and twelve segments within reach of it. */
 function scene(next: () => number): Scene {
-  const head = { x: (next() - 0.5) * 6, z: (next() - 0.5) * 6 };
-  const near = (reach: number): Point2 => ({ x: head.x + (next() - 0.5) * 2 * reach, z: head.z + (next() - 0.5) * 2 * reach });
+  const head = { x: (next() - 0.5) * 6, y: 0, z: (next() - 0.5) * 6 };
+  const near = (reach: number): Point3 => ({ x: head.x + (next() - 0.5) * 2 * reach, y: 0, z: head.z + (next() - 0.5) * 2 * reach });
   const rocks = Array.from({ length: 3 }, () => { const p = near(3); return rock(p.x, p.z, 0.2 + next() * 0.6); });
   return { head, heading: (next() - 0.5) * 2 * Math.PI, rocks, body: Array.from({ length: 12 }, () => near(2)) };
 }
@@ -58,7 +59,7 @@ describe("steering wherever it happens", () => {
       const o = turned(s, θ, dx, dz);
       for (const auto of [true, false]) {
         const a = new Steering(s.rocks, OPEN, seededRandom(99)), b = new Steering(o.rocks, OPEN, seededRandom(99));
-        for (const [st, w] of [[a, wish], [b, wish + θ]] as const) { st.v = 2.5; st.auto = auto; st.drive = { heading: w, mag: 1 }; }
+        for (const [st, w] of [[a, wish], [b, wish + θ]] as const) { st.v = 2.5; st.auto = auto; st.drive = headingDrive(w, 1); }
         const want = a.turnRate(s.head.x, s.head.z, s.heading, 0.7, s.body);
         expect(b.turnRate(o.head.x, o.head.z, o.heading, 0.7, o.body)).toBeCloseTo(want, 9);
         expect(b.hugging).toBe(a.hugging);
