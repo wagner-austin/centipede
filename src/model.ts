@@ -2,6 +2,11 @@
  * The centipede's meshes, modelled on the house centipede after a photograph of a live one: a
  * slate-blue back with pale cream marks on each plate, legs ringed cream and navy ending in long
  * amber feet, amber antennae, a rounded head with big compound eyes and small pale forcipules.
+ * The photograph is the operator's choice, from Mary Reid Barrow, "Who would have thought a
+ * centipede could be so beautiful?", Lynnhaven River NOW Nature Notes, 2023-06-14
+ * (https://www.lynnhavenrivernow.org/naturenotes/who-would-have-thought-a-centipede-could-be-so-beautiful/):
+ * a house centipede found on a porch in Virginia Beach, its body about an inch long and 2 to 3
+ * inches with its legs and antennae.
  * Everything repeated (plates, leg articles, antenna articles) is one InstancedMesh per part.
  */
 import * as THREE from "three";
@@ -318,6 +323,7 @@ function headCanvas(): HTMLCanvasElement {
 
 function makeHead(): { head: THREE.Group; forcipules: THREE.Group[] } {
   const head = new THREE.Group();
+  head.name = "head";
   head.matrixAutoUpdate = false;
   const capsule = new THREE.Mesh(plateGeometry({ n: 2.2, rim: 0.4, dome: 0.6, under: 0.55, shear: 0, arch: 0 }),
     chitin(0xffffff, { map: canvasTexture(headCanvas(), true) }));
@@ -424,9 +430,11 @@ export function buildModel(scene: THREE.Scene): Model {
   const antennae = instanced(boneGeometry(1, 0.85, 5), chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5 }), ANTENNA_ARTICLES * 2);
   for (let s = 0; s < 2; s++) for (let k = 0; k < ANTENNA_ARTICLES; k++) antennae.setColorAt(s * ANTENNA_ARTICLES + k, antennaColor(k, c));
   antennae.castShadow = false;
+  antennae.name = "antennae";
 
   const ultimate = instanced(boneGeometry(1, 0.88, 5), chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5 }), ULTIMATE_ARTICLES * 2);
   for (let s = 0; s < 2; s++) for (let k = 0; k < ULTIMATE_ARTICLES; k++) ultimate.setColorAt(s * ULTIMATE_ARTICLES + k, ultimateColor(k, c));
+  ultimate.name = "ultimate";
 
   const { head, forcipules } = makeHead();
   scene.add(tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head);

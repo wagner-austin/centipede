@@ -8,7 +8,7 @@ import { OrbitCam, START } from "./camera.js";
 import { Centipede } from "./centipede.js";
 import { CollectionUI } from "./collection.js";
 import { HeldKeys } from "./client/held-keys.js";
-import { screenPush, wireKeys, worldWish, refuseExternalAction } from "./input.js";
+import { cameraWish, screenPush, wireKeys, refuseExternalAction } from "./input.js";
 import { AnalogJoystick } from "./overlay/AnalogJoystick.js";
 import { SkillButton } from "./overlay/SkillButton.js";
 import { wireJoystickToElements, wireSkillButtonToElement } from "./overlay/dom-wiring.js";
@@ -74,6 +74,7 @@ export class Game {
   /** Draw the grass as if nothing pressed it (for comparing pictures). */
   pressOff = false;
   private readonly centreV = new THREE.Vector3();
+  private readonly groundV = new THREE.Vector3();
   private readonly events = new AbortController();
   private readonly inputDisposers: (() => void)[] = [];
   private disposed = false;
@@ -184,7 +185,7 @@ export class Game {
     this.idle = push || dash || rearing || this.stick.active ? 0 : this.idle + dt;
     const steer = this.bug.steer;
     steer.auto = this.idle >= IDLE_TO_AUTO;
-    steer.drive = worldWish(push, this.cam.az);
+    steer.drive = cameraWish(push, this.cam);
     steer.dash = dash;
     steer.rearing = rearing;
   }
@@ -228,7 +229,7 @@ export class Game {
   /** Draw a frame, the camera having eased for `dt` seconds. */
   render(dt: number): void {
     const cam = this.cam, target = cam.target;
-    cam.update(dt, this.bug.centre(this.centreV));
+    cam.update(dt, this.bug.centre(this.centreV), this.bug.groundUp(this.groundV));
     this.world.place(this.camera, target);
     this.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
     this.world.sun.target.position.copy(target);

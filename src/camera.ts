@@ -19,7 +19,13 @@ const MIN_EL = 0.06, MAX_EL = 1.45;
 export const BARK_MARGIN = 0.25;
 /** The arm is tested for bark from this far out (the followed body's own footing nearer in), in steps of this. */
 const ARM_START = 1, ARM_STEP = 0.2;
-const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
+/**
+ * The most of the gap to the surface's way out that the frame's up closes in one update: a third,
+ * which the loop's longest step (loop.ts MAX_STEP, 1/20 s, easing 0.33) never reaches.
+ */
+export const FRAME_EASE_MOST = 1 / 3;
+const _arm = new THREE.Vector3(), _probe = new THREE.Vector3(), _eased = new THREE.Vector3(), _across = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
 export interface Bark { barkClearance(p: THREE.Vector3): number }
@@ -29,6 +35,14 @@ export class OrbitCam {
   readonly dispose: () => void;
   private readonly camera: THREE.PerspectiveCamera;
   readonly target = new THREE.Vector3();
+  /**
+   * The frame the camera orbits in: its up, which eases toward the way out of the surface the followed
+   * body rides, and the way az counts from, square to it. Each frame the way is carried by the least
+   * rotation from the last up to the new one, so the orbit turns with the body up a trunk and under a
+   * limb, and the camera's own up is the frame's. World up and +z until the body leaves the level.
+   */
+  readonly up = new THREE.Vector3(0, 1, 0);
+  private readonly ref = new THREE.Vector3(0, 0, 1);
   az: number = START.az;
   el: number = START.el;
   dist: number = START.dist;
@@ -101,15 +115,47 @@ export class OrbitCam {
    * Args:
    *   dt (number): the frame's length.
    *   goal (THREE.Vector3): what to look at when following.
+   *   goalUp (THREE.Vector3): the way out of the surface there, unit, which the frame's up eases toward when following.
    */
-  update(dt: number, goal: THREE.Vector3): void {
+  update(dt: number, goal: THREE.Vector3, goalUp: THREE.Vector3): void {
     // eased as quickly as the centipede lives, so it trails a walk or a dash by the same distance
-    if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2 * TEMPO));
+    if (this.follow) {
+      const k = Math.min(1, dt * 2.2 * TEMPO);
+      this.target.lerp(goal, k);
+      // the frame's up closes the same share of its gap, at most FRAME_EASE_MOST: the eased sum keeps
+      // 1 - 2 FRAME_EASE_MOST = 1/3 of the old up along it whatever goalUp is, so it is never nothing and
+      // the least rotation to it turns the frame by under a right angle, an opposite goalUp by none
+      const eased = _eased.copy(this.up).lerp(goalUp, Math.min(k, FRAME_EASE_MOST)).normalize();
+      this.ref.applyQuaternion(_turn.setFromUnitVectors(this.up, eased));
+      this.ref.addScaledVector(eased, -this.ref.dot(eased)).normalize();
+      this.up.copy(eased);
+    }
     // Keep the body legible in a short landscape viewport; the user's zoom remains unchanged.
     const distance = this.dist * clamp(1 / Math.sqrt(this.camera.aspect), 0.65, 1);
-    _arm.set(Math.cos(this.el) * Math.sin(this.az), Math.sin(this.el), Math.cos(this.el) * Math.cos(this.az));
+    this.arm(_arm);
     this.camera.position.copy(this.target).addScaledVector(_arm, this.reach(distance));
+    this.camera.up.copy(this.up);
     this.camera.lookAt(this.target);
+  }
+
+  /** The unit way from the target out to the camera: el above the frame's level, az round its up from its way. */
+  private arm(out: THREE.Vector3): THREE.Vector3 {
+    const across = _across.crossVectors(this.up, this.ref), c = Math.cos(this.el);
+    return out.copy(across).multiplyScalar(c * Math.sin(this.az)).addScaledVector(this.up, Math.sin(this.el)).addScaledVector(this.ref, c * Math.cos(this.az));
+  }
+
+  /**
+   * The frame's level way ahead, unit: square to its up, from the camera toward the target, at any el.
+   *
+   * Args:
+   *   out (THREE.Vector3): written and returned.
+   *
+   * Returns:
+   *   THREE.Vector3: out.
+   */
+  ahead(out: THREE.Vector3): THREE.Vector3 {
+    const across = _across.crossVectors(this.up, this.ref);
+    return out.copy(across).multiplyScalar(-Math.sin(this.az)).addScaledVector(this.ref, -Math.cos(this.az));
   }
 
   /**

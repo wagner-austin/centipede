@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { Body } from "./body.js";
-import { BODY, BODY_H, SEGMENTS, legScale, segWidth } from "./dimensions.js";
+import { BODY, BODY_H, SEGMENTS, legScale, segS, segWidth } from "./dimensions.js";
 import { ANTENNA_POINTS, writeAntennae, writeUltimate } from "./feelers.js";
 import { Gait, duty, stride } from "./gait.js";
 import { measure } from "./measure.js";
@@ -14,14 +14,17 @@ import type { Model } from "./model.js";
 import type { Obstacle } from "./rocks.js";
 import { writeBody, writeLegs } from "./skeleton.js";
 import { newStats, type BugStats } from "./stats.js";
-import { Pace, Steering } from "./steering.js";
+import { OWN_STEP, Pace, Steering, climbing } from "./steering.js";
 import type { Ground } from "./ground.js";
 import type { StartPose } from "./start.js";
 import type { Stone } from "./stones.js";
-import { newPose, poseMatrix, type Pose } from "./trail.js";
+import { newPathPoint, newPose, poseMatrix, swayAt, type Pose } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
-import { at, lerp, smoothstep } from "./util.js";
+import { angleDiff, at, lerp } from "./util.js";
 import { seededRandom } from "./world/random.js";
+
+/** Where the body rides over the head before and after a step (Trail.overHead). */
+const _before = new THREE.Vector3(), _after = new THREE.Vector3(), _centreUp = new THREE.Vector3(), _mid = newPathPoint();
 
 /**
  * How many of its own seconds the centipede lives through in each second of the wall clock. Its walk,
@@ -30,9 +33,6 @@ import { seededRandom } from "./world/random.js";
  * What keeps pace with it from outside (the camera, a companion butterfly) scales by the same.
  */
 export const TEMPO = 3;
-
-/** The longest step of its own seconds it lives in one go: the step its legs and steering are tuned and tested at. */
-export const OWN_STEP = 1 / 60;
 
 export class Centipede {
   private readonly m: Model;
@@ -124,17 +124,21 @@ export class Centipede {
     tr.rear += clamp(rearGoal - tr.rear, -rearRate * dt, rearRate * dt);
     let stepRate = freq;
     if (v > 1e-4) {
-      tr.heading += st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt;
-      const np = { x: tr.head.x + Math.sin(tr.heading) * v * dt, z: tr.head.z + Math.cos(tr.heading) * v * dt };
-      tr.heading = st.constrain(np, tr.heading, this.body.segPoses);
-      const dHead = Math.hypot(np.x - tr.head.x, np.z - tr.head.z);
-      tr.advance(np.x, np.z);
-      // held back (pressed against something): the legs step no faster than the body goes
-      stepRate = freq * Math.min(1, dHead / (v * dt));
+      st.bark = climbing(tr.head) ? tr : null;
+      tr.turn(st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt);
+      // a step along the head's forward, which runs along the surface
+      const h = tr.head, f = tr.fwd, np = { x: h.x + f.x * v * dt, y: h.y + f.y * v * dt, z: h.z + f.z * v * dt };
+      const was = tr.heading;
+      tr.turn(angleDiff(st.constrain(np, was, this.body.segPoses), was));
+      tr.overHead(_before);
+      tr.advance(np);
+      // held back (pressed against something): the legs step no faster than the body goes, as far as
+      // the body over the head moved, not the step asked for nor the head's touch
+      stepRate = freq * Math.min(1, tr.overHead(_after).distanceTo(_before) / (v * dt));
     }
     if (st.hugging > 0.2) this.stats.hugFrames++;
     this.phi += stepRate * dt;
-    tr.undA = lerp(tr.undA, 0.045 * smoothstep(1.4, 3.2, v), Math.min(1, dt * 3));
+    tr.undA = lerp(tr.undA, swayAt(v), Math.min(1, dt * 3));
     tr.undPhase = this.phi * Math.PI;
     this.body.refreshPoses();
     this.body.findNearRocks();
@@ -150,9 +154,13 @@ export class Centipede {
     this.scan = lerp(this.scan, target, Math.min(1, dt * 4));
     const rear = this.body.trail.rear;
     const hp = this.body.trail.pose(0, this.headPose);
-    hp.yaw += this.scan * (1 - 0.6 * rear);
-    // the raised trunk points steeply up; the head bends back down off it, so the open forcipules face forward
-    hp.pitch += -0.05 + 0.6 * rear * rear * (3 - 2 * rear);
+    hp.fwd.applyAxisAngle(hp.up, this.scan * (1 - 0.6 * rear));
+    hp.right.crossVectors(hp.up, hp.fwd);
+    // the raised trunk points steeply up; the head bends back down off it, so the open forcipules face
+    // forward: nose down about right, as a pitch is
+    const nod = -0.05 + 0.6 * rear * rear * (3 - 2 * rear);
+    hp.fwd.applyAxisAngle(hp.right, nod);
+    hp.up.applyAxisAngle(hp.right, nod);
     poseMatrix(hp, this.headMat, this.headQuat);
     this.m.head.matrix.copy(this.headMat);
     this.m.head.matrixWorldNeedsUpdate = true;
@@ -184,9 +192,22 @@ export class Centipede {
     return n;
   }
 
-  /** The body's middle on the ground, so the whole body stays in view. */
+  /**
+   * The body's middle on the ground, so the whole body stays in view: BODY_H in from it against the
+   * way out of what it rides (groundUp), straight down on the floor.
+   */
   centre(out: THREE.Vector3): THREE.Vector3 {
-    const p = this.body.seg(Math.floor(SEGMENTS / 2));
-    return out.set(p.x, p.y - BODY_H, p.z);
+    const p = this.body.seg(Math.floor(SEGMENTS / 2)), up = this.groundUp(_centreUp);
+    return out.set(p.x, p.y, p.z).addScaledVector(up, -BODY_H);
+  }
+
+  /**
+   * The way out of what the body's middle rides, unit, as Steering reads what the head rides: the
+   * bark's, averaged as the pose's ground is, while it climbs, and up on the floor, whose steering is
+   * in plan. The camera's frame turns toward it.
+   */
+  groundUp(out: THREE.Vector3): THREE.Vector3 {
+    const mid = Math.floor(SEGMENTS / 2);
+    return climbing(this.body.trail.under(segS(mid), _mid)) ? out.copy(this.body.seg(mid).ground) : out.set(0, 1, 0);
   }
 }

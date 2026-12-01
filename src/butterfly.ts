@@ -18,7 +18,7 @@ import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
 import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
-import { at, lerp, type Uniform } from "./util.js";
+import { held, lerp, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 import { buildButterfly } from "./wings.js";
 import type { World } from "./world.js";
@@ -150,7 +150,7 @@ export class Butterfly {
       this.home.copy(home);
       this.pos.copy(home).add(new THREE.Vector3(0, 0.9, 0));
     } else {
-      const h = at(bug.segPoses, 0);
+      const h = held(bug.segPoses[0], 0, bug.segPoses.length);
       this.pos.set(h.x + 3, h.y + 1.4, h.z + 1.5);
     }
     this.yaw = this.rng() * 6.28;
@@ -192,7 +192,7 @@ export class Butterfly {
 
   /** The world position of a perch point on plate k. */
   private perchWorld(k: number, local: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(local).applyMatrix4(at(this.bug.body.plateMats, k));
+    return out.copy(local).applyMatrix4(held(this.bug.body.plateMats[k], k, this.bug.body.plateMats.length));
   }
 
   private taken(k: number): boolean { return this.claims.plateTaken(k, this); }
@@ -211,9 +211,9 @@ export class Butterfly {
       return;
     }
     this.aroundSeg = clamp(Math.round(this.aroundSeg + (r() - 0.5) * 6), 0, SEGMENTS - 1);
-    const p = at(this.bug.segPoses, this.aroundSeg);
+    const p = held(this.bug.segPoses[this.aroundSeg], this.aroundSeg, this.bug.segPoses.length);
     const side = r() < 0.5 ? -1 : 1, out = 0.4 + r() * 0.9, up = 0.5 + r() * 0.9;
-    this.goal.set(p.x + Math.cos(p.yaw) * side * out, p.y + up, p.z - Math.sin(p.yaw) * side * out);
+    this.goal.set(p.x + p.right.x * side * out, p.y + up, p.z + p.right.z * side * out);
     this.goalTimer = 0.5 + r() * 0.9;
   }
 
@@ -227,7 +227,7 @@ export class Butterfly {
     const want = _v.subVectors(target, this.pos).multiplyScalar(2.6 * quick);
     if (carry) want.add(carry);
     if (want.length() > speed) want.setLength(speed);
-    const t = this.t, [n0, n1, n2] = [at(this.noise, 0), at(this.noise, 1), at(this.noise, 2)];
+    const t = this.t, [n0, n1, n2] = [held(this.noise[0], 0, this.noise.length), held(this.noise[1], 1, this.noise.length), held(this.noise[2], 2, this.noise.length)];
     want.x += flutter * Math.sin(t * n0.f * 6.28 + n0.ph) * 0.8;
     want.y += flutter * Math.sin(t * n1.f * 6.28 + n1.ph) * 0.6;
     want.z += flutter * Math.sin(t * n2.f * 6.28 + n2.ph) * 0.8;
@@ -249,7 +249,7 @@ export class Butterfly {
     if (p.y < floor) { p.y = floor; this.vel.y = Math.max(this.vel.y, 0); }
     for (const r of this.world.rocks) {
       if (Math.hypot(p.x - r.x, p.z - r.z) >= r.r + 0.18) continue;
-      const top = r.y + at(r.env, 0) + 0.14;
+      const top = r.y + held(r.env[0], 0, r.env.length) + 0.14;
       if (p.y < top) { p.y = top; this.vel.y = Math.max(this.vel.y, 0); }
     }
     if (!avoidBody) return;
@@ -471,7 +471,7 @@ export class Butterfly {
     this.root.position.copy(this.pos);
     if (onBody) {
       const k = this.state === Flight.Hop ? (this.hopT > 0.5 ? this.hopTo : this.hopFrom) : this.plate;
-      this.root.quaternion.copy(at(this.bug.body.plateQuats, k)).multiply(_q.setFromAxisAngle(_up, this.perchYaw));
+      this.root.quaternion.copy(held(this.bug.body.plateQuats[k], k, this.bug.body.plateQuats.length)).multiply(_q.setFromAxisAngle(_up, this.perchYaw));
     } else if (resting) {
       this.root.quaternion.setFromAxisAngle(_up, this.perchYaw);
     } else {

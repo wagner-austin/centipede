@@ -1,4 +1,5 @@
 /** Keyboard and analogue thumb movement expressed in the centipede camera's coordinates. */
+import * as THREE from "three";
 import type { HeldKeys } from "./client/held-keys.js";
 import type { AnalogJoystick } from "./overlay/AnalogJoystick.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
@@ -46,10 +47,25 @@ export function screenPush(stick: AnalogJoystick, keys: HeldKeys): Push | null {
   return mag > 0 ? { x: stick.x, y: stick.y, mag } : null;
 }
 
-/** Turn screen-space steering into a world heading while preserving analogue strength. */
-export function worldWish(push: Push | null, az: number): Drive | null {
+/** The camera a push is made in: its frame's up and its level way ahead, unit world vectors (OrbitCam). */
+export interface PushCamera {
+  readonly up: THREE.Vector3;
+  ahead(out: THREE.Vector3): THREE.Vector3;
+}
+
+/**
+ * The steering's wish for a screen push: the push itself, its analogue strength kept, with the
+ * camera's frame, which Steering carries onto whatever the head stands on (wishAlong).
+ *
+ * Args:
+ *   push (Push | null): the stick's or the keys' push, null when neither pushes.
+ *   camera (PushCamera): the camera it is made in.
+ *
+ * Returns:
+ *   Drive | null: the wish, null with no push.
+ */
+export function cameraWish(push: Push | null, camera: PushCamera): Drive | null {
   if (push === null) return null;
-  const dx = push.x * Math.cos(az) + push.y * Math.sin(az);
-  const dz = -push.x * Math.sin(az) + push.y * Math.cos(az);
-  return { heading: Math.atan2(dx, dz), mag: push.mag };
+  const up = camera.up, ahead = camera.ahead(new THREE.Vector3());
+  return { x: push.x, y: push.y, mag: push.mag, up: { x: up.x, y: up.y, z: up.z }, ahead: { x: ahead.x, y: ahead.y, z: ahead.z } };
 }

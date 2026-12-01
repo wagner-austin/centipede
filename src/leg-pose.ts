@@ -3,13 +3,80 @@
  * and the choice of where a foot comes down (gait.ts) use: the hip on its segment, the tarsus sloping
  * down and out to the claw, femur and tibia by two-bone inverse kinematics with the knee held high
  * like a spider's, and whether any of the leg dips into soil, stone or a boulder.
+ *
+ * Up and along the ground are the leg's stance (stanceUp), not the world's: the vertical while its
+ * segment stands on ground it could stand on, the bark's way out where it climbs (board task 389b1076).
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { BODY, LEG, legScale, segWidth } from "./dimensions.js";
 import { clamp } from "./overlay/CursorState.js";
+import { FLOOR_UP, SurfaceKind, type Contact } from "./surface.js";
 
 export const UP = new THREE.Vector3(0, 1, 0);
+/** How far from upright the steepest ground a leg stands on by the vertical leans: atan(ROOT_SLOPE_MAX). */
+const STAND_TILT = Math.acos(FLOOR_UP);
+const _axis = new THREE.Vector3(), _face = new THREE.Vector3();
+
+/**
+ * Which way is up for the legs of a segment whose pose's up is `up`: the vertical while the segment
+ * lies no steeper than the floor's steepest standable ground (up.y at least FLOOR_UP), so the legs
+ * stand by gravity there; turned from the vertical toward the segment's up as it steepens, reaching
+ * it on vertical bark (linearly in the angle from upright, from STAND_TILT to a right angle); and the
+ * segment's own up past vertical, on undersides. Continuous in `up`, and its axis (the vertical
+ * across up) is never degenerate where it turns.
+ *
+ * Args:
+ *   up (THREE.Vector3): the segment's unit up.
+ *   out (THREE.Vector3): written and returned.
+ *
+ * Returns:
+ *   THREE.Vector3: out, a unit vector.
+ */
+export function stanceUp(up: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  if (up.y >= FLOOR_UP) return out.copy(UP);
+  if (up.y <= 0) return out.copy(up);
+  const turn = (Math.PI / 2) * (Math.acos(up.y) - STAND_TILT) / (Math.PI / 2 - STAND_TILT);
+  return out.copy(UP).applyAxisAngle(_axis.crossVectors(UP, up).normalize(), turn);
+}
+
+/**
+ * The up a leg's tarsus stands by on its foothold: on bark, the stance of the face the foot stands on
+ * (stanceUp of the contact's way out), so the ankle rises off that face; on soil and stone, the
+ * leg's own stance. A foot beside a crease stands on the face across its segment's, whose stance
+ * would lift its ankle along that face, out past the leg's reach (board task 389b1076). Walkable
+ * bark, which the floor's feet stand on, has a stance of UP, as the floor's segments do.
+ *
+ * Args:
+ *   contact (Contact): what the foot stands on, held from its drop.
+ *   stance (THREE.Vector3): the leg's unit stance (stanceUp of its segment).
+ *   out (THREE.Vector3): written and returned.
+ *
+ * Returns:
+ *   THREE.Vector3: out, a unit vector.
+ */
+export function footUp(contact: Contact, stance: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  if (contact.kind !== SurfaceKind.Bark) return out.copy(stance);
+  return stanceUp(_face.set(contact.nx, contact.ny, contact.nz), out);
+}
+
+/**
+ * The part of `to` less `from` square to `up`: how far along the ground a point lies from another, as
+ * a leg standing by `up` measures it. Straight up it is exactly (dx, 0, dz).
+ *
+ * Args:
+ *   from (THREE.Vector3): where it is measured from.
+ *   to (THREE.Vector3): where it is measured to.
+ *   up (THREE.Vector3): the unit up.
+ *   out (THREE.Vector3): written and returned.
+ *
+ * Returns:
+ *   THREE.Vector3: out.
+ */
+export function across(from: THREE.Vector3, to: THREE.Vector3, up: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  out.subVectors(to, from);
+  return out.addScaledVector(up, -out.dot(up));
+}
 /**
  * The tarsus runs from the ankle down and out to the foothold at this slope (outward per unit up);
  * its share of height and of horizontal reach follow from it.
@@ -18,6 +85,9 @@ export const TARSUS_SLOPE = 0.9;
 /** The tarsus's lower end sits this far above the claw's foothold and this far out beyond it. */
 const CLAW_LIFT = 0.02, CLAW_OUT = 0.006;
 const TARSUS_UP = 1 / Math.hypot(TARSUS_SLOPE, 1), TARSUS_IN = TARSUS_SLOPE / Math.hypot(TARSUS_SLOPE, 1);
+
+/** Leg i's femur plus tibia: the farthest its ankle can stand from its hip. */
+export const legReach = (i: number): number => (LEG.femur + LEG.tibia) * legScale(i);
 
 /** How far above its foothold placeTarsus puts leg i's ankle. */
 export const ankleRise = (i: number): number => CLAW_LIFT + TARSUS_UP * LEG.tarsus * legScale(i);
@@ -32,6 +102,16 @@ export const ankleInboard = (i: number): number => TARSUS_IN * LEG.tarsus * legS
  * provided the leg leans more than atan(1 / 5) from upright.
  */
 const KNEE_UP = [1.2, 5] as const;
+/** The first pull, the knee's bend where it clears. */
+const [HIGH] = KNEE_UP;
+/**
+ * Where neither pull clears the ground, the knee turned about hip-to-ankle from the first pull's
+ * bend, nearest first: a twelfth of a half turn apart, out to two thirds of one each way. A swing
+ * lifting a foot beside a trunk, or tucking one under a segment tilted up onto it, puts each pull's
+ * knee into the bark or the soil, and a turn of a quarter to two thirds of a half turn clears it
+ * (board task 389b1076, measured on the climb straight ahead from the start).
+ */
+const KNEE_TURNS = Array.from({ length: 16 }, (_, n) => (n % 2 === 0 ? 1 : -1) * Math.floor(n / 2 + 1) * (Math.PI / 12));
 /** Where along femur and tibia a leg is tested against the ground: every point measure.ts holds out of it, and the femur's middle. */
 const ALONG = [0.35, 0.5, 0.7, 1] as const;
 
@@ -43,7 +123,8 @@ export interface LegPose {
   readonly tipEnd: THREE.Vector3;
 }
 
-const _lv = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3();
+const _lv = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3(), _bend = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
 
 /**
  * Where leg (i, side)'s hip is, on its segment as the body now lies.
@@ -91,14 +172,15 @@ export function legInside(body: Body, hip: THREE.Vector3, knee: THREE.Vector3, a
  *   i (number): the segment, which sets the tarsus's length.
  *   hip (THREE.Vector3): the hip.
  *   foot (THREE.Vector3): the foothold.
+ *   up (THREE.Vector3): the up the tarsus stands by on it (footUp).
  *   pose (LegPose): its out, tipEnd and ankle written.
  */
-export function placeTarsus(i: number, hip: THREE.Vector3, foot: THREE.Vector3, pose: LegPose): void {
+export function placeTarsus(i: number, hip: THREE.Vector3, foot: THREE.Vector3, up: THREE.Vector3, pose: LegPose): void {
   const { ankle, out, tipEnd } = pose;
-  out.set(foot.x - hip.x, 0, foot.z - hip.z).normalize();
-  tipEnd.copy(foot).addScaledVector(UP, CLAW_LIFT).addScaledVector(out, CLAW_OUT);
+  across(hip, foot, up, out).normalize();
+  tipEnd.copy(foot).addScaledVector(up, CLAW_LIFT).addScaledVector(out, CLAW_OUT);
   // the tarsus slopes down and outward to the claw, so the ankle sits above and inboard of the foot
-  ankle.copy(foot).addScaledVector(UP, ankleRise(i)).addScaledVector(out, -ankleInboard(i));
+  ankle.copy(foot).addScaledVector(up, ankleRise(i)).addScaledVector(out, -ankleInboard(i));
 }
 
 /**
@@ -137,43 +219,46 @@ export function unfoldedReach(i: number, up: number, fold: number): number {
  * Args:
  *   i (number): the segment, which sets the leg's size.
  *   hip (THREE.Vector3): the hip.
- *   foot (THREE.Vector3): the foot, its x and z moved.
+ *   foot (THREE.Vector3): the foot, moved along the ground, its height along `up` kept.
  *   toward (THREE.Vector3): which way out a foot right under the hip goes: toward this point.
+ *   up (THREE.Vector3): the leg's stance (stanceUp).
  *   fold (number): the least share of the way from folded to straight the leg may be.
  */
-export function keepUnfolded(i: number, hip: THREE.Vector3, foot: THREE.Vector3, toward: THREE.Vector3, fold: number): void {
-  const up = foot.y + ankleRise(i) - hip.y, least = unfoldedReach(i, up, fold);
-  let hx = foot.x - hip.x, hz = foot.z - hip.z;
-  const r = Math.hypot(hx, hz);
+export function keepUnfolded(i: number, hip: THREE.Vector3, foot: THREE.Vector3, toward: THREE.Vector3, up: THREE.Vector3, fold: number): void {
+  const rise = foot.dot(up) + ankleRise(i) - hip.dot(up), least = unfoldedReach(i, rise, fold);
+  const r = across(hip, foot, up, _lv).length();
   // how far out along the ground the foot must lie for its ankle to stand `least` from the hip; an
   // ankle standing at least that far straight above the hip needs only the tarsus's own lean out
-  const out = ankleInboard(i) + Math.sqrt(Math.max(0, least * least - up * up));
-  if (r === 0) { hx = toward.x - hip.x; hz = toward.z - hip.z; }
-  // a foot already that far out keeps its distance, so stays where it is
-  const keep = Math.max(r, out) / Math.hypot(hx, hz);
-  foot.x = hip.x + hx * keep;
-  foot.z = hip.z + hz * keep;
+  const out = ankleInboard(i) + Math.sqrt(Math.max(0, least * least - rise * rise));
+  // a foot right under the hip goes out toward the given point, from where it is
+  if (r === 0) across(foot, toward, up, _lv);
+  // moved only along the ground, so its height is kept; a foot already that far out keeps its
+  // distance, so stays where it is
+  foot.addScaledVector(_lv, (Math.max(r, out) - r) / _lv.length());
 }
 
 /**
  * Pose leg i from its hip onto a foothold: the tarsus placed (placeTarsus), then the knee by two-bone
  * IK, held high over the body, and on a steep leg bent the other way where that would put femur or
- * tibia into the ground (KNEE_UP); an ankle past femur plus tibia is drawn in to their reach.
+ * tibia into the ground (KNEE_UP), or turned about hip-to-ankle where both would (KNEE_TURNS); an
+ * ankle past femur plus tibia is drawn in to their reach.
  *
  * Args:
  *   body (Body): the ground and boulders the leg is kept out of.
  *   i (number): the segment, which sets the leg's size.
  *   hip (THREE.Vector3): the hip.
  *   foot (THREE.Vector3): the foothold.
+ *   up (THREE.Vector3): the leg's stance (stanceUp), which the knee is held high along.
+ *   stand (THREE.Vector3): the up the tarsus stands by on the foothold (footUp).
  *   pose (LegPose): written.
  *
  * Returns:
  *   number: how far the tarsus put the ankle from the hip, before any drawing in, to compare with
  *     femur plus tibia.
  */
-export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.Vector3, pose: LegPose): number {
+export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.Vector3, up: THREE.Vector3, stand: THREE.Vector3, pose: LegPose): number {
   const ls = legScale(i), { knee, ankle, out } = pose;
-  placeTarsus(i, hip, foot, pose);
+  placeTarsus(i, hip, foot, stand, pose);
   const a = LEG.femur * ls, b = LEG.tibia * ls;
   _d.subVectors(ankle, hip);
   const dist = _d.length();
@@ -181,13 +266,20 @@ export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.V
   _d.divideScalar(dist);
   const cosA = (a * a + dc * dc - b * b) / (2 * a * dc);
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const placed = (bend: THREE.Vector3): boolean => {
+    knee.copy(hip).addScaledVector(_d, a * cosA).addScaledVector(bend, a * sinA);
+    return !legInside(body, hip, knee, ankle);
+  };
+  const pulled = (upward: number): THREE.Vector3 => {
+    _pole.copy(up).multiplyScalar(upward).add(out);
+    return _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
+  };
   // knees high over the body, a spider's stance; where a steep leg's knee would put the femur or tibia
-  // into a stone or boulder, it is bent the other way (KNEE_UP)
-  for (const upward of KNEE_UP) {
-    _pole.copy(UP).multiplyScalar(upward).add(out);
-    _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
-    knee.copy(hip).addScaledVector(_d, a * cosA).addScaledVector(_pole, a * sinA);
-    if (!legInside(body, hip, knee, ankle)) break;
+  // into the ground, it is bent the other way (KNEE_UP), and where both would, turned from the first
+  // bend until it clears (KNEE_TURNS); where nothing clears, held as the first bend holds it
+  if (!KNEE_UP.some(upward => placed(pulled(upward)))) {
+    _bend.copy(pulled(HIGH));
+    if (!KNEE_TURNS.some(turn => placed(_pole.copy(_bend).applyQuaternion(_turn.setFromAxisAngle(_d, turn))))) placed(_bend);
   }
   // an ankle past femur plus tibia is drawn in to their reach
   ankle.copy(hip).addScaledVector(_d, Math.min(dist, a + b));

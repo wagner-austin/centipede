@@ -7,8 +7,11 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
-import { ankleInboard, ankleRise, hipOf, hipOn, keepUnfolded, legInside, placeTarsus, poseLeg, type LegPose } from "./leg-pose.js";
+import {
+  across, ankleInboard, ankleRise, footUp, hipOf, hipOn, keepUnfolded, legInside, legReach, placeTarsus, poseLeg, stanceUp, type LegPose,
+} from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
+import { holdContact, newContact, type CastHit, type Contact } from "./surface.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { fract, lerp, wrapHalf } from "./util.js";
@@ -20,6 +23,11 @@ const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, s
 export const stride = (v: number): number => 0.78 + 0.42 * clamp((v - 0.8) / 4, 0, 1);
 /** Duty factor at speed v: the share of a step cycle a foot is planted. */
 export const duty = (v: number): number => lerp(0.66, 0.4, clamp((v - 0.4) / 4.4, 0, 1));
+/**
+ * The hardest the planted legs push, relative to an even stroke (Gait.propulsion): mid-stance, at the
+ * top of 1 + 0.5 cos, less a little, so the body goes at most this many times the speed asked for.
+ */
+export const PROPULSION_MOST = 1.25;
 /**
  * A foot touches down ahead of its neutral spot by more than it lifts off behind it, so each leg
  * visibly reaches forward, plants, and then drives the body past it.
@@ -48,6 +56,8 @@ const FOLD_LAND = 0.1;
 const STANCE_STEP = 0.1;
 /** A foot finding no foothold at the end of its swing swings again over this share of a swing, held up. */
 const RESWING = 0.5;
+/** A foot stands this far out from the surface along its leg's up, so it is drawn on it, not in it. */
+const FOOT_LIFT = 0.004;
 /**
  * Swing: the foot is thrown forward fast, slightly past its foothold, and pulled back onto it
  * (protraction then a claw strike), rising early and coming down steeply.
@@ -84,6 +94,11 @@ export interface Leg {
   /** Where it is in its step; only a swing has a start and an end, only a planted foot a cycle. */
   step: Planted | Swinging | Aerial;
   readonly foot: THREE.Vector3;
+  /**
+   * What the foot stands on, kept from where it was set down and never set down again to learn it;
+   * while it swings, what it is coming down on, as the swing last found its landing spot.
+   */
+  readonly contact: Contact;
   /** Where the foot lifted off for its current swing. */
   readonly lift: THREE.Vector3;
   readonly knee: THREE.Vector3;
@@ -93,7 +108,14 @@ export interface Leg {
 
 const _pose = newPose(), _aheadPose = newPose(), _aheadMat = new THREE.Matrix4(), _aheadQuat = new THREE.Quaternion();
 const _target = new THREE.Vector3(), _try = new THREE.Vector3(), _hip = new THREE.Vector3();
-const _d = new THREE.Vector3();
+const _d = new THREE.Vector3(), _across = new THREE.Vector3();
+/** The up a leg stands by where its spot is posed (neutralFoot) and where its hip will be (hipAhead), and the spot's spread along the ground. */
+const _spotUp = new THREE.Vector3(), _aheadUp = new THREE.Vector3();
+const _sf = new THREE.Vector3(), _sr = new THREE.Vector3();
+/** A swinging leg's hip, its own so the reach measures may write _reachHip meanwhile. */
+const _swingHip = new THREE.Vector3(), _stand = new THREE.Vector3();
+/** What a spot being tried, and a spot landingSpot finds for a caller, stand on. */
+const _tryContact = newContact(), _spotContact = newContact();
 /** The hip reach measures from, its own so no caller depends on reach having written _hip. */
 const _reachHip = new THREE.Vector3();
 /** Where a foothold being judged, or a raised foot held within reach, poses its leg. */
@@ -122,9 +144,9 @@ export class Gait {
       const p = fract(-i * LAG + (side < 0 ? 0.5 : 0)) * D * 0.999;
       // set down in the first step cycle, p cycles ago
       const step: Planted = { kind: "planted", cycle: 0 };
-      const leg = { i, side, p, step, foot: new THREE.Vector3(), lift: new THREE.Vector3(),
+      const leg = { i, side, p, step, foot: new THREE.Vector3(), contact: newContact(), lift: new THREE.Vector3(),
         knee: new THREE.Vector3(), hip: new THREE.Vector3(), ankle: new THREE.Vector3() };
-      if (!this.landingSpot(leg, -p, S, D, leg.foot)) {
+      if (this.landingShift(leg, -p, S, D, leg.foot, leg.contact) === null) {
         throw new Error(`NO_FOOTHOLD_AT_START: leg ${i} on side ${side} has nowhere within reach to stand clear of the ground`);
       }
       this.legs.push(leg);
@@ -139,38 +161,60 @@ export class Gait {
   }
 
   /**
-   * Where leg (i, side)'s foot rests relative to the body pose at arc length s, off any obstacle.
+   * Where leg (i, side)'s foot rests relative to the body pose at arc length s, off any obstacle: spread
+   * out across and along the pose square to the up its legs stand by there (stanceUp), and set on the
+   * surface along that up (setDown). Leaves that up in _spotUp, for spotAt to set the spot down again by.
    *
    * Args:
    *   i (number): the segment.
    *   side (number): -1 left, 1 right.
    *   s (number): arc length behind the head.
-   *   out (THREE.Vector3): written and returned, standing on the surface.
+   *   out (THREE.Vector3): written and returned: standing on the surface, or at its spread where no
+   *     surface lies within its leg's reach (past a branch's edge).
    *
    * Returns:
    *   THREE.Vector3: out.
+   *
+   * Raises:
+   *   Error: SURFACE_CAST_INSIDE from the set-down (Body.drop).
    */
   neutralFoot(i: number, side: number, s: number, out: THREE.Vector3): THREE.Vector3 {
-    const pose = this.body.trail.pose(s, _pose);
+    const pose = this.body.trail.pose(s, _pose), up = stanceUp(pose.ground, _spotUp);
     const ls = legScale(i);
     // the longer rear legs spend their extra length reaching back more than out
     const lat = side * (segWidth(i) + LEG.lateral * Math.pow(ls, 0.75));
     // splayed all round like a spider's: the front legs reach forward, the rear ones far back
     const fwd = lerp(0.55, -0.65, i / (WALKING - 1)) * ls;
-    const rx = Math.cos(pose.yaw), rz = -Math.sin(pose.yaw), fx = Math.sin(pose.yaw), fz = Math.cos(pose.yaw);
-    out.x = pose.x + rx * lat + fx * fwd;
-    out.z = pose.z + rz * lat + fz * fwd;
+    // forward and right along the ground the legs stand by: straight up, the pose's heading in plan
+    _sf.copy(pose.fwd).addScaledVector(up, -pose.fwd.dot(up)).normalize();
+    _sr.crossVectors(up, _sf);
+    out.set(pose.x, pose.y, pose.z).addScaledVector(_sr, lat).addScaledVector(_sf, fwd);
     this.body.offRocks(out);
-    out.y = this.body.ground.surface(out.x, out.z) + 0.004;
+    this.setDown(i, out, up);
     return out;
   }
 
   /**
-   * The farthest out from the hip, along the ground, a foot at this height can stand: where the ankle
-   * the tarsus puts on it (leg-pose.ts) lies at 97% of femur plus tibia from the hip.
+   * Set a foot of leg i at p onto the surface along up, FOOT_LIFT out, the drop running the leg's full
+   * reach over and under it (Body.drop), reached for from where its segment's centre now is: a pose
+   * ahead of the head runs straight on along its forward, so its centre may lie in a trunk the head
+   * has met, but the body's own does not. The surface it stands on (the body's entry, rewritten by its
+   * next drop), or null where none lies within that reach (past a branch's edge) and p is left where
+   * it was.
    */
-  private farthest(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3): number {
-    const ab = 0.97 * (LEG.femur + LEG.tibia) * legScale(leg.i), dy = foot.y + ankleRise(leg.i) - hip.y;
+  private setDown(i: number, p: THREE.Vector3, up: THREE.Vector3): CastHit | null {
+    const hit = this.body.drop(p, up, this.body.seg(i), legReach(i), p);
+    if (hit !== null) p.addScaledVector(up, FOOT_LIFT);
+    return hit;
+  }
+
+  /**
+   * The farthest out from the hip, along the ground, a foot at this height can stand: where the ankle
+   * the tarsus puts on it (leg-pose.ts) lies at 97% of femur plus tibia from the hip. Height and along
+   * the ground are by the leg's up.
+   */
+  private farthest(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3, up: THREE.Vector3): number {
+    const ab = 0.97 * legReach(leg.i), dy = foot.dot(up) + ankleRise(leg.i) - hip.dot(up);
     return Math.sqrt(Math.max(ab * ab - dy * dy, 0)) + ankleInboard(leg.i);
   }
 
@@ -185,17 +229,23 @@ export class Gait {
    *   number: the share, 1 at the limit of its reach.
    */
   reach(leg: Leg, foot: THREE.Vector3): number {
-    return this.reachFrom(leg, hipOf(this.body, leg.i, leg.side, _reachHip), foot);
+    return this.reachFrom(leg, hipOf(this.body, leg.i, leg.side, _reachHip), footUp(leg.contact, this.body.stance(leg.i), _stand), foot);
   }
 
-  /** How far out a foot sits from a hip, as a share of the farthest the leg can reach from there. */
-  private reachFrom(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3): number {
-    return Math.hypot(foot.x - hip.x, foot.z - hip.z) / this.farthest(leg, hip, foot);
+  /**
+   * How far out a foot sits from a hip, as a share of the farthest the leg standing by `up` can reach
+   * from there: for a foothold, the up its tarsus stands by on it (footUp), so a foot on a face across
+   * its segment's is measured off that face.
+   */
+  private reachFrom(leg: Leg, hip: THREE.Vector3, up: THREE.Vector3, foot: THREE.Vector3): number {
+    return across(hip, foot, up, _across).length() / this.farthest(leg, hip, foot, up);
   }
 
-  /** Where the leg's hip will be once its segment has gone `ahead` farther along its path. */
-  private hipAhead(leg: Leg, ahead: number, out: THREE.Vector3): THREE.Vector3 {
-    poseMatrix(this.body.trail.pose(segS(leg.i) - ahead, _aheadPose), _aheadMat, _aheadQuat);
+  /** Where the leg's hip will be once its segment has gone `ahead` farther along its path, and the up its legs will stand by there. */
+  private hipAhead(leg: Leg, ahead: number, out: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
+    const pose = this.body.trail.pose(segS(leg.i) - ahead, _aheadPose);
+    stanceUp(pose.ground, up);
+    poseMatrix(pose, _aheadMat, _aheadQuat);
     return hipOn(_aheadMat, leg.i, leg.side, out);
   }
 
@@ -210,12 +260,11 @@ export class Gait {
    *   limit (number): the share of its reach it may sit at.
    */
   private pullIn(leg: Leg, foot: THREE.Vector3, limit: number): void {
-    const hip = hipOf(this.body, leg.i, leg.side, _reachHip);
-    const hx = foot.x - hip.x, hz = foot.z - hip.z, most = this.farthest(leg, hip, foot) * limit;
+    const hip = hipOf(this.body, leg.i, leg.side, _reachHip), up = this.body.stance(leg.i);
+    const out = across(hip, foot, up, _across), most = this.farthest(leg, hip, foot, up) * limit;
     // the share of the way out from the hip it keeps: all of it within the limit
-    const keep = Math.min(1, most / Math.hypot(hx, hz));
-    foot.x -= hx * (1 - keep);
-    foot.z -= hz * (1 - keep);
+    const keep = Math.min(1, most / out.length());
+    foot.addScaledVector(out, -(1 - keep));
     this.body.offRocksWithin(foot, hip, most);
   }
 
@@ -233,7 +282,7 @@ export class Gait {
    *   boolean: whether out is a foothold.
    */
   landingSpot(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): boolean {
-    return this.landingShift(leg, remaining, S, D, out) !== null;
+    return this.landingShift(leg, remaining, S, D, out, _spotContact) !== null;
   }
 
   /**
@@ -259,34 +308,41 @@ export class Gait {
    *   S (number): the stride.
    *   D (number): the duty factor.
    *   out (THREE.Vector3): written: the foothold, or when none of the spots is one, the leg's own spot.
+   *   contact (Contact): written: what the foothold stands on; when none is one, what the leg's own
+   *     spot stands on, where it is on a surface, else left as it was.
    *
    * Returns:
    *   number | null: the shift, in strides, of the foothold written to out, or null when none of the
    *   spots is one (see standable) and out holds the leg's own spot.
    */
-  landingShift(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3): number | null {
+  landingShift(leg: Leg, remaining: number, S: number, D: number, out: THREE.Vector3, contact: Contact): number | null {
     for (const shift of LANDING_SHIFTS) {
-      if (this.standableThrough(leg, remaining, S, D, this.spotAt(leg, remaining, S, D, shift, _try))) {
+      if (this.spotAt(leg, remaining, S, D, shift, _try, _tryContact) && this.standableThrough(leg, remaining, S, D, _try, _tryContact)) {
         out.copy(_try);
+        holdContact(_tryContact, contact);
         return shift;
       }
     }
-    this.spotAt(leg, remaining, S, D, 0, out);
+    this.spotAt(leg, remaining, S, D, 0, out, contact);
     return null;
   }
 
   /**
    * Where the spot `shift` strides along the body lies for a foot coming down `remaining` step cycles
    * from now: ahead of its neutral spot by what the body covers meanwhile and the reach bias, drawn in
-   * to LAND_REACH, off the rocks and on the surface. Its position alone: whether it is a foothold is
-   * standableThrough's question.
+   * to LAND_REACH, off the rocks and on the surface. Its position, and whether it is on the surface: no
+   * surface within its leg's reach of it (past a branch's edge) is no foothold; whether one that is
+   * on the surface is a foothold is standableThrough's question. What it stands on is written to
+   * contact.
    */
-  private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3): THREE.Vector3 {
+  private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3, contact: Contact): boolean {
     const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
     this.neutralFoot(leg.i, leg.side, s, out);
     this.pullIn(leg, out, LAND_REACH);
-    out.y = this.body.ground.surface(out.x, out.z) + 0.004;
-    return out;
+    const hit = this.setDown(leg.i, out, _spotUp);
+    if (hit === null) return false;
+    holdContact(hit, contact);
+    return true;
   }
 
   /**
@@ -296,7 +352,7 @@ export class Gait {
    * soil, stone or a boulder.
    */
   standable(leg: Leg, foot: THREE.Vector3): boolean {
-    return this.standableFrom(leg, hipOf(this.body, leg.i, leg.side, _hip), foot);
+    return this.standableFrom(leg, hipOf(this.body, leg.i, leg.side, _hip), this.body.stance(leg.i), foot, leg.contact);
   }
 
   /**
@@ -305,20 +361,24 @@ export class Gait {
    * there, and where the stance ends S·D along it, D cycles later (the body rides its own path, so
    * each is known).
    */
-  private standableThrough(leg: Leg, remaining: number, S: number, D: number, foot: THREE.Vector3): boolean {
+  private standableThrough(leg: Leg, remaining: number, S: number, D: number, foot: THREE.Vector3, contact: Contact): boolean {
     const start = S * remaining, stance = S * D;
     for (let a = 0; ; a += STANCE_STEP) {
       const at = Math.min(a, stance);
-      if (!this.standableFrom(leg, this.hipAhead(leg, start + at, _hip), foot)) return false;
+      if (!this.standableFrom(leg, this.hipAhead(leg, start + at, _hip, _aheadUp), _aheadUp, foot, contact)) return false;
       if (at === stance) return true;
     }
   }
 
-  /** Whether the leg can stand with its foot here from a hip where it lies or will lie (standable). */
-  private standableFrom(leg: Leg, hip: THREE.Vector3, foot: THREE.Vector3): boolean {
-    if (this.reachFrom(leg, hip, foot) > STRAIN_REACH) return false;
+  /**
+   * Whether the leg can stand with its foot here, on `contact`, from a hip where it lies or will lie,
+   * standing by `up` with its tarsus standing by what the foot is on (standable, footUp).
+   */
+  private standableFrom(leg: Leg, hip: THREE.Vector3, up: THREE.Vector3, foot: THREE.Vector3, contact: Contact): boolean {
+    const stand = footUp(contact, up, _stand);
+    if (this.reachFrom(leg, hip, stand, foot) > STRAIN_REACH) return false;
     const ls = legScale(leg.i), a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
-    const dist = poseLeg(this.body, leg.i, hip, foot, _trial);
+    const dist = poseLeg(this.body, leg.i, hip, foot, up, stand, _trial);
     if ((dist - folded) / (a + b - folded) < FOLD_LAND) return false;
     return !legInside(this.body, hip, _trial.knee, _trial.ankle);
   }
@@ -337,7 +397,7 @@ export class Gait {
       sum += 1 + 0.5 * Math.cos(2 * Math.PI * (x - 0.5));
       n++;
     }
-    return n === 0 ? 0 : clamp(sum / n, 0, 1.25) * Math.min(1, n / 8);
+    return n === 0 ? 0 : clamp(sum / n, 0, PROPULSION_MOST) * Math.min(1, n / 8);
   }
 
   /** A raised leg in the threat posture: held out and forward from its segment, pedalling slowly. */
@@ -346,26 +406,37 @@ export class Gait {
     const k = t * 5.5 + i * 1.3 + (leg.side > 0 ? 1.6 : 0);
     _target.set(leg.side * (w + 0.3 * ls + 0.04 * Math.sin(k)), -0.07 + 0.05 * Math.sin(k + 1.2), 0.12 + 0.06 * Math.cos(k))
       .applyMatrix4(M);
-    _target.y = Math.max(_target.y, this.body.ground.surface(_target.x, _target.z) + 0.03);
+    const up = this.body.stance(i);
+    hipOf(this.body, i, leg.side, _hip);
+    // held at least 0.03 out from the surface along the leg's up
+    _target.addScaledVector(up, Math.max(0, 0.03 - this.body.over(_target, up, legReach(i))));
     leg.foot.lerp(_target, Math.min(1, dt * 9));
     // while the body swings up the foot trails it; never let it trail past what the leg can reach
-    // (the ankle placed as the skeleton places it, kept within 97% of femur plus tibia from the hip)
-    hipOf(this.body, i, leg.side, _hip);
-    placeTarsus(i, _hip, leg.foot, _trial);
-    const ankle = _trial.ankle, max = 0.97 * (LEG.femur + LEG.tibia) * ls, d = ankle.distanceTo(_hip);
-    leg.foot.add(_d.subVectors(_hip, ankle).multiplyScalar(Math.max(0, d - max) / d));
+    this.keepReachable(leg, _hip, up, leg.foot);
   }
 
   /**
-   * The height of the highest ground between a swinging foot's lift-off point and its target, above
-   * the straight line joining them, so the arc clears the edge of a stone it steps onto or off.
+   * Hold a raised foot within what its leg reaches from the hip: the ankle the tarsus puts on it (as
+   * the skeleton places it) no farther than 97% of femur plus tibia, the foot moved straight toward
+   * the hip by any excess. A swinging foot heading for a spot up a trunk that its hip will reach only
+   * by touchdown can stand higher over the hip than any pull along the ground brings in.
    */
-  private stepClearance(leg: Leg, target: THREE.Vector3): number {
+  private keepReachable(leg: Leg, hip: THREE.Vector3, up: THREE.Vector3, foot: THREE.Vector3): void {
+    placeTarsus(leg.i, hip, foot, footUp(leg.contact, up, _stand), _trial);
+    const ankle = _trial.ankle, max = 0.97 * legReach(leg.i), d = ankle.distanceTo(hip);
+    if (d > max) foot.add(_d.subVectors(hip, ankle).multiplyScalar((d - max) / d));
+  }
+
+  /**
+   * How far the highest surface between a swinging foot's lift-off point and its target rises, along
+   * the leg's up, over the straight line joining them, so the arc clears the edge of a stone it steps
+   * onto or off.
+   */
+  private stepClearance(leg: Leg, target: THREE.Vector3, up: THREE.Vector3): number {
     let m = 0;
     for (let k = 1; k < 5; k++) {
-      const f = k / 5;
-      const x = lerp(leg.lift.x, target.x, f), z = lerp(leg.lift.z, target.z, f);
-      m = Math.max(m, this.body.ground.surface(x, z) + 0.01 - lerp(leg.lift.y, target.y, f));
+      _d.lerpVectors(leg.lift, target, k / 5);
+      m = Math.max(m, 0.01 - this.body.over(_d, up, legReach(leg.i)));
     }
     return m;
   }
@@ -438,11 +509,12 @@ export class Gait {
    * TEMPO 3, most of the walking frame (board task a77014ca).
    */
   private swing(leg: Leg, swinging: Swinging, S: number, D: number, swingH: number, stats: BugStats): void {
-    const ground = this.body.ground;
+    const up = this.body.stance(leg.i), seg = this.body.seg(leg.i), reach = legReach(leg.i);
     let sw = swinging;
     const remaining = Math.max(sw.end - leg.p, 0), aim = this.aims.get(sw);
+    // what the foot comes down on is written to its contact wherever the spot is on a surface
     if (leg.p >= sw.end || aim === undefined) {
-      const found = this.landingShift(leg, remaining, S, D, _target);
+      const found = this.landingShift(leg, remaining, S, D, _target, leg.contact);
       if (leg.p >= sw.end && found !== null) {
         leg.foot.copy(_target);
         leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
@@ -454,20 +526,23 @@ export class Gait {
         sw = { kind: "swinging", start: leg.p, end: leg.p + RESWING * (1 - D) };
         leg.step = sw;
       } else if (found !== null) this.aims.set(sw, found);
-    } else this.spotAt(leg, remaining, S, D, aim, _target);
+    } else this.spotAt(leg, remaining, S, D, aim, _target, leg.contact);
     // a swing starts at its leg's phase, which only grows, and its end has not been reached: in [0, 1)
     const t = (leg.p - sw.start) / (sw.end - sw.start);
-    const clear = this.stepClearance(leg, _target);
+    const clear = this.stepClearance(leg, _target, up);
     leg.foot.lerpVectors(leg.lift, _target, swingAlong(t));
     this.body.offRocks(leg.foot);
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
     const rise = (swingH * legScale(leg.i) + clear) * arc;
-    leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004) + rise;
+    // lifted along the leg's up, from no lower than standing on the surface
+    leg.foot.addScaledVector(up, Math.max(0, FOOT_LIFT - this.body.over(leg.foot, up, reach)) + rise);
     // the reach is judged at the lifted height: the foot held out from the hip no nearer than folds the
-    // leg tighter than a landing may (keepUnfolded), then within its reach, then kept off whatever
-    // either moved it over
-    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _reachHip), leg.foot, _target, FOLD_LAND);
+    // leg tighter than a landing may (keepUnfolded), then within its reach along the ground, then kept
+    // off whatever either moved it over, and last within its reach however high that holds it
+    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, _target, footUp(leg.contact, up, _stand), FOLD_LAND);
     this.pullIn(leg, leg.foot, 1);
-    leg.foot.y = Math.max(leg.foot.y, ground.surface(leg.foot.x, leg.foot.z) + 0.004 + rise * 0.5);
+    leg.foot.addScaledVector(up, Math.max(0, FOOT_LIFT + rise * 0.5 - this.body.over(leg.foot, up, reach)));
+    this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
+    this.keepReachable(leg, _swingHip, up, leg.foot);
   }
 }

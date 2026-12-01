@@ -9,9 +9,12 @@
  * is wall, kept WALL_CLEARANCE off; walkable bark is walked over like a stone. The world
  * has no edge (it wraps round), so neither driver is ever held in.
  */
+import * as THREE from "three";
 import { LEG_SPAN } from "./dimensions.js";
+import { PROPULSION_MOST } from "./gait.js";
 import type { Obstacle } from "./rocks.js";
-import type { Point2 } from "./trail.js";
+import { FLOOR_UP, SurfaceKind } from "./surface.js";
+import type { PathPoint, Point2, Point3 } from "./trail.js";
 import type { TreeLayout } from "./tree-layout.js";
 import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -19,7 +22,6 @@ import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
 
 export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint
 const LOOK = 2.2;                // how far ahead obstacles start to matter
-const MIN_TURN_RADIUS = 0.75;
 export const BASE_SPEED = 2.3;   // a wandering walk; the player's full-stick walk is DRIVEN_WALK times it
 export const DRIVEN_WALK = 1.35;
 /**
@@ -27,6 +29,35 @@ export const DRIVEN_WALK = 1.35;
  * factor reach their limits at about these speeds.
  */
 export const AUTO_DASH = 4.5, DRIVEN_DASH = 5.2;
+/** The turn limit is v / MIN_TURN_RADIUS + CREEP_TURN radians a second: a near-stationary head may still turn slowly. */
+const MIN_TURN_RADIUS = 0.75, CREEP_TURN = 0.15;
+/**
+ * The widest circle the head's path draws turning at the turn limit: the limit is read at the speed
+ * asked for and the legs push the body at up to PROPULSION_MOST times it, so it goes round no wider
+ * than this.
+ */
+const WIDEST_TURN = MIN_TURN_RADIUS * PROPULSION_MOST;
+/**
+ * The longest step of its own seconds the centipede lives in one go: the step its legs and steering are
+ * tuned and tested at (Centipede.update).
+ */
+export const OWN_STEP = 1 / 60;
+/**
+ * The margin by a ring under which the head may turn no nearer it (ringBound): as far as one step can
+ * bring the ring nearer the circle turning away from it at the limit, while the head turns no nearer
+ * it. That circle moves with the head, at most as fast as the legs push at a dash (DRIVEN_DASH times
+ * PROPULSION_MOST) or as its rim swings at the limit (WIDEST_TURN times the limit: PROPULSION_MOST
+ * times the speed asked for, plus WIDEST_TURN times CREEP_TURN), over OWN_STEP: 0.1107. Under it, a
+ * head whose line ahead goes into the ring must turn away from it, the more the nearer, at no margin
+ * at the limit; a head whose line ahead misses the ring keeps that miss going straight on, however
+ * fast, so it need only not turn nearer.
+ */
+const RING_SAFE = (PROPULSION_MOST * DRIVEN_DASH + WIDEST_TURN * CREEP_TURN) * OWN_STEP;
+/**
+ * How much farther out than RING_SAFE the turn toward a ring is given back, from none to the whole
+ * limit: the autopilot runs along a rock's ring 0.18 out of it, past both, free to turn in.
+ */
+const RING_EASE = 0.05;
 export const REAR_CREEP = 0.6;         // top speed while reared, as a share of the walk
 const SELF_CLEAR = 0.42;         // the head never comes closer than this to a segment's spine
 /**
@@ -60,16 +91,65 @@ export const WALL_ROUNDING = 1e-9;
  */
 export const WALL_PASSES = 64;
 
+/**
+ * Where the head is, its way out there, and its forward along the surface (the trail's), and where the
+ * body rides over it (Trail.overHead), whose movement is the body's travel.
+ */
+export interface Footing { readonly head: PathPoint; readonly fwd: THREE.Vector3; overHead(out: THREE.Vector3): THREE.Vector3 }
+
+/** Whether a point of the path is on bark too steep to stand on: climbed, not walked. */
+export const climbing = (p: PathPoint): boolean => p.kind === SurfaceKind.Bark && p.ny < FLOOR_UP;
+
 /** What the autopilot or the player is doing. */
 export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }
 
-/** The player's wish: a heading in world terms and how hard the stick is pushed (0..1). */
-export interface Drive { readonly heading: number; readonly mag: number }
+/**
+ * The player's wish: which way the stick or keys push on the screen (x right, y down), how hard
+ * (0..1), and the camera's frame they push in (OrbitCam): its up, which follows the way out of the
+ * surface the body rides, and its level way ahead, from the camera toward what it looks at, unit
+ * world vectors. wishAlong carries the push onto the surface under the head, so it means the same on
+ * the floor, up a trunk and under a limb.
+ */
+export interface Drive { readonly x: number; readonly y: number; readonly mag: number; readonly up: Point3; readonly ahead: Point3 }
 
 interface Escape { readonly until: number; readonly to: number }
 /** A rock being run along, until when, and how far the head was from its centre last frame. */
 interface Follow { readonly rock: Obstacle; readonly until: number; dist: number }
-interface Check { t: number; x: number; z: number; expected: number }
+/**
+ * Where the head was when the wedge check started, and how far it meant to go since: in plan on the
+ * floor, where y is 0, and along the surface, height and all, on bark (`bark`).
+ */
+interface Check { t: number; x: number; y: number; z: number; expected: number; bark: boolean }
+
+/**
+ * Which way the player's push runs on a surface whose way out is n, unit. In the camera's frame a
+ * push up the screen runs ahead, away from the camera, and a push right along ahead crossed with the
+ * frame's up, mixed as the push mixes them, at any height of the camera, looking straight along the
+ * frame's up too. That level wish is carried onto the surface by the least rotation from the frame's
+ * up to n, as a trunk's forward is carried up onto it. It is continuous in n everywhere but opposite
+ * the frame's up, which follows what the body's middle rides (OrbitCam.update, Centipede.groundUp):
+ * the head stands near opposite it only on a surface facing away from the body's own, and every n
+ * within 1.41e-3 rad of opposite (1 + up.n under 1e-6), not that one direction alone, is refused by
+ * name. On the floor, where both are up, the wish is the camera's own level push.
+ *
+ * Args:
+ *   d (Drive): the wish, its push and its camera's frame.
+ *   n (THREE.Vector3): the surface's way out, unit.
+ *   out (THREE.Vector3): written and returned.
+ *
+ * Returns:
+ *   THREE.Vector3: out.
+ *
+ * Raises:
+ *   Error: STEER_WISH_OPPOSED when 1 + up.n is under 1e-6, n within 1.41e-3 rad of opposite the
+ *     frame's up, about where the least rotation turns too fast in n to carry the wish.
+ */
+export function wishAlong(d: Drive, n: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const up = _frameUp.set(d.up.x, d.up.y, d.up.z), ahead = _ahead.set(d.ahead.x, d.ahead.y, d.ahead.z);
+  if (1 + up.dot(n) < 1e-6) throw new Error(`STEER_WISH_OPPOSED: the surface's way out (${String(n.x)}, ${String(n.y)}, ${String(n.z)}) is opposite the camera frame's up`);
+  out.crossVectors(ahead, up).multiplyScalar(d.x).addScaledVector(ahead, -d.y).normalize();
+  return out.applyQuaternion(_carry.setFromUnitVectors(up, n));
+}
 
 /**
  * The heading after meeting a wall whose normal (nx, nz) points toward the head: if it was heading
@@ -83,7 +163,37 @@ export function slide(h: number, nx: number, nz: number): number {
   return Math.atan2(tx, tz);
 }
 
+/** The least and most turn rate the rings round the head leave it (Steering.clearOfRings). */
+interface TurnBounds { lo: number; hi: number }
+
+/**
+ * Narrow `b` by one ring the head at (x, z), heading `heading`, stands outside of: a circle of radius
+ * `ring` round (cx, cz). The head may pass it two ways, and its margin is the more they leave: going
+ * straight on, how far the line ahead of it misses the ring; turning away from the ring at the limit,
+ * how far the circle that draws, WIDEST_TURN across, misses it. Away is from the side the ring's
+ * centre is on; with the centre dead ahead, the way the asked turn goes, to the left when it asks
+ * none, as avoid counts it. At a margin of RING_SAFE + RING_EASE or more the ring bounds nothing;
+ * under it the head may turn toward it less, at RING_SAFE not at all, and nearer still, with its line
+ * ahead into the ring, it must turn away, at no margin at the limit. With its line ahead missing the
+ * ring it need not: between two rings whose lines both miss, it goes straight on, where two demands
+ * to turn away, each from its own ring, would swing it from one to the other (0.89 rad in all, 12
+ * swings, through a gap 0.04 wide, where straight on turns none; board task 27d49884). A head inside
+ * the ring is left to the hard limit.
+ */
+function ringBound(x: number, z: number, heading: number, cx: number, cz: number, ring: number, turn: number, limit: number, b: TurnBounds): void {
+  const hx = Math.sin(heading), hz = Math.cos(heading), rx = hz, rz = -hx;
+  const dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz);
+  if (d < ring) return;
+  const across = dx * rx + dz * rz, away = across > 0 || (across === 0 && turn <= 0) ? -1 : 1;
+  const line = (dx * hx + dz * hz > 0 ? Math.abs(across) : d) - ring;
+  const arc = Math.hypot(away * WIDEST_TURN * rx - dx, away * WIDEST_TURN * rz - dz) - ring - WIDEST_TURN;
+  const margin = Math.max(line, arc);
+  const need = margin >= RING_SAFE ? -limit * Math.min(1, (margin - RING_SAFE) / RING_EASE) : line >= 0 ? 0 : limit * (1 - Math.max(arc, 0) / RING_SAFE);
+  if (away > 0) b.lo = Math.max(b.lo, need); else b.hi = Math.min(b.hi, -need);
+}
+
 export class Steering {
+  private readonly bounds: TurnBounds = { lo: 0, hi: 0 };
   private readonly rocks: readonly Obstacle[];
   private readonly noise: Noise3 = makeNoise3(3);
   private readonly rng: Uniform;
@@ -101,6 +211,8 @@ export class Steering {
   rearing = false;
   /** 1 while the autopilot follows a rock's edge. */
   hugging = 0;
+  /** Turn requested by physical antenna contact, in own radians per second. */
+  antennaTurn = 0;
   /** Frames the hard limit had to push the head out of an obstacle (soft steering failed). */
   contacts = 0;
   /** Frames the hard limit had to push the head off its own body. */
@@ -109,9 +221,21 @@ export class Steering {
   wallContacts = 0;
   private readonly trees: TreeLayout;
   private readonly hit = newWallHit();
+  /**
+   * The head's footing while it climbs bark too steep to stand on, set each step by whoever moves it;
+   * null on the floor. On bark nothing the floor's steering reads in plan (rocks, walls, the body's
+   * plan) is near the head: the player's wish is carried onto the bark and the body kept off along it.
+   */
+  bark: Footing | null = null;
+  /**
+   * How far the head stood from its nearest wall after the last hard limit: the autopilot comes no
+   * nearer a wall than WALL_CLEARANCE, or than this where it is already nearer (come down off a trunk,
+   * or let go of near one), so it walks out rather than being thrown out.
+   */
+  private near = Infinity;
   private follow: Follow | null = null;
   private lastFollowed: Obstacle | null = null;
-  private check: Check = { t: 0, x: 0, z: 0, expected: 0 };
+  private check: Check = { t: 0, x: 0, y: 0, z: 0, expected: 0, bark: false };
   private escape: Escape | null = null;
   /** Times the autopilot found itself wedged and turned round. */
   escapes = 0;
@@ -195,7 +319,8 @@ export class Steering {
   }
 
   /**
-   * The turn rate for the head, never tighter than the legs can follow.
+   * The turn rate for the head, never tighter than the legs can follow, and on the floor never into a
+   * rock's ring (clearOfRings).
    *
    * Args:
    *   x (number): the head's x.
@@ -208,20 +333,79 @@ export class Steering {
    *   number: radians per second.
    */
   turnRate(x: number, z: number, heading: number, t: number, body: readonly Point2[]): number {
-    // a near-stationary head may still turn slowly
-    const limit = this.v / MIN_TURN_RADIUS + 0.15;
-    return clamp(this.auto ? this.autoTurn(x, z, heading, t, body) : this.playerTurn(x, z, heading, t, body), -limit, limit);
+    const limit = this.v / MIN_TURN_RADIUS + CREEP_TURN;
+    const turn = clamp((this.auto ? this.autoTurn(x, z, heading, t, body) : this.playerTurn(x, z, heading, t, body)) + this.antennaTurn, -limit, limit);
+    return this.bark ? turn : this.clearOfRings(x, z, heading, turn, limit);
+  }
+
+  /**
+   * The turn, kept within the limit so the head bends round every ring the hard limit (constrain)
+   * keeps it out of before it reaches it, and the hard limit has nothing to set straight: each rock's
+   * clearance ring, and for the autopilot the nearest wall's, read as the boulder its wide circle is
+   * (avoidWall); a driven head meets bark and climbs it. Each ring bounds the turn (ringBound).
+   * Against two rings either side that both demand the head turn away, it heeds the one that demands
+   * more.
+   *
+   * Args:
+   *   x (number): the head's x.
+   *   z (number): the head's z.
+   *   heading (number): its heading.
+   *   turn (number): the turn asked for, within the limit.
+   *   limit (number): the turn limit.
+   *
+   * Returns:
+   *   number: radians per second.
+   */
+  private clearOfRings(x: number, z: number, heading: number, turn: number, limit: number): number {
+    const b = this.bounds;
+    b.lo = -limit; b.hi = limit;
+    for (const r of this.rocks) ringBound(x, z, heading, r.x, r.z, r.r + CLEARANCE, turn, limit, b);
+    if (this.auto) {
+      const w = this.trees.wall(x, z, true, this.hit);
+      if (w.dist !== Infinity) ringBound(x, z, heading, w.x - w.nx * WALL_CIRCLE, w.z - w.nz * WALL_CIRCLE, WALL_CIRCLE + WALL_CLEARANCE, turn, limit, b);
+    }
+    if (b.lo <= b.hi) return clamp(turn, b.lo, b.hi);
+    return b.lo >= -b.hi ? b.lo : b.hi;
+  }
+
+  /**
+   * A fresh wedge check from the head at (x, z), or on bark from where the body rides over its footing
+   * (Footing.overHead): over a lip the head stays on the edge while the body goes on round it.
+   */
+  private here(t: number, x: number, z: number): Check {
+    const b = this.bark;
+    if (b === null) return { t, x, y: 0, z, expected: 0, bark: false };
+    const c = b.overHead(_centre);
+    return { t, x: c.x, y: c.y, z: c.z, expected: 0, bark: true };
+  }
+
+  /**
+   * How far the head must turn, about the way out of what it stands on, from its forward to the
+   * player's wish carried onto that surface (wishAlong): up on the floor, whose steering is in plan,
+   * and the bark's way out on bark. A push up the screen runs away from the camera across the floor,
+   * up a trunk the camera faces, and under a limb the camera looks up at along the screen's up there;
+   * no world up is read on bark.
+   *
+   * Raises:
+   *   Error: STEER_WISH_OPPOSED when the surface's way out is opposite the camera frame's up (wishAlong).
+   */
+  private wishTurn(d: Drive, heading: number): number {
+    const b = this.bark;
+    const n = b ? _n.set(b.head.nx, b.head.ny, b.head.nz) : _n.copy(_up);
+    const fwd = b ? b.fwd : _f.set(Math.sin(heading), 0, Math.cos(heading)), w = wishAlong(d, n, _w);
+    return Math.atan2(_c.crossVectors(fwd, w).dot(n), fwd.dot(w));
   }
 
   private playerTurn(x: number, z: number, heading: number, t: number, body: readonly Point2[]): number {
     this.hugging = 0; this.follow = null; this.escape = null;
-    this.check = { t, x, z, expected: 0 };
+    this.check = this.here(t, x, z);
     const d = this.drive;
     if (!d) return 0;
-    let diff = angleDiff(d.heading, heading);
+    let diff = this.wishTurn(d, heading);
     // asked to turn right round: commit to one side rather than dithering across the back
     if (Math.abs(diff) > 2.7) diff = this.lastSign * Math.abs(diff); else this.lastSign = Math.sign(diff) || 1;
     let turn = 3.4 * diff;
+    if (this.bark) return turn;
     // a little of the autopilot's caution, so it bends round a boulder rather than scraping it
     for (const r of this.rocks) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 0.3);
     turn += this.avoidWall(x, z, heading, 0.3);
@@ -234,21 +418,27 @@ export class Steering {
     let turn = 1.1 * this.noise(t * 0.23, 0.5, 4.2) + 0.5 * this.noise(t * 0.8, 9.1, 1.3);
 
     // Wedged: if two seconds of trying to walk moved the head less than a quarter of the way, turn
-    // round, away from whatever it was pushing into, for a moment, sharply.
+    // round, away from whatever it was pushing into, for a moment, sharply. A check begun on the floor
+    // and read on bark, or the other way, measured two different things: it starts again
+    const b = this.bark;
+    if (this.check.bark !== (b !== null)) this.check = this.here(t, x, z);
     if (t >= this.check.t + 2) {
-      const moved = Math.hypot(x - this.check.x, z - this.check.z);
-      if (this.check.expected > 1 && moved < 0.25 * this.check.expected) {
+      const now = this.here(t, x, z), c = this.check;
+      const moved = Math.hypot(now.x - c.x, now.y - c.y, now.z - c.z);
+      if (c.expected > 1 && moved < 0.25 * c.expected) {
         // half a circle from the heading, give or take 0.6 either way
         this.escape = { until: t + 1.6, to: Math.PI + heading + this.rng() * 1.2 - 0.6 };
         this.follow = null;
         this.escapes++;
       }
-      this.check = { t, x, z, expected: 0 };
+      this.check = now;
     }
     if (this.escape && t < this.escape.until) {
       this.hugging = 0;
       return clamp(3 * angleDiff(this.escape.to, heading), -3, 3);
     }
+    // on bark it wanders: no rock, wall or plan of its body is near it there
+    if (b) { this.hugging = 0; return turn; }
 
     // Edge following: on meeting a rock it sometimes decides to run along it for a while, holding a
     // set distance outside its clearance ring; otherwise it just steers clear.
@@ -292,18 +482,27 @@ export class Steering {
   }
 
   /**
-   * Hard limits: the head may never come inside an obstacle's clearance ring or onto its own body.
-   * Slides along whatever it meets.
+   * Hard limits: the head may never come inside an obstacle's clearance ring or onto its own body, and
+   * the autopilot never nearer a wall than WALL_CLEARANCE, or than it already was; a driven head meets
+   * the bark, and climbs it. Slides along whatever it meets. On bark only the body is near: it is kept
+   * off along the bark, in the bark's own plane under the head.
    *
    * Args:
-   *   pos (Point2): the head's wanted position, moved out of anything it entered.
+   *   pos (Point3): the head's wanted position, moved out of anything it entered.
    *   heading (number): its heading.
-   *   body (readonly Point2[]): the segment centres.
+   *   body (readonly Point3[]): the segment centres.
    *
    * Returns:
-   *   number: the heading, turned to run along whatever it met.
+   *   number: the heading, turned by as far as the head must turn to run along whatever it met (on
+   *     bark, about the bark's way out under it).
    */
-  constrain(pos: Point2, heading: number, body: readonly Point2[]): number {
+  constrain(pos: Point3, heading: number, body: readonly Point3[]): number {
+    const b = this.bark;
+    if (b) {
+      const turn = this.offBodyOnBark(pos, b, body);
+      this.near = this.trees.wall(pos.x, pos.z, true, this.hit).dist;
+      return heading + turn;
+    }
     let h = heading;
     for (const r of this.rocks) {
       const dx = pos.x - r.x, dz = pos.z - r.z;
@@ -314,13 +513,31 @@ export class Steering {
       pos.x = r.x + nx * min; pos.z = r.z + nz * min;
       h = slide(h, nx, nz);
     }
-    for (let k = 0; k < WALL_PASSES; k++) {
-      const w = this.trees.wall(pos.x, pos.z, true, this.hit);
-      if (w.dist >= WALL_CLEARANCE - WALL_ROUNDING) break;
+    const keep = this.auto ? Math.min(WALL_CLEARANCE, this.near) : -Infinity;
+    let w = this.trees.wall(pos.x, pos.z, true, this.hit);
+    for (let k = 0; k < WALL_PASSES && w.dist < keep - WALL_ROUNDING; k++) {
       this.wallContacts++;
-      pos.x += w.nx * (WALL_CLEARANCE - w.dist); pos.z += w.nz * (WALL_CLEARANCE - w.dist);
+      pos.x += w.nx * (keep - w.dist); pos.z += w.nz * (keep - w.dist);
       h = slide(h, w.nx, w.nz);
+      w = this.trees.wall(pos.x, pos.z, true, this.hit);
     }
+    this.near = w.dist;
+    return this.offBody(pos, h, body);
+  }
+
+  /**
+   * Keep the head SELF_CLEAR off its own body's spine, in plan, sliding along it.
+   *
+   * Args:
+   *   pos (Point2): the head's wanted position, moved out.
+   *   heading (number): its heading.
+   *   body (readonly Point2[]): the segment centres.
+   *
+   * Returns:
+   *   number: the heading, turned to run along the body where it met it.
+   */
+  private offBody(pos: Point2, heading: number, body: readonly Point2[]): number {
+    let h = heading;
     for (const p of body.slice(5)) {
       const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz);
       // a head exactly on a spine has no direction to be pushed out along
@@ -332,4 +549,37 @@ export class Steering {
     }
     return h;
   }
+
+  /**
+   * Keep the head off its own body on bark: offBody in the bark's plane under the head, laid out with
+   * the head's forward as its +z and the way a turn goes (the way out x forward) as its +x, so the head
+   * heads 0 there and the heading offBody gives back is the turn.
+   *
+   * Args:
+   *   pos (Point3): the head's wanted position, moved out along the bark.
+   *   b (Footing): the head's footing.
+   *   body (readonly Point3[]): the segment centres.
+   *
+   * Returns:
+   *   number: how far the head must turn about the bark's way out to run along the body.
+   */
+  private offBodyOnBark(pos: Point3, b: Footing, body: readonly Point3[]): number {
+    const n = _n.set(b.head.nx, b.head.ny, b.head.nz), across = _c.crossVectors(n, b.fwd), o = b.head;
+    const plane = (p: Point3): Point2 => {
+      const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
+      return { x: dx * across.x + dy * across.y + dz * across.z, z: dx * b.fwd.x + dy * b.fwd.y + dz * b.fwd.z };
+    };
+    const flat = plane(pos), was = { ...flat };
+    const turn = this.offBody(flat, 0, body.map(plane));
+    pos.x += across.x * (flat.x - was.x) + b.fwd.x * (flat.z - was.z);
+    pos.y += across.y * (flat.x - was.x) + b.fwd.y * (flat.z - was.z);
+    pos.z += across.z * (flat.x - was.x) + b.fwd.z * (flat.z - was.z);
+    return turn;
+  }
 }
+
+const _n = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Vector3(), _f = new THREE.Vector3(), _ahead = new THREE.Vector3(), _frameUp = new THREE.Vector3();
+const _carry = new THREE.Quaternion();
+const _up = new THREE.Vector3(0, 1, 0);
+/** Where the body rides over the head on bark, for a wedge check (here). */
+const _centre = new THREE.Vector3();

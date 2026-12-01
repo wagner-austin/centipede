@@ -27,7 +27,7 @@ import { WALL_CLEARANCE } from "./steering.js";
 import { stoneShape, type Stone, type StoneShape } from "./stones.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
 import { newWallHit } from "./tree-shape.js";
-import { at, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
+import { held, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 
@@ -192,7 +192,7 @@ export class ChunkField {
     const nBoulders = share(3 + Math.floor(rng() * 3));
     for (let tries = 0; obstacles.length < nBoulders && tries < 200; tries++) {
       const shape = Math.floor(rng() * this.boulders.length), scale = 0.7 + Math.pow(rng(), 2.2) * 1.6;
-      const r = at(this.boulders, shape).rMax * scale, u = rng() * CHUNK, v = rng() * CHUNK, turn = rng() * Math.PI * 2;
+      const r = held(this.boulders[shape], shape, this.boulders.length).rMax * scale, u = rng() * CHUNK, v = rng() * CHUNK, turn = rng() * Math.PI * 2;
       if (placeable(u, v, r)) obstacles.push({ kind: "rock", u, v, r, shape, scale, turn });
     }
     const nSeedlings = share(2 + Math.floor(rng() * 3));
@@ -205,12 +205,12 @@ export class ChunkField {
     }
     for (const [x, z, shape] of START_STONES) {
       if (x >= wox && x < wox + CHUNK && z >= woz && z < woz + CHUNK) {
-        stones.push({ u: x - wox, v: z - woz, r: at(this.stoneModels, shape).rMax, shape });
+        stones.push({ u: x - wox, v: z - woz, r: held(this.stoneModels[shape], shape, this.stoneModels.length).rMax, shape });
       }
     }
     const nStones = stones.length + share(8 + Math.floor(rng() * 5));
     for (let tries = 0; stones.length < nStones && tries < 400; tries++) {
-      const shape = Math.floor(rng() * this.stoneModels.length), r = at(this.stoneModels, shape).rMax;
+      const shape = Math.floor(rng() * this.stoneModels.length), r = held(this.stoneModels[shape], shape, this.stoneModels.length).rMax;
       const u = rng() * CHUNK, v = rng() * CHUNK;
       if (u - r < 0.1 || v - r < 0.1 || u + r > CHUNK - 0.1 || v + r > CHUNK - 0.1) continue;
       if (this.fromStart(wox + u, woz + v) < r + 0.45) continue;
@@ -266,7 +266,7 @@ export class ChunkField {
     const rockParts: Placed[] = [];
     for (const o of plan.obstacles) {
       if (o.kind !== "rock") continue;
-      const B = at(this.boulders, o.shape);
+      const B = held(this.boulders[o.shape], o.shape, this.boulders.length);
       const y = height(o.u, o.v) - 0.06 * o.scale;
       rockParts.push({ geo: B.geo, matrix: new THREE.Matrix4().compose(p.set(o.u, y, o.v), q.setFromAxisAngle(UP, o.turn), s.setScalar(o.scale)) });
       chunk.obstacles.push({ kind: "rock", x: ox + o.u, z: oz + o.v, y, r: o.r, env: B.env.map(h => h * o.scale) });
@@ -279,7 +279,7 @@ export class ChunkField {
         base = Math.min(base, height(st.u + Math.cos(a) * st.r, st.v + Math.sin(a) * st.r));
       }
       base -= 0.025;
-      rockParts.push({ geo: at(this.stoneModels, st.shape).geo, matrix: new THREE.Matrix4().makeTranslation(st.u, base, st.v) });
+      rockParts.push({ geo: held(this.stoneModels[st.shape], st.shape, this.stoneModels.length).geo, matrix: new THREE.Matrix4().makeTranslation(st.u, base, st.v) });
       chunk.stones.push({ shape: st.shape, x: ox + st.u, y: base, z: oz + st.v, record: null });
     }
     const rockGeo = mergePlaced(rockParts);
@@ -291,7 +291,7 @@ export class ChunkField {
     // seedlings: their wood as one mesh, their leaves as one instanced mesh
     const woodParts: Placed[] = [], leafMats: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
     for (const sd of plan.seedlings) {
-      const M = at(this.seedlings.models, sd.model);
+      const M = held(this.seedlings.models[sd.model], sd.model, this.seedlings.models.length);
       const place = new THREE.Matrix4().compose(p.set(sd.u, height(sd.u, sd.v), sd.v), q.setFromAxisAngle(UP, sd.turn), s.setScalar(1));
       woodParts.push({ geo: M.wood, matrix: place });
       for (const L of M.leaves) leafMats.push({ matrix: new THREE.Matrix4().multiplyMatrices(place, L.matrix), color: L.color });
@@ -320,7 +320,8 @@ export class ChunkField {
       e.set((rng() - 0.5) * 0.15, rng() * Math.PI * 2, (rng() - 0.5) * 0.15);
       m.compose(p.set(u, height(u, v), v), q.setFromEuler(e), s.set(sz, sz * (0.6 + rng() * 0.5), sz));
       litter.setMatrixAt(i, m);
-      const [tr, tg, tb] = at(LITTER_TINTS, Math.floor(rng() * LITTER_TINTS.length)), b = 0.85 + rng() * 0.3;
+      const tint = Math.floor(rng() * LITTER_TINTS.length);
+      const [tr, tg, tb] = held(LITTER_TINTS[tint], tint, LITTER_TINTS.length), b = 0.85 + rng() * 0.3;
       litter.setColorAt(i, c.setRGB(tr * b, tg * b, tb * b));
     }
     litter.receiveShadow = true;
@@ -356,7 +357,7 @@ export class ChunkField {
   private solidifyOne(chunk: Chunk): boolean {
     const st = chunk.stones.find(x => !x.record);
     if (!st) return false;
-    st.record = this.ground.stones.add(at(this.stoneModels, st.shape).grids, st.x, st.y, st.z);
+    st.record = this.ground.stones.add(held(this.stoneModels[st.shape], st.shape, this.stoneModels.length).grids, st.x, st.y, st.z);
     this.stats.solidBuilt++;
     return true;
   }

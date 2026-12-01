@@ -86,7 +86,7 @@ export function writeAntennae(a: AntennaState): void {
       + 0.18 * Math.sin(t * 5.1 * busy + 2 * side) + 0.07 * Math.sin(t * 11 * busy + side);
     if (near) {
       // feel toward a rock close ahead on its side
-      const rel = Math.atan2(near.x - hp.x, near.z - hp.z) - hp.yaw;
+      const rel = Math.atan2(near.x - hp.x, near.z - hp.z) - Math.atan2(hp.fwd.x, hp.fwd.z);
       const relW = Math.atan2(Math.sin(rel), Math.cos(rel));
       if (relW * side > -0.2) yaw += clamp(relW - yaw, -0.6, 0.6) * (1 - nearD / FEEL);
     }

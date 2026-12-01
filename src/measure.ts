@@ -2,12 +2,14 @@
  * The invariants a walk keeps, measured once a frame into the statistics: every number finite, no
  * knee over a neighbouring plate, feet on the surface and out of rocks, no leg inside the ground or a
  * tree's bark, the body clear of boulders and walls and its belly above the surface, and the head off
- * its own body.
+ * its own body. Feet and belly are measured along their stance by the surface query the gait sets
+ * feet down by (Body.over, board task 389b1076 A3), so on bark as on the floor.
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { BODY, SEGMENTS, segWidth } from "./dimensions.js";
 import type { Leg } from "./gait.js";
+import { legReach } from "./leg-pose.js";
 import { rockTopAt } from "./rocks.js";
 import type { BugStats } from "./stats.js";
 import type { Stone } from "./stones.js";
@@ -15,6 +17,11 @@ import { newWallHit } from "./tree-shape.js";
 
 const _v = new THREE.Vector3();
 const _hit = newWallHit();
+/**
+ * How far along its stance a belly point is measured from: five times the body's height (0.4), so a
+ * segment sunk well past its own height still reads its depth.
+ */
+const BELLY_REACH = 2;
 
 /** The belly's sample points in a segment's frame, scaled by its half-width w. */
 export const bellyPoints = (w: number): readonly [number, number, number][] => {
@@ -43,12 +50,15 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     // a knee lying over a neighbouring segment's back plate means the leg crossed the body
     for (const j of [leg.i - 1, leg.i + 1]) {
       if (j < 0 || j >= SEGMENTS) continue;
-      const p = body.seg(j), dx = leg.knee.x - p.x, dz = leg.knee.z - p.z;
-      const lx = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw), lz = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
+      // the knee's place across and along the segment, in the segment's own frame
+      const p = body.seg(j), dx = leg.knee.x - p.x, dy = leg.knee.y - p.y, dz = leg.knee.z - p.z;
+      const lx = dx * p.right.x + dy * p.right.y + dz * p.right.z, lz = dx * p.fwd.x + dy * p.fwd.y + dz * p.fwd.z;
       if (Math.abs(lx) < segWidth(j) * 0.95 && Math.abs(lz) < 0.2) s.kneeOverPlate++;
     }
+    // a foot's clearance is its height over the surface along its leg's stance, as the gait sets it
+    // down (Body.over)
     if (leg.step.kind === "aerial") s.aerialFrames++;
-    else s.minFootGround = Math.min(s.minFootGround, leg.foot.y - g.surface(leg.foot.x, leg.foot.z));
+    else s.minFootGround = Math.min(s.minFootGround, body.over(leg.foot, body.stance(leg.i), legReach(leg.i)));
     for (const r of body.rocks) {
       s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);
       if (leg.knee.y < rockTopAt(r, leg.knee.x, leg.knee.z)) s.kneeInRock++;
@@ -62,12 +72,14 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     for (const r of body.rocks) s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28);
     s.minBodyWall = Math.min(s.minBodyWall, g.trees.wall(p.x, p.z, true, _hit).dist);
   }
-  // the belly (sternites) and the sides of the plates must stay above soil and stone
+  // the belly (sternites) and the sides of the plates must stay out of soil, stone and bark: how deep
+  // each point lies under the surface along its segment's stance (Body.over), up to BELLY_REACH
   let depth = 0;
   for (let i = 0; i < SEGMENTS; i++) {
+    const up = body.stance(i);
     for (const [lx, ly, lz] of bellyPoints(segWidth(i))) {
       _v.set(lx, ly, lz).applyMatrix4(body.segMat(i));
-      depth = Math.max(depth, g.surface(_v.x, _v.z) - _v.y);
+      depth = Math.max(depth, -body.over(_v, up, BELLY_REACH));
     }
   }
   s.maxBellyDepth = Math.max(s.maxBellyDepth, depth);

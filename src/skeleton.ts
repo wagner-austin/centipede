@@ -9,7 +9,7 @@ import {
   BODY, LEG, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
-import { UP, hipOf, poseLeg } from "./leg-pose.js";
+import { footUp, hipOf, legReach, poseLeg } from "./leg-pose.js";
 import { CORE_NEIGHBOURS, CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S, type Model } from "./model.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
@@ -20,7 +20,7 @@ const _pose = newPose();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), _s = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _c = new THREE.Vector3(), _v = new THREE.Vector3();
-const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.Vector3();
+const _a = new THREE.Vector3(), _out = new THREE.Vector3(), _tipEnd = new THREE.Vector3(), _stand = new THREE.Vector3();
 // the tarsus's joints, ankle to tip
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), t4 = new THREE.Vector3();
 const _tp = [t0, t1, t2, t3, t4], joint = (k: number): THREE.Vector3 => held(_tp[k], k, _tp.length);
@@ -110,8 +110,9 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     const i = leg.i, ls = legScale(i), foot = leg.foot;
     _a.set(leg.side * segWidth(i) * 0.42, BODY.coxaY, 0).applyMatrix4(body.segMat(i));
     hipOf(body, i, leg.side, leg.hip);
-    const dist = poseLeg(body, i, leg.hip, foot, { knee: leg.knee, ankle: leg.ankle, out: _out, tipEnd: _tipEnd });
-    const reach = (LEG.femur + LEG.tibia) * ls, ankle = leg.ankle;
+    const up = body.stance(i);
+    const dist = poseLeg(body, i, leg.hip, foot, up, footUp(leg.contact, up, _stand), { knee: leg.knee, ankle: leg.ankle, out: _out, tipEnd: _tipEnd });
+    const reach = legReach(i), ankle = leg.ankle;
     stats.maxStretch = Math.max(stats.maxStretch, dist / reach);
     stats.legFrames++;
     // one for a leg whose ankle the tarsus puts past femur plus tibia, none at or within it
@@ -126,9 +127,10 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     t1.lerpVectors(ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * ls);
     t2.copy(_tipEnd);
     t3.copy(foot).addScaledVector(_out, tip * 0.55);
-    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(UP, 0.03 * ls);
-    t3.y = Math.max(t3.y, body.ground.surface(t3.x, t3.z) + 0.008);
-    t4.y = Math.max(t4.y, body.ground.surface(t4.x, t4.z) + 0.028);
+    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(up, 0.03 * ls);
+    // the tip held out of the surface along the leg's up, measured as the foot is set (Body.over)
+    t3.addScaledVector(up, Math.max(0, 0.008 - body.over(t3, up, legReach(i))));
+    t4.addScaledVector(up, Math.max(0, 0.028 - body.over(t4, up, legReach(i))));
     for (let k = 0; k < TARSUS_BONES; k++) {
       setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * ls);
     }

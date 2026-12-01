@@ -6,15 +6,21 @@ import * as THREE from "three";
 import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
 import type { Ground } from "./ground.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
+import { stanceUp } from "./leg-pose.js";
 import type { StartPose } from "./start.js";
-import { Trail, newPose, poseMatrix, type Pose } from "./trail.js";
-import { at } from "./util.js";
+import { Surface, newCastHit, newSurfaceHit, type CastHit } from "./surface.js";
+import { Trail, newPose, poseMatrix, type Point3, type Pose } from "./trail.js";
+import { held } from "./util.js";
 
 const NEAR_ROCKS = 4.5;    // boulders and stems this far from the body's middle can meet a leg
+/** How far inside the surface nearest a spot in the solid the line a leg reaches along for it ends. */
+export const NEAR_ENTRY = 0.05;
 
 export class Body {
   readonly trail: Trail;
   readonly ground: Ground;
+  /** The ground's exposed surface, which the path lies on and the feet are set down on. */
+  readonly surface: Surface;
   readonly rocks: readonly Obstacle[];
   readonly segPoses: Pose[] = Array.from({ length: SEGMENTS }, newPose);
   readonly segMats: THREE.Matrix4[] = Array.from({ length: SEGMENTS }, () => new THREE.Matrix4());
@@ -22,8 +28,17 @@ export class Body {
   readonly platePoses: Pose[] = Array.from({ length: PLATES }, newPose);
   readonly plateMats: THREE.Matrix4[] = Array.from({ length: PLATES }, () => new THREE.Matrix4());
   readonly plateQuats: THREE.Quaternion[] = Array.from({ length: PLATES }, () => new THREE.Quaternion());
+  /** Each segment's legs' up (stanceUp of its pose's up), refreshed with the poses. */
+  readonly stances: THREE.Vector3[] = Array.from({ length: SEGMENTS }, () => new THREE.Vector3());
   /** The obstacles within reach of a leg, refreshed each frame by findNearRocks. */
   readonly nearRocks: Obstacle[] = [];
+  private readonly ray = new THREE.Ray();
+  private readonly hit = newCastHit();
+  private readonly near = newSurfaceHit();
+  /** keepOut's entry, apart from drop's, whose hit a caller keeps as its foot's contact. */
+  private readonly reached = newCastHit();
+  /** over's entry, apart from drop's, so reading a height never rewrites a foot's contact. */
+  private readonly height = newCastHit();
 
   /**
    * A body lying straight behind its head.
@@ -36,24 +51,30 @@ export class Body {
   constructor(ground: Ground, rocks: readonly Obstacle[], start: StartPose) {
     this.ground = ground;
     this.rocks = rocks;
-    this.trail = new Trail(start.x, start.z, start.heading, ground);
+    this.surface = new Surface(ground);
+    this.trail = new Trail({ x: start.x, y: ground.body(start.x, start.z), z: start.z }, start.heading, this.surface);
     this.refreshPoses();
     this.findNearRocks();
   }
 
   /** Segment i's pose. */
-  seg(i: number): Pose { return at(this.segPoses, i); }
+  seg(i: number): Pose { return held(this.segPoses[i], i, this.segPoses.length); }
 
   /** Segment i's matrix. */
-  segMat(i: number): THREE.Matrix4 { return at(this.segMats, i); }
+  segMat(i: number): THREE.Matrix4 { return held(this.segMats[i], i, this.segMats.length); }
+
+  /** Segment i's legs' up. */
+  stance(i: number): THREE.Vector3 { return held(this.stances[i], i, this.stances.length); }
 
   /** Pose every segment and plate from the trail. */
   refreshPoses(): void {
     for (let i = 0; i < SEGMENTS; i++) {
-      poseMatrix(this.trail.pose(segS(i), at(this.segPoses, i)), at(this.segMats, i), at(this.segQuats, i));
+      const p = this.trail.pose(segS(i), held(this.segPoses[i], i, this.segPoses.length));
+      poseMatrix(p, held(this.segMats[i], i, this.segMats.length), held(this.segQuats[i], i, this.segQuats.length));
+      stanceUp(p.ground, held(this.stances[i], i, this.stances.length));
     }
     for (let k = 0; k < PLATES; k++) {
-      poseMatrix(this.trail.pose(plateS(k), at(this.platePoses, k)), at(this.plateMats, k), at(this.plateQuats, k));
+      poseMatrix(this.trail.pose(plateS(k), held(this.platePoses[k], k, this.platePoses.length)), held(this.plateMats[k], k, this.plateMats.length), held(this.plateQuats[k], k, this.plateQuats.length));
     }
   }
 
@@ -69,6 +90,99 @@ export class Body {
     for (const r of this.rocks) if (Math.hypot(r.x - mid.x, r.z - mid.z) - r.r < NEAR_ROCKS) this.nearRocks.push(r);
   }
 
+  /**
+   * Where a point a leg reaches for meets the surface, as the foot is set on it: the first entry
+   * (Surface.cast) of the ray down `up` from `rise` above the point to `rise` under it, so the surface
+   * the leg stands on whichever way it faces. Where that start lies in the solid (a spot inside a
+   * trunk, or under a root), it is the first entry of the line from the segment's centre `from` to
+   * that end under the point instead: where the leg reaching for its spot first meets the bark, or the
+   * soil under the root. The end lies in the solid wherever the surface is within `rise` of the point,
+   * so from outside it either line enters. Off the floor (a stance not straight up), where the point
+   * itself lies in the wood, as the spot of a leg beside bark that stands across the body's way, the
+   * same line runs instead to NEAR_ENTRY inside the exposed surface nearest the point (Surface.nearest,
+   * whose wood is the ground's; in a stone it reads the stones' smoothed field, not their tops):
+   * the leg reaches for the bark its spot is in, not a reach under it, where the line meets what the
+   * body stands on under the hip and no leg can stand (board task 389b1076). A point deeper in than
+   * `rise` has no foothold.
+   *
+   * Args:
+   *   p (THREE.Vector3): the point.
+   *   up (THREE.Vector3): the leg's unit stance (stanceUp).
+   *   from (Point3): the centre of the segment the leg hangs from, outside the solid.
+   *   rise (number): how far above and under the point along `up` the drop runs: the leg's full reach,
+   *     as far over or under its spot as a foot can stand.
+   *   out (THREE.Vector3): written, on the surface, when the point is set down.
+   *
+   * Returns:
+   *   CastHit | null: where the line met the surface, its contact the foot keeps (the body's own
+   *     entry, rewritten by its next drop); null where no surface lies within `rise` of the point
+   *     along it, as past a branch's edge, and out is left as it was.
+   *
+   * Raises:
+   *   Error: SURFACE_CAST_INSIDE from a segment centre in the solid (Surface.cast).
+   */
+  drop(p: THREE.Vector3, up: THREE.Vector3, from: Point3, rise: number, out: THREE.Vector3): CastHit | null {
+    const ray = this.ray;
+    ray.origin.copy(p).addScaledVector(up, rise);
+    const buried = this.ground.inside(ray.origin, 0);
+    if (buried) {
+      if (up.y < 1 && this.ground.trees.insideWood(p.x, p.y, p.z, 0)) {
+        const near = this.surface.nearest(p.x, p.y, p.z, Infinity, this.near);
+        if (-near.gap > rise) return null;
+        ray.direction.set(near.x - near.nx * NEAR_ENTRY, near.y - near.ny * NEAR_ENTRY, near.z - near.nz * NEAR_ENTRY);
+      } else ray.direction.copy(p).addScaledVector(up, -rise);
+      ray.origin.set(from.x, from.y, from.z);
+      ray.direction.sub(ray.origin);
+    } else ray.direction.copy(up).negate();
+    // the line from the segment runs to its end in t 1; the drop runs rise over to rise under, 2 rise
+    const hit = this.surface.cast(ray, buried ? 1 : 2 * rise, this.hit);
+    if (hit !== null) out.set(hit.x, hit.y, hit.z);
+    return hit;
+  }
+
+  /**
+   * How far p stands out of the ground along up, read on p's own line along up: a raised foot's
+   * height, which a swing lifts it by (Gait.swing, Gait.stepClearance), and a buried point's depth.
+   * Out of the ground, its height over the first surface under it on that line (Surface.cast),
+   * Infinity where none lies within `rise` (farther out than any floor a raised foot is held above).
+   * In the ground, negative: where the line is out of the ground a reach over p, how far under the
+   * first surface that line meets coming down to p; where it is buried there too (in a cap over a
+   * climbed face, or a trunk beside the floor's foot), p in the wood is as deep as the exposed surface
+   * nearest it is far (Surface.nearest, whose wood is the ground's), and p in the soil or a stone is
+   * as deep as it lies under their top over it (StoneField.surface, the ground's own; Surface.nearest
+   * reads the stones' smoothed body field instead, under a stone's top beside its edge). Either is no
+   * deeper than the way out along up. Never the height over a foothold drop sets off p's own line,
+   * which says nothing of how high p stands (board task 389b1076, Codex's message 6351: p 0.3 in a
+   * cap read as on its underside).
+   *
+   * Args:
+   *   p (THREE.Vector3): the point.
+   *   up (THREE.Vector3): the leg's unit stance.
+   *   rise (number): how far along up the surface is looked for: the leg's full reach.
+   *
+   * Returns:
+   *   number: the height, negative in the ground.
+   *
+   * Raises:
+   *   Error: SURFACE_NEAREST_UNRESOLVED as Surface.nearest raises it.
+   */
+  over(p: THREE.Vector3, up: THREE.Vector3, rise: number): number {
+    const ray = this.ray, ground = this.ground;
+    // how far over p the line down starts: at p out of the ground, a reach over it in the ground
+    let back = 0;
+    ray.origin.copy(p);
+    if (ground.inside(p, 0)) {
+      back = rise;
+      ray.origin.addScaledVector(up, rise);
+      if (ground.inside(ray.origin, 0)) {
+        return ground.trees.insideWood(p.x, p.y, p.z, 0) ? this.surface.nearest(p.x, p.y, p.z, Infinity, this.near).gap : p.y - ground.stones.surface(p.x, p.z);
+      }
+    }
+    ray.direction.copy(up).negate();
+    const hit = this.surface.cast(ray, rise, this.height);
+    return hit === null ? Infinity : hit.t - back;
+  }
+
   /** Whether p is under the soil, a stone, walkable bark or a nearby boulder's top (within a whisker), or in the wood. */
   under(p: THREE.Vector3): boolean {
     if (this.ground.inside(p, 0.006)) return true;
@@ -76,14 +190,42 @@ export class Body {
   }
 
   /**
-   * Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. Walls
-   * (the trees' bark) need no slide: the head keeps WALL_CLEARANCE off them, farther than any leg reaches.
+   * Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. On
+   * the floor the trees' bark needs no slide: the autopilot's head keeps WALL_CLEARANCE off it, and a
+   * player's head that meets it climbs it; off the floor keepOut keeps a raised foot off bark.
    */
   offRocks(p: THREE.Vector3): void {
     for (const r of this.nearRocks) {
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;
       if (d < min) { p.x = r.x + (dx / d) * min; p.z = r.z + (dz / d) * min; }
     }
+  }
+
+  /**
+   * Off the floor (a stance not straight up), keep a raised foot on the segment's side of the surface:
+   * where the line from the segment's centre `from` to the point first enters the ground
+   * (Surface.cast) short of it, the point is set back along that line to `clear` short of the entry,
+   * as a leg reaching for it first meets the bark. That is the bark standing across the stance, which
+   * the lift along it (Body.over) never moves a foot off: beside a crease, the face across a climb
+   * (board task 389b1076). The line is drop's own, so whichever face of a crease the point is nearest,
+   * it comes out where the leg reaches it from. On the floor the point is left as it is.
+   *
+   * Args:
+   *   p (THREE.Vector3): the point, written.
+   *   up (THREE.Vector3): the leg's unit stance.
+   *   from (Point3): the centre of the segment the leg hangs from, outside the solid.
+   *   clear (number): how far short of the entry the point is set, along the line.
+   *
+   * Raises:
+   *   Error: SURFACE_CAST_INSIDE from a segment centre in the solid (Surface.cast).
+   */
+  keepOut(p: THREE.Vector3, up: THREE.Vector3, from: Point3, clear: number): void {
+    if (up.y >= 1) return;
+    const ray = this.ray;
+    ray.origin.set(from.x, from.y, from.z);
+    ray.direction.copy(p).sub(ray.origin);
+    const hit = this.surface.cast(ray, 1, this.reached);
+    if (hit !== null) p.copy(ray.origin).addScaledVector(ray.direction, Math.max(0, hit.t - clear / ray.direction.length()));
   }
 
   /**

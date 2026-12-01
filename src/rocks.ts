@@ -196,16 +196,18 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
 }
 
 /**
- * Whether the straight stretch from p along the unit direction d for len stands gap or more above
- * an obstacle's top (rockTopAt) wherever it is over it, exactly. Ring k of the envelope's n is the
+ * Whether the straight stretch from p along unit d for len clears the obstacle enlarged vertically
+ * by gap and horizontally by radialGap. These margins describe a conservative cylindrical
+ * enlargement, not exact Euclidean distance at a ledge's corner. With radialGap zero this judges
+ * height alone; a tube supplies its radius plus clearance on both axes. Ring k of the envelope's n is the
  * annulus out to the radius R = ((k + 1) / n) r, closed at that outer edge, and the envelope is never
  * higher further out, so the stretch clears the rock exactly where, for every k, the part of it over
- * the closed disc of radius R stands gap above ring k's top: a point over a ring further in is over
+ * the closed disc of radius R + radialGap stands gap above ring k's top: a point over a ring further in is over
  * this disc too, and is held to its own ring's top, which is no lower. A point on a ring's edge is
  * so judged against the ring just inside it, and one on the footprint's edge against the outermost
  * ring, so a stretch that only touches a ring's edge, or stands upright on one, is judged as over
  * that ring. The part over a disc is one interval [lo, hi] of the stretch, and its height is linear
- * along it, so it is lowest at lo or at hi. The interval runs between the roots of |q + f h|^2 = R^2
+ * along it, so it is lowest at lo or at hi. The interval runs between the roots of |q + f h|^2 = (R + radialGap)^2
  * in f, q the base's and h the direction's horizontal part, clamped to the stretch, and is empty
  * where there is no root (the stretch misses the circle: the root is NaN and no comparison takes it);
  * an upright stretch, with no horizontal part (a = 0), is over the disc along all of its length or
@@ -217,15 +219,16 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
  *   d (THREE.Vector3): its unit direction.
  *   len (number): its length, 0 or more.
  *   gap (number): how far above the top it must stand.
+ *   radialGap (number): how far outside a ring's side it must stand when below its enlarged top.
  *
  * Returns:
- *   boolean: false where some point of it is less than gap above the top, true otherwise.
+ *   boolean: false where some point enters the enlarged obstacle, true otherwise.
  */
-export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
+export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number, radialGap: number): boolean {
   const qx = p.x - rock.x, qz = p.z - rock.z, n = rock.env.length;
   const a = d.x * d.x + d.z * d.z, b = 2 * (qx * d.x + qz * d.z), c = qx * qx + qz * qz;
   for (let k = 0; k < n; k++) {
-    const R = ((k + 1) / n) * rock.r, top = rock.y + held(rock.env[k], k, n) + gap;
+    const R = ((k + 1) / n) * rock.r + radialGap, top = rock.y + held(rock.env[k], k, n) + gap;
     const root = Math.sqrt(b * b - 4 * a * (c - R * R));
     const lo = a === 0 ? (c <= R * R ? 0 : Infinity) : Math.max(0, (-b - root) / (2 * a));
     const hi = a === 0 ? len : Math.min(len, (-b + root) / (2 * a));

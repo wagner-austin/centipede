@@ -13,7 +13,7 @@ import { SPECIES, SpeciesId, type Species } from "./species.js";
 import { emptyCounts, type CollectionStore } from "./store.js";
 import type { Point2 } from "./trail.js";
 import { newWallHit } from "./tree-shape.js";
-import { at, type Uniform } from "./util.js";
+import { held, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 import type { World } from "./world.js";
 
@@ -63,7 +63,7 @@ export class Flock implements PlateClaims {
     this.counts = store.load() ?? emptyCounts();
     // the monarch that has always kept it company
     this.counts[SpeciesId.Monarch] = Math.max(1, this.counts[SpeciesId.Monarch]);
-    this.companions = [new Butterfly(scene, bug, world, at(SPECIES, 0), null, 23, this)];
+    this.companions = [new Butterfly(scene, bug, world, held(SPECIES[0], 0, SPECIES.length), null, 23, this)];
     for (let k = 0; k < WILD; k++) this.spawn(true);
   }
 
@@ -83,8 +83,8 @@ export class Flock implements PlateClaims {
     const weights = SPECIES.map(sp => sp.weight / (1 + 2 * about(sp.id)));
     // the draw falls in one species' share; the last takes whatever rounding leaves past the others
     let r = this.rng() * weights.reduce((a, w) => a + w, 0), k = 0;
-    while (k < SPECIES.length - 1 && (r -= at(weights, k)) > 0) k++;
-    return at(SPECIES, k);
+    while (k < SPECIES.length - 1 && (r -= held(weights[k], k, weights.length)) > 0) k++;
+    return held(SPECIES[k], k, SPECIES.length);
   }
 
   /**
