@@ -46,13 +46,16 @@ describe("PartReader", () => {
     expect(reader.count).toBe(3);
     expect(top1.part).toBe(a);
     expect(top1).toStrictEqual({ part: a, y: 2.5, sx: 0.2, sz: -0.1, rise: 0.9, fall: 1.1 });
-    expect(reader.reading(0)).toStrictEqual({ part: null, y: 1.1, sx: 0.01, sz: 0.04, rise: 0.625, fall: 0.75 });
+    const r0 = reader.reading(0), r1 = reader.reading(1);
+    expect(r0).toStrictEqual({ part: null, y: 1.1, sx: 0.01, sz: 0.04, rise: 0.625, fall: 0.75 });
     expect(reader.reading(2)).toStrictEqual({ part: b, y: 2.5, sx: -0.3, sz: 0.5, rise: 1.3, fall: 1.4 });
 
     // second read with a higher part c and fewer total parts reuses existing reading slots
     active = [c];
     const top2 = reader.read(0, 0, 1);
     expect(reader.count).toBe(2);
+    expect(reader.reading(0)).toBe(r0);
+    expect(reader.reading(1)).toBe(r1);
     expect(top2.part).toBe(c);
     expect(top2).toStrictEqual({ part: c, y: 4.0, sx: 0.1, sz: 0.2, rise: 2.1, fall: 2.2 });
 

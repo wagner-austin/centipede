@@ -9,7 +9,7 @@
  * height's own rate of change, running on where the nearest centre changes.
  */
 import { describe, expect, test } from "vitest";
-import { blur, dilate, maxPyramid, pyramidMax, rasterTop, sample, slopeLimit, spline, type FieldSlope } from "../src/grid.js";
+import { blur, dilate, maxPyramid, newGridCell, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope } from "../src/grid.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -268,6 +268,10 @@ describe("spline", () => {
       const off = read(filled(() => 1), fx, fz);
       expect([off.y, off.sx, off.sz]).toStrictEqual([0, 0, 0]);
     }
+    // right on each of the four edges of the square, a grid of 1s still reads 0.5 (half weight on the outermost centre)
+    for (const [fx, fz] of [[-0.5, 2], [2, -0.5], [n - 0.5, 2], [2, n - 0.5]] as const) {
+      expect(read(filled(() => 1), fx, fz).y).toBeCloseTo(0.5, 12);
+    }
   });
 
   test("runs on across its outermost centres and comes down to 0, slope and all, at the square's edge where the outermost cells are 0", () => {
@@ -293,18 +297,71 @@ describe("spline", () => {
   });
 });
 
+describe("newGridCell and splineBends", () => {
+  test("newGridCell initializes every corner empty and full false", () => {
+    expect(newGridCell()).toStrictEqual({ a: NONE, b: NONE, c: NONE, d: NONE, full: false, top: NONE });
+  });
+
+  test("splineBends matches exact second and mixed differences over an asymmetric grid at non-unit res", () => {
+    const n = 4, res = 0.5;
+    const g = Float64Array.from([
+      2, -1, 3, 5,
+      -4, 7, -2, 1,
+      6, 0, -5, 4,
+      1, -3, 2, -6,
+    ]);
+    const at = (i: number, j: number): number => (i < 0 || j < 0 || i >= n || j >= n ? 0 : held(g[j * n + i], j * n + i, g.length));
+    const mix = (i: number, j: number): number => Math.abs(at(i + 1, j + 1) - at(i, j + 1) - at(i + 1, j) + at(i, j));
+    const got = splineBends(g, n, res);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const c = at(i, j);
+      const xx = at(i - 1, j) - 2 * c + at(i + 1, j);
+      const zz = at(i, j - 1) - 2 * c + at(i, j + 1);
+      const across = Math.max(mix(i - 1, j - 1), mix(i, j - 1), mix(i - 1, j), mix(i, j));
+      expect(got.rise[k]).toBe((Math.max(0, xx, zz) + across) / (res * res));
+      expect(got.fall[k]).toBe((Math.max(0, -xx, -zz) + across) / (res * res));
+    }
+  });
+});
+
 describe("pyramidMax", () => {
   test("returns 0 when the clamped index range is empty along either axis, and bounds non-empty ranges", () => {
-    const n = 5;
+    const n = 8;
     const grid = Float64Array.from({ length: n * n }, (_, k) => k + 1);
     const levels = maxPyramid(grid, n);
-    // empty along i (li > hi) and empty along j (lj > hj)
+    // empty along i (li > hi) and empty along j (lj > hj), including wide span on the other axis
     expect(pyramidMax(levels, n, -4, 0, -1, 2)).toBe(0);
-    expect(pyramidMax(levels, n, 3, 0, 1, 2)).toBe(0);
+    expect(pyramidMax(levels, n, 1, 0, 0, 7)).toBe(0);
     expect(pyramidMax(levels, n, 0, n, 2, n + 2)).toBe(0);
-    expect(pyramidMax(levels, n, 0, 3, 2, 1)).toBe(0);
-    // non-empty subrange bounds every cell inside it
-    expect(pyramidMax(levels, n, 1, 1, 2, 2)).toBeGreaterThanOrEqual(13);
-    expect(pyramidMax(levels, n, 0, 0, n - 1, n - 1)).toBe(25);
+    expect(pyramidMax(levels, n, 0, 1, 7, 0)).toBe(0);
+    // single-cell queries (li === hi, lj === hj) and clamped upper index past n - 1
+    expect(pyramidMax(levels, n, 2, 0, 2, 0)).toBe(3);
+    expect(pyramidMax(levels, n, 0, 2, 0, 2)).toBe(17);
+    expect(pyramidMax(levels, n, 6, 0, n + 2, 0)).toBe(8);
+    expect(pyramidMax(levels, n, 0, 6, 0, n + 2)).toBe(57);
+    expect(pyramidMax(levels, n, 0, 0, n - 1, n - 1)).toBe(64);
+
+    // exact level selection along i alone and j alone:
+    // spike at (3, 0) shares level-1 block with (2, 0), so (0..2, 0) steps to level 1 and reads 100
+    const spikeX = new Float64Array(n * n);
+    spikeX[3] = 100;
+    const lvX = maxPyramid(spikeX, n);
+    expect(pyramidMax(lvX, n, 0, 0, 2, 0)).toBe(100);
+    // spike at (0, 0) shares level-1 block with (1, 0), but (1..2, 0) spans <= 2 at level 0 and stays at 0
+    const spikeX0 = new Float64Array(n * n);
+    spikeX0[0] = 100;
+    const lvX0 = maxPyramid(spikeX0, n);
+    expect(pyramidMax(lvX0, n, 1, 0, 2, 0)).toBe(0);
+
+    // symmetrically along j alone
+    const spikeZ = new Float64Array(n * n);
+    spikeZ[3 * n] = 100;
+    const lvZ = maxPyramid(spikeZ, n);
+    expect(pyramidMax(lvZ, n, 0, 0, 0, 2)).toBe(100);
+    const spikeZ0 = new Float64Array(n * n);
+    spikeZ0[0] = 100;
+    const lvZ0 = maxPyramid(spikeZ0, n);
+    expect(pyramidMax(lvZ0, n, 0, 1, 0, 2)).toBe(0);
   });
 });

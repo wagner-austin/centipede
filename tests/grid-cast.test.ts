@@ -27,8 +27,20 @@ describe("straight down", () => {
     expect([hit.t, hit.nx, hit.ny, hit.nz]).toStrictEqual([6, -0, 1, -0]);
   });
 
-  test("a ray from on the surface enters it where it starts", () => {
-    expect(castGrid(square(1, 2, 3, 4), ray(1, 2.5, 1, 0, -1, 0), 100, newGridHit()).t).toBe(0);
+  test("a ray from on the surface enters it where it starts with the top normal, even pointing up", () => {
+    const down = castGrid(square(1, 2, 3, 4), ray(1, 2.5, 1, 0, -1, 0), 100, newGridHit());
+    expect(near([down.t, down.nx, down.ny, down.nz], [0, -1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)], 1e-12)).toBe(true);
+    // c0 === 0 with c1 > 0 and c2 === 0 still enters at t = 0
+    const up = castGrid(square(1, 2, 3, 4), ray(1, 2.5, 1, 0, 1, 0), 100, newGridHit());
+    expect(near([up.t, up.nx, up.ny, up.nz], [0, -1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)], 1e-12)).toBe(true);
+  });
+
+  test("scales top normals by non-unit cell resolution and honours exact far equality", () => {
+    const fine: Grid = { heights: Float64Array.of(1, 2, 3, 4), ox: 0, oz: 0, n: 2, res: 0.5 };
+    // hx = (2-1)/0.5 = 2, hz = (3-1)/0.5 = 4, len = sqrt(21); at centre (0.5, 0.5), h = 2.5
+    const hit = castGrid(fine, ray(0.5, 10, 0.5, 0, -1, 0), 7.5, newGridHit());
+    const inv = 1 / Math.sqrt(21);
+    expect(near([hit.t, hit.nx, hit.ny, hit.nz], [7.5, -2 * inv, inv, -4 * inv], 1e-12)).toBe(true);
   });
 });
 
@@ -54,20 +66,61 @@ describe("through an upright side", () => {
     expect(castGrid(g, ray(1.9, 2.5, 0.75, -1, 0, 0), 100, newGridHit()).t).toBe(Infinity);
   });
 
-  test("along -z into the grid's far side, the way out along +z", () => {
+  test("along -z into the grid's far side, the way out along +z, including exact far equality and diagonal corner entry", () => {
     const g: Grid = { heights: new Float64Array(9).fill(1), ox: 0, oz: 0, n: 3, res: 1 };
     const hit = castGrid(g, ray(1, 0.5, 4, 0, 0, -1), 100, newGridHit());
     expect([hit.t, hit.nx, hit.ny, hit.nz]).toStrictEqual([1.5, 0, 0, 1]);
+    // t0 === t1 (far equals exact grid entry) still enters the upright side
+    const exact = castGrid(g, ray(-1, 0.5, 1, 1, 0, 0), 1.5, newGridHit());
+    expect([exact.t, exact.nx, exact.ny, exact.nz]).toStrictEqual([1.5, -1, 0, 0]);
+    // entering the grid from outside and hitting the top strictly past entry (s > 0, side >= 0) yields the top normal
+    const overSide = castGrid(g, ray(-1, 2, 1, 1, -0.5, 0), 10, newGridHit());
+    expect(near([overSide.t, overSide.nx, overSide.ny, overSide.nz], [2, 0, 1, 0], 1e-12)).toBe(true);
+    // starting right on the grid's near edge (lo === t0 === 0) on the surface keeps the top normal
+    const onEdge = castGrid(square(1, 2, 2, 3), ray(0.5, 1.5, 1, 1, 0, 0), 10, newGridHit());
+    expect(onEdge.t).toBe(0);
+    expect(onEdge.ny).toBeGreaterThan(0);
+    // entering exact grid corner (lo === t0 > 0) keeps axis 0 (nx = -1, nz = 0)
+    const corner = castGrid(g, ray(-0.5, 0.5, -0.5, 1, 0, 1), 10, newGridHit());
+    expect([corner.t, corner.nx, corner.ny, corner.nz]).toStrictEqual([1, -1, 0, 0]);
+  });
+
+  test("diagonal entry into a multi-cell grid picks the right starting row and steps x before z on an interior corner tie", () => {
+    // 3x3 grid: row j=0 (z in 0.5..1.5) slopes 0..2, row j=1 (z in 1.5..2.5) is flat 2
+    const rows: Grid = { heights: Float64Array.of(0, 0, 0, 2, 2, 2, 2, 2, 2), ox: 0, oz: 0, n: 3, res: 1 };
+    // Ray from (-0.5, 1, 0.7) along (1, 0, 1): enters x = 0.5 at t0 = 1 where z = 1.7 -> fz = 1.2 (row j = 1, height 2)
+    // Whereas fz0 - gz * t0 = 0.2 - 1 = -0.8 clamps to row j = 0 (height 0 at z = 0.7).
+    const diag = castGrid(rows, ray(-0.5, 1, 0.7, 1, 0, 1), 10, newGridHit());
+    expect(diag.t).toBeCloseTo(1, 12);
+    expect([diag.nx, diag.ny, diag.nz]).toStrictEqual([-1, 0, 0]);
+
+    // Interior corner tie (nextI === nextJ): cell (1,0) is raised to 2 via partial corner, cells (0,0), (0,1), (1,1) are 0.
+    // Heights for n = 3: corner (2,0) = 2, corner (2,1) = NONE so cell (1,0) is flat 2, cell (1,1) is flat 0?
+    // Actually cell (1,1) shares corner (2,1)=NONE so cell (1,1) takes max(0,0,0,NONE)=0, while cell (1,0) takes max(0,2,0,NONE)=2!
+    const tie: Grid = { heights: Float64Array.of(0, 0, 2, 0, 0, NONE, 0, 0, 0), ox: 0, oz: 0, n: 3, res: 1 };
+    const hit = castGrid(tie, ray(0.75, 1, 0.75, 1, 0, 1), 10, newGridHit());
+    expect(near([hit.t, hit.nx, hit.ny, hit.nz], [0.75, -1, 0, 0], 1e-12)).toBe(true);
   });
 });
 
 describe("across a cell at a slant", () => {
-  test("a saddle, where the blend along the ray is a quadratic: the first of its two roots", () => {
+  test("a saddle, where the blend along the ray is a quadratic: first root, tangent root, cancellation-free positive root, and c1 = 0", () => {
     // corners 0, 1 / 1, 0: h = u + w - 2 u w. Along the diagonal u = w = s from the cell's corner,
     // down one for each one along: 1 - s = 2 s - 2 s^2, so (2 s - 1)(s - 1) = 0, first at s = 1/2,
     // where h is 1/2 and its slope 1 - 2 w = 0 along x and 1 - 2 u = 0 along z: flat
     const hit = castGrid(square(0, 1, 1, 0), ray(0.5, 1, 0.5, 1, -1, 1), 100, newGridHit());
     expect(near([hit.t, hit.nx, hit.ny, hit.nz], [0.5, 0, 1, 0], 1e-12)).toBe(true);
+    // exact tangent (disc === 0): 0.5 - (2s - 2s^2) = 2(s - 0.5)^2 = 0 at s = 0.5
+    const tan = castGrid(square(0, 1, 1, 0), ray(0.5, 0.5, 0.5, 1, 0, 1), 1, newGridHit());
+    expect(tan.t).toBeCloseTo(0.5, 12);
+    // cancellation-free positive root with c1 > 0, c2 < 0, c0 = 1e-20: 1e-20 + s - 10s^2 = 0 -> s = 0.1
+    const cancel = castGrid(square(0, 0, 0, 10), ray(0.5, 1e-20, 0.5, 1, 1, 1), 1, newGridHit());
+    expect(cancel.t).toBeCloseTo(0.1, 12);
+    // c1 === 0, c2 = -3, c0 = 1: exact root sqrt(12)/6 distinguishes the c1 < 0 vs c1 >= 0 branch
+    const zeroSlope = castGrid(square(0, 0, 0, 3), ray(0.5, 1, 0.5, 1, 0, 1), Math.sqrt(12) / 6, newGridHit());
+    expect(zeroSlope.t).toBe(Math.sqrt(12) / 6);
+    // c1 > 0, c2 > 0, disc > 0 (both roots negative): enters nothing
+    expect(castGrid(square(0, 1, 1, 0), ray(0.5, 1, 0.5, 1, 5, 1), 1, newGridHit()).t).toBe(Infinity);
   });
 
   test("over generated grids and rays, the entry is on the sampled surface and every point before it over it", () => {
@@ -109,8 +162,17 @@ describe("rays that enter nothing", () => {
     expect(castGrid(g, ray(1, 0, 5, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
     expect(castGrid(g, ray(1, 10, 1, 0, -1, 0), 7, newGridHit()).t).toBe(Infinity);
     expect(castGrid(square(NONE, NONE, NONE, NONE), ray(1, 10, 1, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(square(NONE, NONE, NONE, NONE), ray(1, NONE - 1, 1, 0, -1, 0), 10, newGridHit()).t).toBe(Infinity);
     expect(castGrid(g, ray(1, 3, 1, 0, 1, 0), 100, newGridHit()).t).toBe(Infinity);
     // past the grid along x and away from it
     expect(castGrid(g, ray(-1, 0, 1, -1, 0, 0), 100, newGridHit()).t).toBe(Infinity);
+    // vertical rays (gf === 0) on the grid's near edge hit, while just below 0, at n - 1, and between n - 1 and n + 1 miss
+    expect(castGrid(g, ray(0.5, 10, 0.5, 0, -1, 0), 100, newGridHit()).t).toBeCloseTo(9, 12);
+    expect(castGrid(g, ray(0.4, 10, 1, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(g, ray(1, 10, 0.4, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(g, ray(1.5, 10, 1, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(g, ray(1, 10, 1.5, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(g, ray(2.0, 10, 1, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
+    expect(castGrid(g, ray(1, 10, 2.0, 0, -1, 0), 100, newGridHit()).t).toBe(Infinity);
   });
 });

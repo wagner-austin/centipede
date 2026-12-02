@@ -1,7 +1,7 @@
 /** Swept grid certificates checked against flat/affine surfaces and a hand-derived saddle. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { gridClearsTube } from "../src/grid-clearance.js";
+import { cellCuts, gridClearsTube } from "../src/grid-clearance.js";
 import { NONE } from "../src/grid.js";
 import type { Grid } from "../src/grid-cast.js";
 import { seededRandom } from "../src/world/random.js";
@@ -88,4 +88,64 @@ test("a diagonal segment passing outside a cell corner with disjoint x and z int
   // x in [-0.1, 1.1] for t in [0.4, 1.6] and z in [-0.1, 1.1] for t in [-1.5, -0.3] -> lo > hi.
   const g = square(10, 10, 10, 10);
   expect(gridClearsTube(g, new THREE.Vector3(-0.5, 0, 1.4), new THREE.Vector3(1, 0, 1), 2, 0.1)).toBe(true);
+});
+
+test("cellCuts returns sorted unique interior clipping times and skips static or out-of-range axes", () => {
+  // Cell [1, 3] x [2, 4] (res = 2), gap = 0.25 -> targets x in {1.25, 2.75}, z in {2.25, 3.75}.
+  // Moving from (0.25, 0, 1.75) along (1, 0, 2) on [0, 2]:
+  // x cuts at t = 1, 2.5 (only 1 strictly in (0, 2)); z cuts at t = 0.25, 1 (both in (0, 2), z < x unsorted).
+  const p = new THREE.Vector3(0.25, 0, 1.75), d = new THREE.Vector3(1, 0, 2);
+  expect(cellCuts(0, 2, p, d, 0.25, 1, 2, 2)).toStrictEqual([0, 0.25, 1, 1, 2]);
+  // Cuts landing exactly on lo or hi are excluded, and a zero-rate axis adds no cuts.
+  expect(cellCuts(0.25, 1, p, new THREE.Vector3(0, 0, 2), 0.25, 1, 2, 2)).toStrictEqual([0.25, 1]);
+  // Out-of-range cuts (t < lo or t > hi) are omitted.
+  expect(cellCuts(0.5, 0.9, p, d, 0.25, 1, 2, 2)).toStrictEqual([0.5, 0.9]);
+});
+
+test("non-unit resolution, static far-edge overlap, negative-rate entry, asymmetric saddles, and multi-cell bounds", () => {
+  // Non-unit res = 0.5 on a sloped cell [0.25, 0.75] x [0.25, 0.75] with heights (0, 1, 2, 3):
+  // at cell centre (0.5, 0.5), u = w = 0.5 so h = 1.5.
+  const fine: Grid = { heights: Float64Array.of(0, 1, 2, 3), ox: 0, oz: 0, n: 2, res: 0.5 };
+  expect(gridClearsTube(fine, new THREE.Vector3(0.5, 1.5, 0.5), new THREE.Vector3(0, 1, 0), 0.5, 0)).toBe(true);
+  expect(gridClearsTube(fine, new THREE.Vector3(0.5, 1.49, 0.5), new THREE.Vector3(0, 1, 0), 0.5, 0)).toBe(false);
+  // Non-unit rate = 2 approaching the cell's low edge and high edge along x.
+  expect(gridClearsTube(fine, new THREE.Vector3(0, 0.5, 0.5), new THREE.Vector3(2, 0, 0), 0.1, 0.05)).toBe(false);
+  expect(gridClearsTube(fine, new THREE.Vector3(0, 0.5, 0.5), new THREE.Vector3(2, 0, 0), 0.09, 0.05)).toBe(true);
+  expect(gridClearsTube(fine, new THREE.Vector3(1, 0.5, 0.5), new THREE.Vector3(-2, 0, 0), 0.1, 0.05)).toBe(false);
+  expect(gridClearsTube(fine, new THREE.Vector3(1, 0.5, 0.5), new THREE.Vector3(-2, 0, 0), 0.09, 0.05)).toBe(true);
+
+  // Static axis (rate === 0) just past the +x cell edge: origin - gap <= edge + res overlaps, origin + gap > edge + res.
+  const flat = square(1, 1, 1, 1);
+  expect(gridClearsTube(flat, new THREE.Vector3(1.55, 0.5, 1.0), new THREE.Vector3(0, 0, 1), 0.1, 0.1)).toBe(false);
+  expect(gridClearsTube(flat, new THREE.Vector3(1.65, 0.5, 1.0), new THREE.Vector3(0, 0, 1), 0.1, 0.1)).toBe(true);
+
+  // Exact tangent on a saddle (f0 - B^2/(4A) === 0) is accepted; asymmetric saddles test both (+gap,-gap) and (-gap,+gap) corners.
+  expect(gridClearsTube(square(0, 1, 1, 0), new THREE.Vector3(0.5, 0.5, 0.5), new THREE.Vector3(1, 0, 1), 1, 0)).toBe(true);
+  // Slanted asymmetric saddle where f0 !== f1 and only one corner dips strictly below zero at the interior vertex.
+  // For square(0, 1.2, 1.0, 0), h(u, w) = 1.2 u + 1.0 w - 2.2 u w; with gap = 0.1 along (1, 0.2, 1):
+  // corner (+gap, -gap) reaches max height > (-gap, +gap) inside the cell.
+  const asymA = square(0, 1.2, 1.0, 0), asymB = square(0, 1.0, 1.2, 0);
+  // Hand-computed peak of (h + gap - d.y * t) along p=(0.5, y, 0.5), d=(1, 0.2, 1), gap=0.1:
+  // For asymA corner (+0.1, -0.1) at u=t+0.1, w=t-0.1: h = 1.2(t+0.1)+1(t-0.1)-2.2(t^2-0.01) = 0.042 + 2.2t - 2.2t^2.
+  // Subtract d.y*t = 0.2t -> 0.042 + 2t - 2.2t^2; peak at t = 1/2.2, val = 0.042 + 1/2.2 = 0.49654545...; + gap 0.1 = 0.59654545...
+  expect(gridClearsTube(asymA, new THREE.Vector3(0.5, 0.596, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(false);
+  expect(gridClearsTube(asymA, new THREE.Vector3(0.5, 0.597, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(true);
+  // Symmetrically for asymB corner (-0.1, +0.1) has the exact same peak height.
+  expect(gridClearsTube(asymB, new THREE.Vector3(0.5, 0.596, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(false);
+  expect(gridClearsTube(asymB, new THREE.Vector3(0.5, 0.597, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(true);
+
+  // Empty cell contributes nothing even when the segment passes below NONE.
+  expect(gridClearsTube(square(NONE, NONE, NONE, NONE), new THREE.Vector3(1, NONE - 10, 1), new THREE.Vector3(0, 1, 0), 1, 0.1)).toBe(true);
+
+  // Multi-cell grid (n = 5, res = 0.5) with a single raised plateau over cell (2, 2) = [1.25, 1.75] x [1.25, 1.75].
+  const heights = new Float64Array(25).fill(0);
+  for (const [ci, cj] of [[2, 2], [3, 2], [2, 3], [3, 3]] as const) heights[cj * 5 + ci] = 2;
+  const multi: Grid = { heights, ox: 0, oz: 0, n: 5, res: 0.5 };
+  // Segments grazing each of the 4 sides of cell (2, 2) via gap = 0.2, moving in +x/+z and -x/-z.
+  expect(gridClearsTube(multi, new THREE.Vector3(1.1, 1.0, 1.5), new THREE.Vector3(-0.2, 0, 0), 1, 0.2)).toBe(false);
+  expect(gridClearsTube(multi, new THREE.Vector3(1.9, 1.0, 1.5), new THREE.Vector3(0.2, 0, 0), 1, 0.2)).toBe(false);
+  expect(gridClearsTube(multi, new THREE.Vector3(1.5, 1.0, 1.1), new THREE.Vector3(0, 0, -0.2), 1, 0.2)).toBe(false);
+  expect(gridClearsTube(multi, new THREE.Vector3(1.5, 1.0, 1.9), new THREE.Vector3(0, 0, 0.2), 1, 0.2)).toBe(false);
+  // Segment moving along -z into cell (2, 2) from z = 2.2 to z = 1.6.
+  expect(gridClearsTube(multi, new THREE.Vector3(1.5, 1.0, 2.2), new THREE.Vector3(0, 0, -1), 0.6, 0.05)).toBe(false);
 });

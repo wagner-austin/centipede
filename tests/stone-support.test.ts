@@ -5,8 +5,9 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { pyramidMax } from "../src/grid.js";
 import { StoneField, newStoneHit, stoneShape } from "../src/stones.js";
-import { TERRAIN_BEND, terrainHeight } from "../src/terrain.js";
+import { TERRAIN_BEND, terrainHeight, terrainRise } from "../src/terrain.js";
 import { held } from "../src/util.js";
 import { R, plateau } from "./cast-fixtures.js";
 
@@ -101,5 +102,149 @@ describe("a stone's nonzero support", () => {
     field.castTop(new THREE.Ray(new THREE.Vector3(-5, y0 + 0.1, 0), new THREE.Vector3(1, 0, 0)), 1, hit);
     expect(hit.t).toBe(Infinity);
     expect(hit.stone).toBeNull();
+
+    // diagonal ray across multiple CELL=4 buckets hits a stone solely in bucket (2, 2)
+    const y10 = terrainHeight(10, 10);
+    const farDiag = field.add(shape, 10, y10, 10);
+    field.castTop(new THREE.Ray(new THREE.Vector3(1, y10 + 0.1, 1), new THREE.Vector3(1, 0, 1)), 12, hit);
+    expect(hit.stone).toBe(farDiag);
+    expect(hit.t).toBeGreaterThan(8);
+    expect(hit.t).toBeLessThan(10);
+  });
+
+  test("bodyAt and partAt add stone slope to terrainRise, pick the strictly higher overlapping stone, and keep first on a tie", () => {
+    const field = new StoneField();
+    const sA = field.add(shape, -0.35, terrainHeight(-0.35, 0), 0);
+    const sB = field.add(shape, 0.35, terrainHeight(0.35, 0), 0);
+    const out = { y: 0, sx: 0, sz: 0 };
+    const e = 1e-6;
+
+    // On sA's flank (where sA dominates sB), bodyAt and partAt match finite differences of body() in both x and z
+    const px = -0.75, pz = 0.45;
+    field.bodyAt(px, pz, out);
+    const fdX = (field.body(px + e, pz) - field.body(px - e, pz)) / (2 * e);
+    const fdZ = (field.body(px, pz + e) - field.body(px, pz - e)) / (2 * e);
+    expect(Math.abs(out.sx - terrainRise(px, pz, 1, 0))).toBeGreaterThan(0.05);
+    expect(Math.abs(out.sz - terrainRise(px, pz, 0, 1))).toBeGreaterThan(0.05);
+    expect(out.sx).toBeCloseTo(fdX, 5);
+    expect(out.sz).toBeCloseTo(fdZ, 5);
+
+    const part = field.partAt(sA, px, pz, { y: 0, sx: 0, sz: 0 });
+    expect(part.sx).toBeCloseTo(fdX, 5);
+    expect(part.sz).toBeCloseTo(fdZ, 5);
+
+    // At sA's centre, sB is lower than sA, so sB does not overwrite sA
+    const atA = field.bodyAt(-0.35, 0, { y: 0, sx: 0, sz: 0 });
+    const partA = field.partAt(sA, -0.35, 0, { y: 0, sx: 0, sz: 0 });
+    const partB = field.partAt(sB, -0.35, 0, { y: 0, sx: 0, sz: 0 });
+    expect(partA.y).toBeGreaterThan(partB.y);
+    expect(atA).toStrictEqual(partA);
+
+    // Find an exact floating-point tie between sA and sB where their x-slopes differ; strict > keeps sA
+    const aOut = { y: 0, sx: 0, sz: 0 }, bOut = { y: 0, sx: 0, sz: 0 };
+    let tied = false;
+    for (let zi = 0; zi < 40 && !tied; zi++) {
+      const z = zi * 0.003;
+      let lo = -0.35, hi = 0.35;
+      for (let step = 0; step < 64; step++) {
+        const mid = (lo + hi) / 2;
+        field.partAt(sA, mid, z, aOut);
+        field.partAt(sB, mid, z, bOut);
+        if (aOut.y === bOut.y && aOut.sx !== bOut.sx) {
+          const got = field.bodyAt(mid, z, { y: 0, sx: 0, sz: 0 });
+          expect(got.sx).toBe(aOut.sx);
+          expect(got.sx).not.toBe(bOut.sx);
+          tied = true;
+          break;
+        }
+        if (aOut.y > bOut.y) lo = mid; else hi = mid;
+      }
+    }
+    expect(tied).toBe(true);
+  });
+
+  test("clears and crossed find stones across CELL=4 bucket boundaries in all directions and with margin", () => {
+    const field = new StoneField();
+    // Stone strictly inside bucket (2, 2) = [8, 12)^2
+    const y9 = terrainHeight(9.5, 9.5);
+    const sHi = field.add(shape, 9.5, y9, 9.5);
+    expect(sHi.box).toBeGreaterThanOrEqual(8);
+    expect(sHi.boz).toBeGreaterThanOrEqual(8);
+    // Stone strictly inside bucket (1, 1) = [4, 8)^2
+    const y6 = terrainHeight(6.5, 6.5);
+    const sLo = field.add(shape, 6.5, y6, 6.5);
+    expect(sLo.box + sLo.nB * 0.03).toBeLessThan(8);
+    expect(sLo.boz + sLo.nB * 0.03).toBeLessThan(8);
+    // Stone strictly inside negative bucket (-3, -3) = [-12, -8)^2
+    const yNeg = terrainHeight(-10, -10);
+    field.add(shape, -10, yNeg, -10);
+
+    // Diagonal +x/+z from bucket (0, 0) to bucket (2, 2) hits sHi
+    expect(field.clears(new THREE.Vector3(1, y9 + 0.05, 1), new THREE.Vector3(1, 0, 1), 9, 0.02)).toBe(false);
+    // Diagonal -x/-z from bucket (2, 2) to bucket (1, 1) hits sLo
+    expect(field.clears(new THREE.Vector3(9.5, y6 + 0.05, 9.5), new THREE.Vector3(-1, 0, -1), 3.5, 0.02)).toBe(false);
+    // Negative coordinates: from (-10, y, -10) to (-1, y, -1) hits stone at (-10, -10)
+    expect(field.clears(new THREE.Vector3(-10, yNeg + 0.05, -10), new THREE.Vector3(1, 0, 1), 9, 0.02)).toBe(false);
+
+    // Zero-length tube strictly in bucket (1, 1) reaching sHi in bucket (2, 2) solely via margin = gap = 1.65
+    expect(field.clears(new THREE.Vector3(7.9, y9 + 0.05, 7.9), new THREE.Vector3(0, 1, 0), 0, 1.65)).toBe(false);
+    // Zero-length tube strictly in bucket (2, 2) reaching sLo in bucket (1, 1) solely via margin = gap = 1.65
+    expect(field.clears(new THREE.Vector3(8.1, y6 + 0.05, 8.1), new THREE.Vector3(0, 1, 0), 0, 1.65)).toBe(false);
+  });
+
+  test("within respects bucket bounds, circular disc vs box corners, deduplication, and 1-cell bentWithin borders", () => {
+    const field = new StoneField();
+    // s22 strictly in bucket (2, 2); s11 strictly in bucket (1, 1); sSpan straddles x = 4 (buckets (0,0) and (1,0))
+    const s22 = field.add(shape, 9.8, terrainHeight(9.8, 9.8), 9.8);
+    const s11 = field.add(shape, 6.5, terrainHeight(6.5, 6.5), 6.5);
+    const sSpan = field.add(shape, 4, terrainHeight(4, 0), 0);
+
+    // Reaches s22 from bucket (1, 1) via x + r and z + r; reaches s11 from bucket (2, 2) via x - r and z - r
+    expect(field.within(7.5, 7.5, 3.0, [])).toContain(s22);
+    expect(field.within(8.5, 8.5, 3.0, [])).toContain(s11);
+    // Deduplicates a stone straddling two buckets
+    expect(field.within(4, 0, 1, [])).toStrictEqual([sSpan]);
+
+    // Circular disc vs axis-aligned box corner around s22:
+    // At offset (3.6, 3.6) from a square corner with r = 5.0: hypot ~ 5.09 > 5.0 (outside circle, inside AABB!)
+    const side = s22.nB * 0.03;
+    const dOut = 3.6, dIn = 3.3, r = 5.0;
+    expect(field.within(s22.box - dOut, s22.boz - dOut, r, [])).not.toContain(s22);
+    expect(field.within(s22.box - dIn, s22.boz - dIn, r, [])).toContain(s22);
+    expect(field.within(s22.box + side + dOut, s22.boz + side + dOut, r, [])).not.toContain(s22);
+    expect(field.within(s22.box + side + dIn, s22.boz + side + dIn, r, [])).toContain(s22);
+
+    // 1-cell border of bentWithin: find exact bounding indices along the centre row and centre column
+    const mid = Math.floor(s22.nB / 2);
+    let minI = s22.nB, maxI = -1, minJ = s22.nB, maxJ = -1;
+    for (let i = 0; i < s22.nB; i++) {
+      if (held(s22.body[mid * s22.nB + i], mid * s22.nB + i, s22.body.length) > 0) {
+        minI = Math.min(minI, i); maxI = Math.max(maxI, i);
+      }
+    }
+    for (let j = 0; j < s22.nB; j++) {
+      if (held(s22.body[j * s22.nB + mid], j * s22.nB + mid, s22.body.length) > 0) {
+        minJ = Math.min(minJ, j); maxJ = Math.max(maxJ, j);
+      }
+    }
+    const midX = s22.box + (mid + 0.5) * 0.03;
+    const midZ = s22.boz + (mid + 0.5) * 0.03;
+    // Querying one cell outside each edge with r = 0 still includes the boundary cell via cell(...) ± 1
+    // Using +0.25 offset on maxI+1 / maxJ+1 also distinguishes (v - o) / BODY_RES - 0.5 from + 0.5
+    expect(field.within(s22.box + (minI - 1 + 0.5) * 0.03, midZ, 0, [])).toContain(s22);
+    expect(field.within(s22.box + (maxI + 1 + 0.25) * 0.03, midZ, 0, [])).toContain(s22);
+    expect(field.within(midX, s22.boz + (minJ - 1 + 0.5) * 0.03, 0, [])).toContain(s22);
+    expect(field.within(midX, s22.boz + (maxJ + 1 + 0.25) * 0.03, 0, [])).toContain(s22);
+    // Exact bentWithin bounds: at an off-centre flank cell (i + 0.25, j + 0.25), riseWithin matches
+    // pyramidMax over [i-1..i+1] x [j-1..j+1], distinguishing -0.5 from +0.5 and every ±1 offset
+    const flankI = minI + 4, flankJ = minJ + 4;
+    const fx = s22.box + (flankI + 0.25) * 0.03, fz = s22.boz + (flankJ + 0.25) * 0.03;
+    const wantRise = TERRAIN_BEND + pyramidMax(s22.rises, s22.nB, flankI - 1, flankJ - 1, flankI + 1, flankJ + 1);
+    expect(field.riseWithin(s22, fx, fz, 0)).toBe(wantRise);
+    // And four cells outside each edge (past the level-1 2x2 pyramid block) excludes it
+    expect(field.within(s22.box + (minI - 4 + 0.5) * 0.03, midZ, 0, [])).not.toContain(s22);
+    expect(field.within(s22.box + (maxI + 4 + 0.5) * 0.03, midZ, 0, [])).not.toContain(s22);
+    expect(field.within(midX, s22.boz + (minJ - 4 + 0.5) * 0.03, 0, [])).not.toContain(s22);
+    expect(field.within(midX, s22.boz + (maxJ + 4 + 0.5) * 0.03, 0, [])).not.toContain(s22);
   });
 });

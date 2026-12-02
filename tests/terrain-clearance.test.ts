@@ -1,7 +1,7 @@
 /** Continuous soil bounds checked against dense witnesses and an independent first-derivative bound. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { terrainClears, terrainHeight } from "../src/terrain.js";
+import { TERRAIN_BEND, terrainClears, terrainHeight } from "../src/terrain.js";
 import { seededRandom } from "../src/world/random.js";
 import { SOIL_BEND, SOIL_SLOPE } from "./terrain-hand.js";
 
@@ -26,5 +26,26 @@ test("generated spans reject an actual interior witness and accept an independen
     // independent whole-span curvature allowance so this sufficient certificate must succeed.
     const height = highest + gap + SOIL_SLOPE * len / samples + SOIL_BEND * len * len / 8;
     expect(terrainClears(new THREE.Vector3(x, height, z), d, len, gap)).toBe(true);
+  }
+});
+
+test("slanted spans apply the exact per-step curvature allowance along rising and falling segments", () => {
+  const gap = 0.02;
+  for (const [d, len] of [
+    [new THREE.Vector3(0.6, 0.5, 0.8), 4],
+    [new THREE.Vector3(0.8, -0.4, 0.6), 24],
+    [new THREE.Vector3(0, 0, 1), 18],
+  ] as const) {
+    const x = 1.5, z = -2.25;
+    const step = len / 12;
+    const sag = TERRAIN_BEND * (d.x * d.x + d.z * d.z) * step * step / 8;
+    // The tightest base height that clears all 12 sub-intervals is max_i(soil(t_i) - d.y * t_i) + gap + sag.
+    let base = -Infinity;
+    for (let i = 0; i <= 12; i++) {
+      const t = len * i / 12;
+      base = Math.max(base, terrainHeight(x + d.x * t, z + d.z * t) - d.y * t);
+    }
+    expect(terrainClears(new THREE.Vector3(x, base + gap + sag * 1.01, z), d, len, gap)).toBe(true);
+    expect(terrainClears(new THREE.Vector3(x, base + gap + sag * 0.99, z), d, len, gap)).toBe(false);
   }
 });
