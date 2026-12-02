@@ -10,7 +10,7 @@ import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from ".
 import { rockTopAt, type Obstacle } from "./rocks.js";
 import type { Ground } from "./ground.js";
 import type { Pose } from "./trail.js";
-import { SCALE } from "./tree-layout.js";
+import { SCALE, type TreeLayout } from "./tree-layout.js";
 import { newBarkHit } from "./bark-nearest.js";
 import { GRID_RES, METRE, newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -34,6 +34,43 @@ const _hit = newWallHit(), _bark = newBarkHit();
 export const BARK_REACH = GRID_RES * SCALE.hi * METRE;
 
 /**
+ * Slide a feeler point off a tree wall if it lies within gap.
+ *
+ * Args:
+ *   trees (TreeLayout): the world's trees.
+ *   p (THREE.Vector3): point to keep clear, modified in place.
+ *   gap (number): minimum wall clearance.
+ *
+ * Returns:
+ *   boolean: true when p stood inside gap of a wall and was moved out.
+ */
+export function clearWall(trees: TreeLayout, p: THREE.Vector3, gap: number): boolean {
+  const w = trees.wall(p.x, p.z, true, _hit);
+  if (w.dist >= gap) return false;
+  p.x += w.nx * (gap - w.dist); p.z += w.nz * (gap - w.dist);
+  return true;
+}
+
+/**
+ * Push a feeler point out of any bark mesh triangle within gap.
+ *
+ * Args:
+ *   trees (TreeLayout): the world's trees.
+ *   p (THREE.Vector3): point to keep clear, modified in place.
+ *   gap (number): minimum bark clearance.
+ *
+ * Returns:
+ *   boolean: true when p stood inside gap of a bark mesh and was moved out.
+ */
+export function clearBark(trees: TreeLayout, p: THREE.Vector3, gap: number): boolean {
+  const b = trees.woodNearest(p.x, p.y, p.z, BARK_REACH, _bark);
+  if (b.gap >= gap) return false;
+  const out = gap - b.gap;
+  p.x += b.nx * out; p.y += b.ny * out; p.z += b.nz * out;
+  return true;
+}
+
+/**
  * Keep a point clear by gap: slid off a wall (bark too tall or steep to stand on, which no feeler
  * reaches over), lifted over the ground (soil, stone or walkable bark) and any of the rocks, then
  * moved out along the bark's own way out of any bark the grid missed, read from the trees' meshes.
@@ -45,14 +82,9 @@ export const BARK_REACH = GRID_RES * SCALE.hi * METRE;
  *   gap (number): minimum clearance from walls, ground, rocks and bark.
  */
 export function clearFeeler(ground: Ground, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
-  const w = ground.trees.wall(p.x, p.z, true, _hit);
-  if (w.dist < gap) { p.x += w.nx * (gap - w.dist); p.z += w.nz * (gap - w.dist); }
+  clearWall(ground.trees, p, gap);
   p.y = Math.max(p.y, ground.surface(p.x, p.z) + gap, ...rocks.map(r => rockTopAt(r, p.x, p.z) + gap));
-  const b = ground.trees.woodNearest(p.x, p.y, p.z, BARK_REACH, _bark);
-  if (b.gap < gap) {
-    const out = gap - b.gap;
-    p.x += b.nx * out; p.y += b.ny * out; p.z += b.nz * out;
-  }
+  clearBark(ground.trees, p, gap);
 }
 
 const nearRocks = (rocks: readonly Obstacle[], x: number, z: number): Obstacle[] =>

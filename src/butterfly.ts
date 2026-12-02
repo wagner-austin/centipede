@@ -86,10 +86,15 @@ const _hit = newWallHit();
  * Args:
  *   trees (TreeLayout): the world's trees.
  *   p (THREE.Vector3): point to keep clear of walls, modified in place.
+ *
+ * Returns:
+ *   boolean: true when p stood inside WALL_BERTH and was moved out.
  */
-export function keepOffWall(trees: TreeLayout, p: THREE.Vector3): void {
+export function keepOffWall(trees: TreeLayout, p: THREE.Vector3): boolean {
   const w = trees.wall(p.x, p.z, true, _hit);
-  if (w.dist < WALL_BERTH) { p.x += w.nx * (WALL_BERTH - w.dist); p.z += w.nz * (WALL_BERTH - w.dist); }
+  if (w.dist >= WALL_BERTH) return false;
+  p.x += w.nx * (WALL_BERTH - w.dist); p.z += w.nz * (WALL_BERTH - w.dist);
+  return true;
 }
 
 export class Butterfly {
