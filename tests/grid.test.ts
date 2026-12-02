@@ -4,10 +4,12 @@
  * docstring says: a cell centre's height is the highest triangle over it (found by edge signs and the
  * triangle's plane, not barycentrics); a max filter or box mean is the max or mean of the window, clipped
  * at the edges; the slope limit is the highest h(q) less the slope times the 8-neighbour chamfer distance
- * (its closed form); and bilinear sampling reproduces a linear field exactly.
+ * (its closed form); bilinear sampling reproduces a linear field exactly; and the spline reproduces a
+ * linear field exactly, stands a quarter of a square cell over a parabola, and has a slope that is its
+ * height's own rate of change, running on where the nearest centre changes.
  */
 import { describe, expect, test } from "vitest";
-import { blur, dilate, rasterTop, sample, slopeLimit } from "../src/grid.js";
+import { blur, dilate, rasterTop, sample, slopeLimit, spline, type FieldSlope } from "../src/grid.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -192,5 +194,101 @@ describe("sample", () => {
       g[k] = NONE;
       expect(sample(g, ox, oz, n, res, x, z)).toBe(corner === 3 ? 31 : 32);
     }
+  });
+});
+
+describe("spline", () => {
+  // a grid off the origin, fx and fz counted in cells from the first centre, as sample's above
+  const n = 9, ox = 2, oz = -1, res = 0.5;
+  const point = (fx: number, fz: number): [number, number] => [ox + (fx + 0.5) * res, oz + (fz + 0.5) * res];
+  const filled = (f: (i: number, j: number) => number): Float64Array => Float64Array.from({ length: n * n }, (_, k) => f(k % n, Math.floor(k / n)));
+  const read = (g: Float64Array, fx: number, fz: number): FieldSlope => spline(g, ox, oz, n, res, ...point(fx, fz), { y: 0, sx: 0, sz: 0 });
+  // points whose three nearest centres either way are all on the grid: a cell and a half in from its edge
+  const inner = (next: () => number): [number, number] => [1.5 + next() * (n - 4), 1.5 + next() * (n - 4)];
+
+  test("reproduces a linear field exactly, and its slope, per unit and not per cell", () => {
+    // the weights sum to 1 and their mean is the point, so a linear field is read back as it is
+    const g = filled((i, j) => 10 * j + i), next = seededRandom(61);
+    for (let k = 0; k < 300; k++) {
+      const [fx, fz] = inner(next), s = read(g, fx, fz);
+      expect([s.y, s.sx, s.sz].map(v => Number(v.toFixed(9)))).toStrictEqual([10 * fz + fx, 1 / res, 10 / res].map(v => Number(v.toFixed(9))));
+    }
+  });
+
+  test("stands a quarter of a square cell over a parabola, with the parabola's own slope", () => {
+    // the weights' spread about the point is a quarter of a square cell along each axis, so over
+    // fx^2 + 3 fz^2 the reading is the parabola plus 1/4 + 3/4, and its slope 2 fx and 6 fz per cell
+    const g = filled((i, j) => i * i + 3 * j * j), next = seededRandom(62);
+    for (let k = 0; k < 300; k++) {
+      const [fx, fz] = inner(next), s = read(g, fx, fz);
+      expect(s.y).toBeCloseTo(fx * fx + 3 * fz * fz + 1, 9);
+      expect(s.sx).toBeCloseTo((2 * fx) / res, 9);
+      expect(s.sz).toBeCloseTo((6 * fz) / res, 9);
+    }
+  });
+
+  test("over generated grids, has for its slope its height's rate of change, and both run on across the lines halfway between centres", () => {
+    const next = seededRandom(63);
+    let lines = 0;
+    for (let m = 0; m < 20; m++) {
+      const g = filled(() => next() * 2 - 1);
+      for (let k = 0; k < 40; k++) {
+        const fx = next() * (n - 1), fz = next() * (n - 1), e = 1e-6, s = read(g, fx, fz);
+        // a central difference over 2e-6 cells, which a quadratic per piece takes exactly but for
+        // rounding, unless a halfway line falls between its ends
+        const across = Math.round(fx - e) !== Math.round(fx + e) || Math.round(fz - e) !== Math.round(fz + e);
+        if (!across && fx > e && fz > e && fx < n - 1 - e && fz < n - 1 - e) {
+          expect((read(g, fx + e, fz).y - read(g, fx - e, fz).y) / (2 * e * res)).toBeCloseTo(s.sx, 6);
+          expect((read(g, fx, fz + e).y - read(g, fx, fz - e).y) / (2 * e * res)).toBeCloseTo(s.sz, 6);
+        }
+        // the line halfway between centres 2 and 3 along x: just before it and just after
+        const a = read(g, 2.5 - 1e-9, fz), b = read(g, 2.5 + 1e-9, fz);
+        expect(Math.abs(a.y - b.y)).toBeLessThan(1e-8);
+        expect(Math.abs(a.sx - b.sx)).toBeLessThan(1e-7);
+        expect(Math.abs(a.sz - b.sz)).toBeLessThan(1e-7);
+        lines++;
+      }
+    }
+    expect(lines).toBe(800);
+  });
+
+  test("counts cells past the grid's edge 0, and reads 0 off its square", () => {
+    // a lone 1 at the first corner: at its own centre, along each axis, 1/8 of the nothing past the
+    // edge, 3/4 of it and 1/8 of the 0 after it
+    const g = filled((i, j) => (i === 0 && j === 0 ? 1 : 0));
+    expect(read(g, 0, 0).y).toBeCloseTo(0.75 * 0.75, 12);
+    // half a cell on, 0.5 rounds to centre 1, the point 1/2 before it: 1/2 of centre 0, 1/2 of centre
+    // 1 and none of centre 2, along each axis
+    expect(read(g, 0.5, 0.5).y).toBeCloseTo(0.5 * 0.5, 12);
+    // a quarter of a cell short of its centre, inside the square: 0 rounds to centre 0, t = -1/4, so
+    // (1/2 + 1/4)^2 / 2 of the nothing before, 3/4 - 1/16 of it and (1/2 - 1/4)^2 / 2 of the 0 after
+    expect(read(g, -0.25, 0).y).toBeCloseTo((0.75 - 1 / 16) * 0.75, 12);
+    // past the square's edge, half a cell out from the outer centres, it reads nothing
+    for (const [fx, fz] of [[-0.51, 0], [0, -0.51], [n - 0.49, 3], [3, n - 0.49]] as const) {
+      const off = read(filled(() => 1), fx, fz);
+      expect([off.y, off.sx, off.sz]).toStrictEqual([0, 0, 0]);
+    }
+  });
+
+  test("runs on across its outermost centres and comes down to 0, slope and all, at the square's edge where the outermost cells are 0", () => {
+    // generated grids with the outermost cells 0 and the next ones not: across each outermost centre
+    // it runs on, and just inside each edge it reads within rounding of 0, as off the square
+    const next = seededRandom(64);
+    let edges = 0;
+    for (let m = 0; m < 20; m++) {
+      const g = filled((i, j) => (i === 0 || j === 0 || i === n - 1 || j === n - 1 ? 0 : 0.5 + next()));
+      const along = 1 + next() * (n - 3), e = 1e-9;
+      for (const [a, b] of [[[-e, along], [e, along]], [[along, -e], [along, e]], [[n - 1 - e, along], [n - 1 + e, along]], [[along, n - 1 - e], [along, n - 1 + e]]] as const) {
+        const p = read(g, a[0], a[1]), q = read(g, b[0], b[1]);
+        expect(Math.abs(p.y - q.y)).toBeLessThan(1e-8);
+        expect(Math.abs(p.sx - q.sx) + Math.abs(p.sz - q.sz)).toBeLessThan(1e-7);
+      }
+      for (const [fx, fz] of [[-0.5 + 1e-12, along], [along, -0.5 + 1e-12], [n - 0.5 - 1e-12, along], [along, n - 0.5 - 1e-12]] as const) {
+        const s = read(g, fx, fz);
+        expect(Math.max(Math.abs(s.y), Math.abs(s.sx * res), Math.abs(s.sz * res))).toBeLessThan(1e-11);
+        edges++;
+      }
+    }
+    expect(edges).toBe(80);
   });
 });
