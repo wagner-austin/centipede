@@ -26,8 +26,8 @@ export const chromium: BrowserConfigOptions = {
  * - ``node``: everything that needs no real browser: the lifted guard, validators, generators and lift
  *   tooling, and the game's pure logic. They read files and run git, which Node has and a page has not.
  * - ``browser``: the game itself, which draws with WebGL, paints canvases, lays out the page and takes
- *   real pointer and key events, in ``chromium``. It runs after the node project and one file at a
- *   time, so a frame-timed scenario never shares the cores with a wave of coverage workers.
+ *   real pointer and key events, in ``chromium``. It runs after the node project with at most two
+ *   files together, using the measured fleet booking of board task 3a94f992.
  *
  * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``. The
  * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
@@ -51,6 +51,8 @@ export default defineConfig({
           exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
           environment: "node",
           sequence: { groupOrder: 0 },
+          // Every fleet booking grants at least four workers; do not use the whole host's CPU count.
+          maxWorkers: 4,
         },
       },
       {
@@ -59,7 +61,8 @@ export default defineConfig({
           name: "browser",
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
           sequence: { groupOrder: 1 },
-          fileParallelism: false,
+          fileParallelism: true,
+          maxWorkers: 2,
           browser: chromium,
         },
       },
