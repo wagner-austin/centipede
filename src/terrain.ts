@@ -54,14 +54,12 @@ export function terrainHeight(x: number, z: number): number {
  * or zero-length segment has zero sag, so equality at its base remains clear.
  */
 export function terrainClears(p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
-  const wholeSag = TERRAIN_BEND * (d.x * d.x + d.z * d.z) * len * len / 8;
-  const end = p.y + d.y * len - (terrainHeight(p.x + d.x * len, p.z + d.z * len) + gap);
+  const step = len / 12;
+  const sag = TERRAIN_BEND * (d.x * d.x + d.z * d.z) * step * step / 8;
   let before = p.y - (terrainHeight(p.x, p.z) + gap);
-  if (Math.min(before, end) >= wholeSag + 1e-9) return true;
-  const sag = wholeSag / (12 * 12);
   for (let i = 1; i <= 12; i++) {
     const t = len * i / 12;
-    const after = i === 12 ? end : p.y + d.y * t - (terrainHeight(p.x + d.x * t, p.z + d.z * t) + gap);
+    const after = p.y + d.y * t - (terrainHeight(p.x + d.x * t, p.z + d.z * t) + gap);
     if (Math.min(before, after) < sag) return false;
     before = after;
   }

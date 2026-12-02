@@ -39,18 +39,9 @@ export interface Grid {
  */
 function firstRoot(c0: number, c1: number, c2: number, hi: number): number {
   if (c0 <= 0) return 0;
-  if (c2 === 0) {
-    const s = -c0 / c1;
-    return c1 < 0 && s <= hi ? s : Infinity;
-  }
-  const disc = c1 * c1 - 4 * c2 * c0;
-  if (disc < 0) return Infinity;
-  // the two roots, each by the form that does not cancel
-  const q = -0.5 * (c1 + (c1 < 0 ? -1 : 1) * Math.sqrt(disc));
-  const r1 = q / c2, r2 = c0 / q;
-  let best = Infinity;
-  for (const s of [r1, r2]) if (s >= 0 && s <= hi && s < best) best = s;
-  return best;
+  const root = Math.sqrt(c1 * c1 - 4 * c2 * c0);
+  const s = c1 < 0 ? 2 * c0 / (root - c1) : c2 < 0 ? -(c1 + root) / (2 * c2) : Infinity;
+  return s <= hi ? s : Infinity;
 }
 
 /**
@@ -91,11 +82,11 @@ export function castGrid(g: Grid, ray: THREE.Ray, far: number, hit: GridHit): Gr
   // the side crossed into the current cell: the grid's own, or the one the last step went over
   let side = enterAxis;
   for (;;) {
-    const nextI = gx > 0 ? (i + 1 - fx0) / gx : gx < 0 ? (i - fx0) / gx : Infinity;
-    const nextJ = gz > 0 ? (j + 1 - fz0) / gz : gz < 0 ? (j - fz0) / gz : Infinity;
+    const nextI = si === 0 ? Infinity : (i + (si === 1 ? 1 : 0) - fx0) / gx;
+    const nextJ = sj === 0 ? Infinity : (j + (sj === 1 ? 1 : 0) - fz0) / gz;
     const tb = Math.min(nextI, nextJ, t1);
     const { a, b, c, d, full, top: flat } = readGridCell(heights, n, i, j, _cell);
-    if (full || flat > NONE) {
+    if (flat > NONE) {
       // the cell's surface along the ray from ta: h0 + h1 s + h2 s^2, s = t - ta
       const u0 = fx0 + gx * ta - i, w0 = fz0 + gz * ta - j;
       const A = full ? a : flat, B = full ? b - a : 0, C = full ? c - a : 0, D = full ? a - b - c + d : 0;
@@ -104,7 +95,7 @@ export function castGrid(g: Grid, ray: THREE.Ray, far: number, hit: GridHit): Gr
       const s = firstRoot(y0 - h0, dir.y - h1, -h2, tb - ta);
       if (Number.isFinite(s)) {
         hit.t = ta + s;
-        if (s === 0 && side >= 0 && ta > 0) {
+        if (s === 0 && side >= 0) {
           // in by the side: out of the solid back the way the ray came
           hit.nx = side === 0 ? -si : 0; hit.ny = 0; hit.nz = side === 2 ? -sj : 0;
         } else {
