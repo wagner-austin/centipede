@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { CHUNK, ChunkField, START_STONES, STONE_TREE_GAP, TUFT_TREE_GAP } from "../../src/chunks.js";
+import { CHUNK, ChunkField, FREE_GRID, START_STONES, STONE_TREE_GAP, TUFT_TREE_GAP } from "../../src/chunks.js";
 import { GRAVEL_FAR, fadeGravel } from "../../src/gravel-detail.js";
 import { Ground } from "../../src/ground.js";
 import { ROUTES } from "../../src/routes.js";
@@ -150,7 +150,12 @@ describe("the chunks round the start", () => {
     const rootTrees = new TreeLayout([{ i: 0, j: 0, x: 50 + 2, y: 0, z: 50 + 12, shape: standTree(ramp(), rootScale, 0) }]);
     const rootField = new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, new Ground(rootTrees), ORIGIN_START);
     const rootPlan = rootField.plan(2, 2);
-    expect(rootPlan.free).toBeLessThan(1);
+    // freeShare counts walkable bark (wallOnly=false), strictly lower than counting steep walls only
+    let wallOnlyFree = 0;
+    for (let i = 0; i < FREE_GRID; i++) for (let j = 0; j < FREE_GRID; j++) {
+      if (rootTrees.wall(rootPlan.ox + ((i + 0.5) * CHUNK) / FREE_GRID, rootPlan.oz + ((j + 0.5) * CHUNK) / FREE_GRID, true, hit).dist > 0) wallOnlyFree++;
+    }
+    expect(rootPlan.free).toBeLessThan(wallOnlyFree / (FREE_GRID * FREE_GRID));
     expect(rootPlan.free).toBeGreaterThan(0.2);
     expect(rootPlan.stones.length).toBeGreaterThan(0);
     expect(rootPlan.tufts.length).toBeGreaterThan(0);

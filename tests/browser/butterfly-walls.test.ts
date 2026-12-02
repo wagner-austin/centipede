@@ -91,7 +91,7 @@ describe("butterfly wall clearance", () => {
     expect(maxAbove).toBeLessThanOrEqual(1.15 + 1e-9);
 
     // cycle many ground rests (no tufts built): every restSpot stays >= WALL_BERTH off wall at surface + 0.02
-    let restPushed = 0;
+    let restPushed = 0, maxRestZ = 0;
     for (let k = 0; k < 40; k++) {
       b.state = Flight.Roam;
       b.timer = 0;
@@ -101,9 +101,12 @@ describe("butterfly wall clearance", () => {
       const w = layout.wall(b.restSpot.x, b.restSpot.z, true, hit);
       expect(w.dist).toBeGreaterThanOrEqual(WALL_BERTH - 1e-6);
       if (w.dist < WALL_BERTH + 1e-4) restPushed++;
+      maxRestZ = Math.max(maxRestZ, Math.abs(b.restSpot.z));
       expect(b.restSpot.y).toBeCloseTo(world.ground.surface(b.restSpot.x, b.restSpot.z) + 0.02, 9);
     }
     expect(restPushed).toBeGreaterThan(0);
+    // restSpot.set(x, 0, z) actually moves restSpot off z = 0 round home
+    expect(maxRestZ).toBeGreaterThan(0.5);
 
     // keepClear slides a flying butterfly placed inside the wall out to >= WALL_BERTH
     b.state = Flight.Roam;

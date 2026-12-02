@@ -46,6 +46,8 @@ describe("a game whose bark cannot load", () => {
     soil.material.needsUpdate = true;
     g.render(1 / 60);
     expect(vertex).toContain(`#include <color_vertex>\nvColor = vec3( soilShade( wxz ) ) * ${SOIL_TINT_GLSL};`);
+    // replaced in place rather than prepended (kills "" search-string mutant)
+    expect(vertex.indexOf("#include <color_vertex>")).toBe(vertex.lastIndexOf("#include <color_vertex>"));
     // touching the canvas fades the help text through OrbitCam's onTouch callback
     await userEvent.click(g.renderer.domElement);
     expect([g.fault, hint instanceof HTMLElement ? hint.style.opacity : ""]).toStrictEqual([null, "0"]);
