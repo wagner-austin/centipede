@@ -49,26 +49,32 @@ describe("keepOffWall", () => {
     expect(Math.abs(before.nz)).toBeGreaterThan(0.2);
 
     const p = new THREE.Vector3(sx, 1, sz);
-    keepOffWall(wallTrees, p);
+    expect(keepOffWall(wallTrees, p)).toBe(true);
     expect(p.x).toBeCloseTo(sx + before.nx * (WALL_BERTH - before.dist), 9);
     expect(p.z).toBeCloseTo(sz + before.nz * (WALL_BERTH - before.dist), 9);
 
-    // exact boundary dist === WALL_BERTH at power-of-two scale: no move
+    // exact boundary dist === WALL_BERTH at power-of-two scale: returns false and does not move
     const pow2 = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), 128 / METRE, 0) }]);
     const face = pow2.wall(12, 0, true, hit).x;
     const atEdge = new THREE.Vector3(face + WALL_BERTH, 1, 0);
     expect(pow2.wall(atEdge.x, atEdge.z, true, hit).dist).toBe(WALL_BERTH);
     const saved = atEdge.clone();
-    keepOffWall(pow2, atEdge);
+    expect(keepOffWall(pow2, atEdge)).toBe(false);
     expect(atEdge.toArray()).toStrictEqual(saved.toArray());
 
-    // low walkable root: wall(..., false) < WALL_BERTH, wall(..., true) far away -> no move
+    // well outside WALL_BERTH: returns false and does not move
+    const far = new THREE.Vector3(face + WALL_BERTH + 0.5, 1, 0);
+    const farSaved = far.clone();
+    expect(keepOffWall(pow2, far)).toBe(false);
+    expect(far.toArray()).toStrictEqual(farSaved.toArray());
+
+    // low walkable root: wall(..., false) < WALL_BERTH, wall(..., true) far away -> returns false
     const rootTrees = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(ramp(), SCALE, 0) }]);
     const onRoot = new THREE.Vector3(0.02 * K - 0.05, 1, 0);
     expect(rootTrees.wall(onRoot.x, onRoot.z, false, hit).dist).toBeLessThan(WALL_BERTH);
     expect(rootTrees.wall(onRoot.x, onRoot.z, true, hit).dist).toBeGreaterThan(WALL_BERTH + 5);
     const rootSaved = onRoot.clone();
-    keepOffWall(rootTrees, onRoot);
+    expect(keepOffWall(rootTrees, onRoot)).toBe(false);
     expect(onRoot.toArray()).toStrictEqual(rootSaved.toArray());
   });
 });

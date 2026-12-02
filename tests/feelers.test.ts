@@ -6,10 +6,14 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { newBarkHit } from "../src/bark-nearest.js";
-import { BARK_REACH, clearFeeler } from "../src/feelers.js";
+import { Body } from "../src/body.js";
+import { ANTENNA_ARTICLES, ULTIMATE_ARTICLES } from "../src/dimensions.js";
+import { ANTENNA_POINTS, BARK_REACH, clearBark, clearFeeler, clearWall, writeAntennae, writeUltimate } from "../src/feelers.js";
 import { Ground } from "../src/ground.js";
+import { ORIGIN_START } from "../src/start.js";
 import { SCALE, TreeLayout } from "../src/tree-layout.js";
 import { GRID_RES, METRE, buildScan, newWallHit, standTree } from "../src/tree-shape.js";
+import { at } from "../src/util.js";
 import { box, openTrees, ramp, ridgeMesh } from "./tree-fixtures.js";
 
 const TREE_SCALE = 4.2, K = TREE_SCALE * METRE, HALF = 0.05 * K;
@@ -36,18 +40,26 @@ describe("clearFeeler", () => {
     expect(Math.abs(before.nx)).toBeGreaterThan(0.2);
     expect(Math.abs(before.nz)).toBeGreaterThan(0.2);
 
-    const p = new THREE.Vector3(startX, 10, startZ);
+    // high above the 112-unit box top so woodNearest returns Infinity and only the wall push acts
+    const p = new THREE.Vector3(startX, 200, startZ);
     const expectX = startX + before.nx * (gap - before.dist);
     const expectZ = startZ + before.nz * (gap - before.dist);
     clearFeeler(wallGround, [], p, gap);
     expect(p.x).toBeCloseTo(expectX, 9);
     expect(p.z).toBeCloseTo(expectZ, 9);
+    expect(clearWall(wallTrees, new THREE.Vector3(startX, 200, startZ), gap)).toBe(true);
 
-    // exact boundary w.dist === gap (high above box top so woodNearest does not fire): no lateral move
+    // outside gap (w.dist > gap): no lateral push
+    const outside = new THREE.Vector3(probe.x + probe.nx * (gap + 0.5), 200, probe.z + probe.nz * (gap + 0.5));
+    const outsideSaved = outside.clone();
+    expect(clearWall(wallTrees, outside, gap)).toBe(false);
+    expect([outside.x, outside.z]).toStrictEqual([outsideSaved.x, outsideSaved.z]);
+
+    // exact boundary w.dist === gap: returns false and does not move
     const atEdge = new THREE.Vector3(probe.x + probe.nx * gap, 200, probe.z + probe.nz * gap);
     const exact = wallTrees.wall(atEdge.x, atEdge.z, true, hit).dist;
     const saved = atEdge.clone();
-    clearFeeler(wallGround, [], atEdge, exact);
+    expect(clearWall(wallTrees, atEdge, exact)).toBe(false);
     expect([atEdge.x, atEdge.z]).toStrictEqual([saved.x, saved.z]);
 
     // low walkable root: wall(..., false) is < gap while upright back wall is far past gap -> no lateral push
@@ -92,12 +104,13 @@ describe("clearFeeler", () => {
     expect(p.x).toBeCloseTo(expectPos.x, 9);
     expect(p.y).toBeCloseTo(expectPos.y, 9);
     expect(p.z).toBeCloseTo(expectPos.z, 9);
+    expect(clearBark(trees, new THREE.Vector3(wx, y0, wz), gap)).toBe(true);
 
-    // exact boundary b.gap === gap (above surface + b.gap so surface does not move p.y): no bark push
+    // exact boundary b.gap === gap: returns false and does not move
     const edgeP = new THREE.Vector3(wx, y0, wz);
     const exactGap = trees.woodNearest(wx, y0, wz, BARK_REACH, bark).gap;
     expect(exactGap).toBeGreaterThan(0.1);
-    clearFeeler(ground, [], edgeP, exactGap);
+    expect(clearBark(trees, edgeP, exactGap)).toBe(false);
     expect(edgeP.toArray()).toStrictEqual([wx, y0, wz]);
 
     // well above bark (b.gap > gap) and open ground (b.gap === Infinity): no bark push
@@ -109,5 +122,47 @@ describe("clearFeeler", () => {
     const openP = new THREE.Vector3(0, 5, 0);
     clearFeeler(new Ground(openTrees()), [], openP, gap);
     expect(openP.toArray()).toStrictEqual([0, 5, 0]);
+  });
+
+  test("writeAntennae and writeUltimate keep posed articles clear of walls and ground", () => {
+    const trees = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), TREE_SCALE, 0) }]);
+    const ground = new Ground(trees);
+    const hit = newWallHit();
+    const faceZ = trees.wall(0, HALF + 10, true, hit).z;
+    // head right in front of the +z wall facing into it (-z = heading PI) so antennae reach into the wall
+    const bodyHead = new Body(ground, [], { x: 0, z: faceZ + 0.5, heading: Math.PI });
+    const geo = new THREE.BufferGeometry(), mat = new THREE.MeshBasicMaterial();
+    const antMesh = new THREE.InstancedMesh(geo, mat, ANTENNA_ARTICLES * 2);
+    const points = Array.from({ length: ANTENNA_POINTS }, () => new THREE.Vector3());
+    const tips = [new THREE.Vector3(), new THREE.Vector3()];
+    writeAntennae({
+      mesh: antMesh, body: bodyHead, headPose: bodyHead.seg(0),
+      headMat: bodyHead.segMat(0), headQuat: at(bodyHead.segQuats, 0), t: 0, v: 0, points, tips,
+    });
+    for (const tip of tips) expect(trees.wall(tip.x, tip.z, true, hit).dist).toBeGreaterThanOrEqual(0.01 - 1e-6);
+
+    // body backed right against the +z wall facing away (+z = heading 0) so ultimate legs trail into the wall
+    const tailLen = bodyHead.seg(0).z - bodyHead.seg(14).z;
+    const bodyTail = new Body(ground, [], { x: 0, z: faceZ + Math.abs(tailLen) + 0.3, heading: 0 });
+    const ultMesh = new THREE.InstancedMesh(geo, mat, ULTIMATE_ARTICLES * 2);
+    writeUltimate(ultMesh, bodyTail, 0);
+    const m = new THREE.Matrix4(), pos = new THREE.Vector3();
+    for (let k = 0; k < ULTIMATE_ARTICLES * 2; k++) {
+      ultMesh.getMatrixAt(k, m);
+      pos.setFromMatrixPosition(m);
+      expect(trees.wall(pos.x, pos.z, true, hit).dist).toBeGreaterThanOrEqual(0.012 - 0.16);
+    }
+    // also confirm ultimate legs lift over a rock directly behind the tail (kills writeUltimate clearFeeler -> ;)
+    const openGround = new Ground(openTrees());
+    const rockBehind = { kind: "rock" as const, x: 0, z: -Math.abs(tailLen) - 1.5, y: 0, r: 2, env: new Float32Array(8).fill(3) };
+    const bodyRock = new Body(openGround, [rockBehind], ORIGIN_START);
+    writeUltimate(ultMesh, bodyRock, 0);
+    let maxY = -Infinity;
+    for (let k = 0; k < ULTIMATE_ARTICLES * 2; k++) {
+      ultMesh.getMatrixAt(k, m);
+      pos.setFromMatrixPosition(m);
+      maxY = Math.max(maxY, pos.y);
+    }
+    expect(maxY).toBeGreaterThan(2.5);
   });
 });
