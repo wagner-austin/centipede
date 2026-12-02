@@ -12,9 +12,9 @@ import { CLEARANCE, Steering, WALL_CIRCLE, WALL_CLEARANCE, WALL_PASSES, WALL_ROU
 import { ORIGIN_START } from "../src/start.js";
 import { TreeLayout, placeTrees, type PlacedTree } from "../src/tree-layout.js";
 import { WORLD_SEED } from "../src/world.js";
-import { METRE, newWallHit, standTree } from "../src/tree-shape.js";
+import { METRE, buildScan, newWallHit, standTree } from "../src/tree-shape.js";
 import { seededRandom } from "../src/world/random.js";
-import { ell, openTrees } from "./tree-fixtures.js";
+import { box, boxMesh, ell, openTrees, ramp } from "./tree-fixtures.js";
 
 const rock = (x: number, z: number, r: number): Obstacle => ({ kind: "rock", x, z, y: 0, r, env: new Float32Array(8) });
 
@@ -70,6 +70,18 @@ describe("a wall ahead", () => {
     for (const s of [st, open]) { s.v = 2; s.drive = { heading: 1, mag: 1 }; }
     expect(st.turnRate(900, 900, 0, 1, [])).toBe(open.turnRate(900, 900, 0, 1, []));
   });
+
+  test("ignores low walkable roots when steering away from walls", () => {
+    const rootTrees = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(ramp(), SCALE, 0) }]);
+    const hit = newWallHit();
+    // just off the ramp's low foot: bark is within WALL_CLEARANCE, while its upright back wall is far past look-ahead
+    const x = 0.02 * K - 1, z = 0;
+    expect(rootTrees.wall(x, z, false, hit).dist).toBeLessThan(WALL_CLEARANCE);
+    expect(rootTrees.wall(x, z, true, hit).dist).toBeGreaterThan(WALL_CLEARANCE + 10);
+    const onRoot = new Steering([], rootTrees, seededRandom(5)), open = new Steering([], OPEN, seededRandom(5));
+    for (const s of [onRoot, open]) { s.v = 2; s.drive = { heading: Math.PI / 2, mag: 1 }; }
+    expect(onRoot.turnRate(x, z, Math.PI / 2 - 0.2, 1, [])).toBe(open.turnRate(x, z, Math.PI / 2 - 0.2, 1, []));
+  });
 });
 
 describe("the hard limit", () => {
@@ -98,6 +110,47 @@ describe("the hard limit", () => {
     // it was turned along the bark to the side it leans: square to the normal, (0, -1), heading pi (or
     // -pi, the same way, which atan2 gives from the tangent's x of -0)
     expect(Math.abs(h)).toBe(Math.PI);
+  });
+
+  test("pushes out along +z from a z-facing wall by WALL_CLEARANCE minus the wall distance", () => {
+    const st = new Steering([], TREES, seededRandom(5)), hit = newWallHit();
+    const face = TREES.wall(0, HALF + 10, true, hit).z;
+    const pos = { x: 0, z: face + 1 };
+    const before = TREES.wall(pos.x, pos.z, true, hit), { nx, nz, dist } = before, cz = before.z;
+    expect([nx + 0, nz + 0]).toStrictEqual([0, 1]);
+    expect(dist).toBeGreaterThan(0.5);
+    expect(dist).toBeLessThan(WALL_CLEARANCE);
+    st.constrain(pos, Math.PI, []);
+    expect(pos.x).toBe(0);
+    expect(pos.z).toBeCloseTo(cz + WALL_CLEARANCE, 9);
+    expect(st.wallContacts).toBe(1);
+  });
+
+  test("stops without pushing when distance equals WALL_CLEARANCE minus WALL_ROUNDING", () => {
+    // thin wall at power-of-two scale (64) keeps |pos.x - tree.x| < 4, matching target's 4.44e-16 ULP
+    const thin = buildScan("thin", boxMesh(-0.005, 0.005, -0.01, 0.2, -0.05, 0.05));
+    const shape = standTree(thin, 64 / METRE, 0), hit = newWallHit();
+    const face0 = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape }]).wall(-2, 0, true, hit).x;
+    const pow2 = new TreeLayout([{ i: 0, j: 0, x: -face0, y: 0, z: 0, shape }]);
+    const st = new Steering([], pow2, seededRandom(5));
+    const target = WALL_CLEARANCE - WALL_ROUNDING;
+    const pos = { x: -target, z: 0 };
+    while (pow2.wall(pos.x, pos.z, true, hit).dist < target) pos.x -= Number.EPSILON * 2;
+    expect(pow2.wall(pos.x, pos.z, true, hit).dist).toBe(target);
+    st.constrain(pos, 0.3, []);
+    expect(st.wallContacts).toBe(0);
+  });
+
+  test("stops after exactly WALL_PASSES pushes in a slot narrower than twice WALL_CLEARANCE", () => {
+    const left = standTree(box(), SCALE, 0), right = standTree(box(), SCALE, 0);
+    // two box trunks whose facing sides stand 2 units apart (< 2 * WALL_CLEARANCE = 5.61)
+    const slot = new TreeLayout([
+      { i: 0, j: 0, x: -(HALF + 1), y: 0, z: 0, shape: left },
+      { i: 0, j: 0, x: HALF + 1, y: 0, z: 0, shape: right },
+    ]);
+    const st = new Steering([], slot, seededRandom(5));
+    st.constrain({ x: 0, z: 0 }, 0, []);
+    expect(st.wallContacts).toBe(WALL_PASSES);
   });
 
   test("leaves a head already WALL_CLEARANCE off where it is", () => {
