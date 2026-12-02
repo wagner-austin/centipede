@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
 import type { StoneField } from "./stones.js";
+import type { StartPose } from "./start.js";
 import { Trail, newPose, poseMatrix, type Pose } from "./trail.js";
 import { at } from "./util.js";
 
@@ -25,16 +26,17 @@ export class Body {
   readonly nearRocks: Obstacle[] = [];
 
   /**
-   * A body lying straight along -z from a head at the origin.
+   * A body lying straight behind its head.
    *
    * Args:
    *   ground (StoneField): soil and stones.
    *   rocks (readonly Obstacle[]): the obstacles, shared with the world.
+   *   start (StartPose): where the head is and which way it faces.
    */
-  constructor(ground: StoneField, rocks: readonly Obstacle[]) {
+  constructor(ground: StoneField, rocks: readonly Obstacle[], start: StartPose) {
     this.ground = ground;
     this.rocks = rocks;
-    this.trail = new Trail(0, 0, 0, ground);
+    this.trail = new Trail(start.x, start.z, start.heading, ground);
     this.refreshPoses();
     this.findNearRocks();
   }

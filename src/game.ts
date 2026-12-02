@@ -19,6 +19,7 @@ import { find } from "./dom.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
 import { CLEARANCE } from "./steering.js";
+import { ORIGIN_START } from "./start.js";
 import type { CollectionStore } from "./store.js";
 import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
 import { buildWorld, type World } from "./world.js";
@@ -98,7 +99,7 @@ export class Game {
     this.world = buildWorld(this.scene, this.renderer, CLEARANCE);
     // the ground round the start, made before the centipede stands on it (its body lies along -z from the origin)
     this.world.chunks.fill(0, -4);
-    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks);
+    this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, ORIGIN_START);
     this.collection = new CollectionUI(find(doc, "#collection", HTMLElement), find(doc, "#toast", HTMLElement), deps.haptics);
     this.flock = new Flock(this.scene, this.bug, this.world, deps.store, (sp, n, isNew) => {
       this.hideHint();
