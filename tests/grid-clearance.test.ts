@@ -30,6 +30,17 @@ test("a rounded candidate index does not turn a point just outside a closed cell
     point.set(xAxis ? 0 : 0.01, 0, xAxis ? 0.01 : 0);
     expect(gridClearsTube(translated, point, new THREE.Vector3(0, 1, 0), 0, 0)).toBe(false);
   }
+  // Rounding witnesses for cell-origin subtraction (origin - gap > edge + res and origin + gap < edge):
+  // HI: ox = 0.1, res = 0.1, n = 3 -> cell i = 1 ends at 0.35; 0.35000000000000003 still rounds i0 = 1.
+  const hiGrid: Grid = { heights: new Float64Array(9).fill(1), ox: 0.1, oz: 0.1, n: 3, res: 0.1 };
+  expect(gridClearsTube(hiGrid, new THREE.Vector3(0.35000000000000003, 0, 0.2), new THREE.Vector3(0, 1, 0), 0, 0)).toBe(true);
+  expect(gridClearsTube(hiGrid, new THREE.Vector3(0.35, 0, 0.2), new THREE.Vector3(0, 1, 0), 0, 0)).toBe(false);
+  // LO: ox = -0.1, res = 0.02, n = 7 -> cell i = 5 starts at 0.009999999999999995; vLo rounds i1 = 5.
+  const loHeights = new Float64Array(49).fill(NONE);
+  for (let j = 0; j < 7; j++) for (let i = 5; i < 7; i++) loHeights[j * 7 + i] = 1;
+  const loGrid: Grid = { heights: loHeights, ox: -0.1, oz: -0.1, n: 7, res: 0.02 };
+  expect(gridClearsTube(loGrid, new THREE.Vector3(0.009999999999999993, 0, -0.05), new THREE.Vector3(0, 1, 0), 0, 0)).toBe(true);
+  expect(gridClearsTube(loGrid, new THREE.Vector3(0.009999999999999995, 0, -0.05), new THREE.Vector3(0, 1, 0), 0, 0)).toBe(false);
 });
 
 test("a flat tube accepts equality and rejects penetration, including its base and finite endpoint", () => {
