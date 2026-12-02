@@ -11,6 +11,7 @@ import { describe, expect, test } from "vitest";
 import { Body } from "../src/body.js";
 import type { Obstacle } from "../src/rocks.js";
 import { StoneField } from "../src/stones.js";
+import { ORIGIN_START } from "../src/start.js";
 import { seededRandom } from "../src/world/random.js";
 
 /** How far a foot keeps off a boulder's footprint, as body.ts states it. */
@@ -23,7 +24,7 @@ const boulder = (x: number, z: number, edge: number): Obstacle =>
 /** The point (x, z) after offRocksWithin, for a hip at the origin and the given reach. */
 function kept(rocks: Obstacle[], reach: number, x: number, z: number): THREE.Vector3 {
   const p = new THREE.Vector3(x, 0.25, z);
-  new Body(new StoneField(), rocks).offRocksWithin(p, new THREE.Vector3(0, 0.4, 0), reach);
+  new Body(new StoneField(), rocks, ORIGIN_START).offRocksWithin(p, new THREE.Vector3(0, 0.4, 0), reach);
   return p;
 }
 
@@ -83,7 +84,7 @@ describe("the obstacles a body pushes off", () => {
   test("are those within reach of it, gathered when it is built, before any step", () => {
     // a body lies along -z from a head at the origin, its middle within a leg's reach of (1.5, 0) and
     // some 30 from (30, 0), past the 4.5 from its middle body.ts states a leg can meet
-    const near = boulder(1.5, 0, 1), far = boulder(30, 0, 1), body = new Body(new StoneField(), [near, far]);
+    const near = boulder(1.5, 0, 1), far = boulder(30, 0, 1), body = new Body(new StoneField(), [near, far], ORIGIN_START);
     expect(body.nearRocks).toStrictEqual([near]);
     // in the near footprint, (1.9, 0.3) goes straight out to (2.3, 0.6); in the far one it stays put
     const p = new THREE.Vector3(1.9, 0.25, 0.3), q = new THREE.Vector3(30.4, 0.25, 0.3);
