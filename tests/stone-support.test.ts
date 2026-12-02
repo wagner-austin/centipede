@@ -5,9 +5,9 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { pyramidMax } from "../src/grid.js";
+import { pyramidMax, spline } from "../src/grid.js";
 import { StoneField, newStoneHit, stoneShape } from "../src/stones.js";
-import { TERRAIN_BEND, terrainHeight, terrainRise } from "../src/terrain.js";
+import { TERRAIN_BEND, terrainClears, terrainHeight, terrainRise } from "../src/terrain.js";
 import { held } from "../src/util.js";
 import { R, plateau } from "./cast-fixtures.js";
 
@@ -140,20 +140,22 @@ describe("a stone's nonzero support", () => {
     expect(partA.y).toBeGreaterThan(partB.y);
     expect(atA).toStrictEqual(partA);
 
-    // Find an exact floating-point tie between sA and sB where their x-slopes differ; strict > keeps sA
+    // Find an exact floating-point tie in raw spline height between sA and sB where their x-slopes differ; strict > keeps sA
     const aOut = { y: 0, sx: 0, sz: 0 }, bOut = { y: 0, sx: 0, sz: 0 };
     let tied = false;
-    for (let zi = 0; zi < 40 && !tied; zi++) {
-      const z = zi * 0.003;
+    for (let zi = 0; zi < 120 && !tied; zi++) {
+      const z = zi * 0.002;
       let lo = -0.35, hi = 0.35;
       for (let step = 0; step < 64; step++) {
         const mid = (lo + hi) / 2;
-        field.partAt(sA, mid, z, aOut);
-        field.partAt(sB, mid, z, bOut);
-        if (aOut.y === bOut.y && aOut.sx !== bOut.sx) {
+        spline(sA.body, sA.box, sA.boz, sA.nB, 0.03, mid, z, aOut);
+        spline(sB.body, sB.box, sB.boz, sB.nB, 0.03, mid, z, bOut);
+        if (aOut.y > 0 && aOut.y === bOut.y && aOut.sx !== bOut.sx) {
           const got = field.bodyAt(mid, z, { y: 0, sx: 0, sz: 0 });
-          expect(got.sx).toBe(aOut.sx);
-          expect(got.sx).not.toBe(bOut.sx);
+          const wantA = field.partAt(sA, mid, z, { y: 0, sx: 0, sz: 0 });
+          const wantB = field.partAt(sB, mid, z, { y: 0, sx: 0, sz: 0 });
+          expect(got.sx).toBe(wantA.sx);
+          expect(got.sx).not.toBe(wantB.sx);
           tied = true;
           break;
         }
@@ -164,32 +166,53 @@ describe("a stone's nonzero support", () => {
   });
 
   test("clears and crossed find stones across CELL=4 bucket boundaries in all directions and with margin", () => {
+    // Tall 0.45m plateau so stone top strictly exceeds soil everywhere while half < 2 keeps each stone in a single CELL=4 bucket
+    const tallTris = plateau.map((v, idx) => (idx % 3 === 1 && v > 0 ? 0.45 : v));
+    const tallShape = stoneShape(tallTris, R);
     const field = new StoneField();
     // Stone strictly inside bucket (2, 2) = [8, 12)^2
-    const y9 = terrainHeight(9.5, 9.5);
-    const sHi = field.add(shape, 9.5, y9, 9.5);
+    const yHi = terrainHeight(10, 10);
+    const sHi = field.add(tallShape, 10, yHi, 10);
     expect(sHi.box).toBeGreaterThanOrEqual(8);
     expect(sHi.boz).toBeGreaterThanOrEqual(8);
     // Stone strictly inside bucket (1, 1) = [4, 8)^2
-    const y6 = terrainHeight(6.5, 6.5);
-    const sLo = field.add(shape, 6.5, y6, 6.5);
+    const yLo = terrainHeight(6, 6);
+    const sLo = field.add(tallShape, 6, yLo, 6);
     expect(sLo.box + sLo.nB * 0.03).toBeLessThan(8);
     expect(sLo.boz + sLo.nB * 0.03).toBeLessThan(8);
     // Stone strictly inside negative bucket (-3, -3) = [-12, -8)^2
     const yNeg = terrainHeight(-10, -10);
-    field.add(shape, -10, yNeg, -10);
+    field.add(tallShape, -10, yNeg, -10);
 
-    // Diagonal +x/+z from bucket (0, 0) to bucket (2, 2) hits sHi
-    expect(field.clears(new THREE.Vector3(1, y9 + 0.05, 1), new THREE.Vector3(1, 0, 1), 9, 0.02)).toBe(false);
-    // Diagonal -x/-z from bucket (2, 2) to bucket (1, 1) hits sLo
-    expect(field.clears(new THREE.Vector3(9.5, y6 + 0.05, 9.5), new THREE.Vector3(-1, 0, -1), 3.5, 0.02)).toBe(false);
-    // Negative coordinates: from (-10, y, -10) to (-1, y, -1) hits stone at (-10, -10)
-    expect(field.clears(new THREE.Vector3(-10, yNeg + 0.05, -10), new THREE.Vector3(1, 0, 1), 9, 0.02)).toBe(false);
+    // Every test asserts terrainClears === true first so crossed() alone is responsible for rejecting the segment.
+    const up = new THREE.Vector3(0, 1, 0);
+    // Diagonal +x/+z from bucket (0, 0) to bucket (2, 2) hits sHi; -x/-z from (2, 2) to (1, 1) hits sLo
+    const pPos = new THREE.Vector3(1, yHi + 0.35, 1), dPos = new THREE.Vector3(1, 0, 1);
+    expect(terrainClears(pPos, dPos, 9, 0.02)).toBe(true);
+    expect(field.clears(pPos, dPos, 9, 0.02)).toBe(false);
+    const pBack = new THREE.Vector3(9.5, yLo + 0.35, 9.5), dBack = new THREE.Vector3(-1, 0, -1);
+    expect(terrainClears(pBack, dBack, 4, 0.02)).toBe(true);
+    expect(field.clears(pBack, dBack, 4, 0.02)).toBe(false);
+    // Negative coordinates: horizontal span from (-10, y, -10) to (-1, y, -1) clears soil everywhere and hits stone at (-10, -10)
+    const pNeg = new THREE.Vector3(-10, yNeg + 0.35, -10), dNeg = new THREE.Vector3(1, 0, 1);
+    expect(terrainClears(pNeg, dNeg, 9, 0.02)).toBe(true);
+    expect(field.clears(pNeg, dNeg, 9, 0.02)).toBe(false);
 
-    // Zero-length tube strictly in bucket (1, 1) reaching sHi in bucket (2, 2) solely via margin = gap = 1.65
-    expect(field.clears(new THREE.Vector3(7.9, y9 + 0.05, 7.9), new THREE.Vector3(0, 1, 0), 0, 1.65)).toBe(false);
-    // Zero-length tube strictly in bucket (2, 2) reaching sLo in bucket (1, 1) solely via margin = gap = 1.65
-    expect(field.clears(new THREE.Vector3(8.1, y6 + 0.05, 8.1), new THREE.Vector3(0, 1, 0), 0, 1.65)).toBe(false);
+    // Zero-length tubes reaching sHi in bucket (2, 2) solely via margin = gap = 2.1 along +x (from x=7.9) and +z (from z=7.9)
+    const pMaxX = new THREE.Vector3(7.9, terrainHeight(7.9, 10) + 2.1 + 0.02, 10);
+    expect(terrainClears(pMaxX, up, 0, 2.1)).toBe(true);
+    expect(field.clears(pMaxX, up, 0, 2.1)).toBe(false);
+    const pMaxZ = new THREE.Vector3(10, terrainHeight(10, 7.9) + 2.1 + 0.02, 7.9);
+    expect(terrainClears(pMaxZ, up, 0, 2.1)).toBe(true);
+    expect(field.clears(pMaxZ, up, 0, 2.1)).toBe(false);
+
+    // Zero-length tubes reaching sLo in bucket (1, 1) solely via margin = gap = 2.1 along -x (from x=8.1) and -z (from z=8.1)
+    const pMinX = new THREE.Vector3(8.1, terrainHeight(8.1, 6) + 2.1 + 0.02, 6);
+    expect(terrainClears(pMinX, up, 0, 2.1)).toBe(true);
+    expect(field.clears(pMinX, up, 0, 2.1)).toBe(false);
+    const pMinZ = new THREE.Vector3(6, terrainHeight(6, 8.1) + 2.1 + 0.02, 8.1);
+    expect(terrainClears(pMinZ, up, 0, 2.1)).toBe(true);
+    expect(field.clears(pMinZ, up, 0, 2.1)).toBe(false);
   });
 
   test("within respects bucket bounds, circular disc vs box corners, deduplication, and 1-cell bentWithin borders", () => {

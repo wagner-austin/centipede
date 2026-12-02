@@ -134,6 +134,23 @@ test("non-unit resolution, static far-edge overlap, negative-rate entry, asymmet
   expect(gridClearsTube(asymB, new THREE.Vector3(0.5, 0.596, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(false);
   expect(gridClearsTube(asymB, new THREE.Vector3(0.5, 0.597, 0.5), new THREE.Vector3(1, 0.2, 1), 1, 0.1)).toBe(true);
 
+  // Concave-down clearance (A < 0) where f0 > 0, fm > 0, and f1 < 0: the vertex is a maximum, so f1 < 0 must catch it.
+  // For square(1, 0, 0, 1), h(u, u) = 1 - 2u + 2u^2: from u=0.25 (h=0.625) to u=1 (h=1) at y=0.7, f0=+0.075, fm=+0.16875, f1=-0.3.
+  expect(gridClearsTube(square(1, 0, 0, 1), new THREE.Vector3(0.75, 0.7, 0.75), new THREE.Vector3(0.75, 0, 0.75), 1, 0)).toBe(false);
+
+  // Coarse grid (res = 2 > 1) catches / g.res mutated to * g.res in i0 and j0.
+  const coarseHeights = new Float64Array(25).fill(0);
+  for (const [ci, cj] of [[2, 2], [3, 2], [2, 3], [3, 3]] as const) coarseHeights[cj * 5 + ci] = 2;
+  const coarse: Grid = { heights: coarseHeights, ox: 0, oz: 0, n: 5, res: 2 };
+  expect(gridClearsTube(coarse, new THREE.Vector3(5.5, 1.0, 5.5), new THREE.Vector3(0, 1, 0), 0, 0.1)).toBe(false);
+
+  // Partial cell (1, 1) at flat height 2 bordered by full flat-0 cells on j = 2 catches Math.min(p.z, ez) - gap -> + gap in j0.
+  const stepZ = new Float64Array(25).fill(0);
+  stepZ[1 * 5 + 1] = 2;
+  stepZ[1 * 5 + 2] = NONE;
+  const stepGrid: Grid = { heights: stepZ, ox: 0, oz: 0, n: 5, res: 1 };
+  expect(gridClearsTube(stepGrid, new THREE.Vector3(2.0, 1.0, 2.6), new THREE.Vector3(0, 1, 0), 0, 0.15)).toBe(false);
+
   // Empty cell contributes nothing even when the segment passes below NONE.
   expect(gridClearsTube(square(NONE, NONE, NONE, NONE), new THREE.Vector3(1, NONE - 10, 1), new THREE.Vector3(0, 1, 0), 1, 0.1)).toBe(true);
 

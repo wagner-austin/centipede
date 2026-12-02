@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { NONE, sample } from "../src/grid.js";
-import { castGrid, newGridHit, type Grid } from "../src/grid-cast.js";
+import { castGrid, firstRoot, newGridHit, type Grid } from "../src/grid-cast.js";
 import { seededRandom } from "../src/world/random.js";
 import { near, ray } from "./cast-fixtures.js";
 
@@ -86,11 +86,19 @@ describe("through an upright side", () => {
   });
 
   test("diagonal entry into a multi-cell grid picks the right starting row and steps x before z on an interior corner tie", () => {
-    // 3x3 grid: row j=0 (z in 0.5..1.5) slopes 0..2, row j=1 (z in 1.5..2.5) is flat 2
-    const rows: Grid = { heights: Float64Array.of(0, 0, 0, 2, 2, 2, 2, 2, 2), ox: 0, oz: 0, n: 3, res: 1 };
-    // Ray from (-0.5, 1, 0.7) along (1, 0, 1): enters x = 0.5 at t0 = 1 where z = 1.7 -> fz = 1.2 (row j = 1, height 2)
-    // Whereas fz0 - gz * t0 = 0.2 - 1 = -0.8 clamps to row j = 0 (height 0 at z = 0.7).
-    const diag = castGrid(rows, ray(-0.5, 1, 0.7, 1, 0, 1), 10, newGridHit());
+    // 4x4 grid: rows j=0..1 are flat 0 (cell (0,0) is flat 0 even if extrapolated), rows j=2..3 are flat 2
+    const rows: Grid = {
+      heights: Float64Array.of(
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+        2, 2, 2, 2,
+        2, 2, 2, 2,
+      ),
+      ox: 0, oz: 0, n: 4, res: 1,
+    };
+    // Ray from (-0.5, 1, 1.7) along (1, 0, 1): enters x = 0.5 at t0 = 1 where z = 2.7 -> fz = 2.2 (row j = 2, height 2)
+    // Whereas fz0 - gz * t0 = 1.2 - 1 = 0.2 picks row j = 0 (flat height 0 everywhere) and fails to hit at t = 1.
+    const diag = castGrid(rows, ray(-0.5, 1, 1.7, 1, 0, 1), 10, newGridHit());
     expect(diag.t).toBeCloseTo(1, 12);
     expect([diag.nx, diag.ny, diag.nz]).toStrictEqual([-1, 0, 0]);
 
@@ -121,6 +129,8 @@ describe("across a cell at a slant", () => {
     expect(zeroSlope.t).toBe(Math.sqrt(12) / 6);
     // c1 > 0, c2 > 0, disc > 0 (both roots negative): enters nothing
     expect(castGrid(square(0, 1, 1, 0), ray(0.5, 1, 0.5, 1, 5, 1), 1, newGridHit()).t).toBe(Infinity);
+    // c1 > 0, c2 === 0 returns +Infinity (never -Infinity)
+    expect(firstRoot(1, 1, 0, 10)).toBe(Infinity);
   });
 
   test("over generated grids and rays, the entry is on the sampled surface and every point before it over it", () => {
