@@ -10,6 +10,7 @@ import { writeUltimate } from "../../src/feelers.js";
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { writeBody } from "../../src/skeleton.js";
+import { ORIGIN_START } from "../../src/start.js";
 import { at } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
@@ -47,7 +48,7 @@ describe("a frame of the centipede's life", () => {
 
   test("ends with the plates, the flank and the ultimate legs drawn where the body and its clock now are", () => {
     const g = makeGame(), model = buildModel(new THREE.Scene());
-    const bug = new Centipede(model, g.world.ground, g.world.rocks);
+    const bug = new Centipede(model, g.world.ground, g.world.rocks, ORIGIN_START);
     bug.steer.auto = true;
     for (let k = 0; k < 30; k++) bug.update(1 / 60);
     const read = (): number[] => [
