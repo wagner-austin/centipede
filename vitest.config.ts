@@ -38,7 +38,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     coverage: {
-      provider: "v8",
+      provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },

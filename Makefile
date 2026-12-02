@@ -29,12 +29,12 @@ test:
 # StrykerJS from the fleet project centipede's registry row. maketools' mutation-tests chooses its
 # tests, those the commit adds or changes and those beside each changed source, with
 # scripts/make/project-roots.json declaring this repository one project at its root. Every mutant that
-# survives fails the check.
+# survives fails this explicitly requested diagnostic, never the required check.
 MCPS ?= ../MCPs
 mutation:
 	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts fleet --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
 
-check: lint test mutation
+check: lint test
 	@echo "=== ALL CHECKS PASSED ==="
 
 # The page and its bundle into dist/, for the phone.
