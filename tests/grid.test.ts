@@ -9,7 +9,7 @@
  * height's own rate of change, running on where the nearest centre changes.
  */
 import { describe, expect, test } from "vitest";
-import { blur, dilate, rasterTop, sample, slopeLimit, spline, type FieldSlope } from "../src/grid.js";
+import { blur, dilate, maxPyramid, pyramidMax, rasterTop, sample, slopeLimit, spline, type FieldSlope } from "../src/grid.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -290,5 +290,21 @@ describe("spline", () => {
       }
     }
     expect(edges).toBe(80);
+  });
+});
+
+describe("pyramidMax", () => {
+  test("returns 0 when the clamped index range is empty along either axis, and bounds non-empty ranges", () => {
+    const n = 5;
+    const grid = Float64Array.from({ length: n * n }, (_, k) => k + 1);
+    const levels = maxPyramid(grid, n);
+    // empty along i (li > hi) and empty along j (lj > hj)
+    expect(pyramidMax(levels, n, -4, 0, -1, 2)).toBe(0);
+    expect(pyramidMax(levels, n, 3, 0, 1, 2)).toBe(0);
+    expect(pyramidMax(levels, n, 0, n, 2, n + 2)).toBe(0);
+    expect(pyramidMax(levels, n, 0, 3, 2, 1)).toBe(0);
+    // non-empty subrange bounds every cell inside it
+    expect(pyramidMax(levels, n, 1, 1, 2, 2)).toBeGreaterThanOrEqual(13);
+    expect(pyramidMax(levels, n, 0, 0, n - 1, n - 1)).toBe(25);
   });
 });

@@ -65,6 +65,13 @@ describe("a stone's nonzero support", () => {
     expect(field.fallWithin(null, 0, 0, 0.5)).toBe(TERRAIN_BEND);
     expect(field.riseWithin(s, 0, 0, 0.5)).toBeGreaterThan(TERRAIN_BEND);
     expect(field.fallWithin(s, 0, 0, 0.5)).toBeGreaterThan(TERRAIN_BEND);
+
+    // partAt(null, x, z, out) returns the bare soil height and slope
+    const soil = field.partAt(null, 1.5, -2.5, { y: 0, sx: 0, sz: 0 });
+    expect(soil.y).toBeCloseTo(terrainHeight(1.5, -2.5), 12);
+    const e = 1e-6;
+    expect(soil.sx).toBeCloseTo((terrainHeight(1.5 + e, -2.5) - terrainHeight(1.5 - e, -2.5)) / (2 * e), 6);
+    expect(soil.sz).toBeCloseTo((terrainHeight(1.5, -2.5 + e) - terrainHeight(1.5, -2.5 - e)) / (2 * e), 6);
   });
 
   test("castTop returns the nearest hit across multiple stones and Infinity on a miss", () => {
