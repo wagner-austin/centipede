@@ -90,7 +90,7 @@ describe("butterfly wall clearance", () => {
     expect(maxAbove).toBeGreaterThan(0.95);
     expect(maxAbove).toBeLessThanOrEqual(1.15 + 1e-9);
 
-    // cycle many ground rests (no tufts built): every restSpot stays >= WALL_BERTH off wall at surface + 0.02
+    // cycle many ground rests (no tufts built): every restSpot stays near home, >= WALL_BERTH off wall, at surface + 0.02
     let restPushed = 0, maxRestZ = 0;
     for (let k = 0; k < 40; k++) {
       b.state = Flight.Roam;
@@ -98,6 +98,7 @@ describe("butterfly wall clearance", () => {
       b.goalTimer = 10;
       b.update(0.01);
       expect(b.state).toBe(Flight.RestLand);
+      expect(Math.hypot(b.restSpot.x - home.x, b.restSpot.z - home.z)).toBeLessThanOrEqual(2 + WALL_BERTH + 1e-6);
       const w = layout.wall(b.restSpot.x, b.restSpot.z, true, hit);
       expect(w.dist).toBeGreaterThanOrEqual(WALL_BERTH - 1e-6);
       if (w.dist < WALL_BERTH + 1e-4) restPushed++;
