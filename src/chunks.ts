@@ -167,7 +167,7 @@ export class ChunkField {
       const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
       const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
       const rMax = rockEnvelope(geo, 8).rMax;
-      return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax, height) };
+      return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax) };
     });
     this.seedlings = seedlingModels(8);
     this.grass = grassMaterial();
