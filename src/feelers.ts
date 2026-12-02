@@ -37,14 +37,20 @@ export const BARK_REACH = GRID_RES * SCALE.hi * METRE;
  * Keep a point clear by gap: slid off a wall (bark too tall or steep to stand on, which no feeler
  * reaches over), lifted over the ground (soil, stone or walkable bark) and any of the rocks, then
  * moved out along the bark's own way out of any bark the grid missed, read from the trees' meshes.
+ *
+ * Args:
+ *   ground (Ground): soil, stones and trees.
+ *   rocks (readonly Obstacle[]): nearby boulders.
+ *   p (THREE.Vector3): point to keep clear, modified in place.
+ *   gap (number): minimum clearance from walls, ground, rocks and bark.
  */
-function clear(ground: Ground, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
+export function clearFeeler(ground: Ground, rocks: readonly Obstacle[], p: THREE.Vector3, gap: number): void {
   const w = ground.trees.wall(p.x, p.z, true, _hit);
   if (w.dist < gap) { p.x += w.nx * (gap - w.dist); p.z += w.nz * (gap - w.dist); }
   p.y = Math.max(p.y, ground.surface(p.x, p.z) + gap, ...rocks.map(r => rockTopAt(r, p.x, p.z) + gap));
   const b = ground.trees.woodNearest(p.x, p.y, p.z, BARK_REACH, _bark);
-  if (b.gap !== Infinity) {
-    const out = Math.max(0, gap - b.gap);
+  if (b.gap < gap) {
+    const out = gap - b.gap;
     p.x += b.nx * out; p.y += b.ny * out; p.z += b.nz * out;
   }
 }
@@ -98,7 +104,7 @@ export function writeAntennae(a: AntennaState): void {
       const len = ANT_BASE * Math.pow(ANT_TAPER, k);
       _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(a.headQuat);
       _n.copy(_p).addScaledVector(_d, len);
-      clear(a.body.ground, rocks, _n, 0.01);
+      clearFeeler(a.body.ground, rocks, _n, 0.01);
       setBone(a.mesh, sIdx * ANTENNA_ARTICLES + k, _p, _n, ANT_THICK * Math.pow(0.962, k));
       if (k % POINT_EVERY === POINT_EVERY - 1) at(a.points, (sIdx * ANTENNA_ARTICLES + k - POINT_EVERY + 1) / POINT_EVERY).copy(_n);
       _p.copy(_n);
@@ -133,7 +139,7 @@ export function writeUltimate(mesh: THREE.InstancedMesh, body: Body, t: number):
       const len = ULT_BASE * Math.pow(ULT_TAPER, k);
       _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(q);
       _n.copy(_p).addScaledVector(_d, len);
-      clear(body.ground, rocks, _n, 0.012);
+      clearFeeler(body.ground, rocks, _n, 0.012);
       setBone(mesh, sIdx * ULTIMATE_ARTICLES + k, _p, _n, ULT_THICK * Math.pow(0.95, k));
       _p.copy(_n);
       yaw += side * 0.004 + 0.03 * Math.sin(t * 2.2 - k * 0.25 + side);
