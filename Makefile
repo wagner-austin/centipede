@@ -39,7 +39,7 @@ mutation:
 	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts fleet --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
 
 check:
-	$(MCPS)/packages/maketools/scripts/run.py check-budget
+	python3 $(MCPS)/packages/maketools/scripts/run.py check-budget
 	@echo "=== ALL CHECKS PASSED ==="
 
 _check-unbudgeted: lint test
