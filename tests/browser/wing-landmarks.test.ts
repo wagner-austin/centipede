@@ -83,7 +83,7 @@ test("dorsal species patterns paint their diagnostic polygons, bands, margins, a
   expect(near(painted, 0.6, 0.21, "#f6efe4", 2, 10)).toBe(true);
 
   const swallowtail = surfaceData(SpeciesId.Swallowtail, WingSurface.Upper);
-  expect(near(swallowtail, 0.29, 0.22, "#16120c", 2, 8)).toBe(true);
+  expect(near(swallowtail, 0.49, 0.24, "#16120c", 1, 4)).toBe(true);
 
   const buckeye = surfaceData(SpeciesId.Buckeye, WingSurface.Upper);
   expect(near(buckeye, 0.66, 0.2, "#ece2cc", 2, 10)).toBe(true);
@@ -150,24 +150,25 @@ test("monarch, white, painted, admiral, and swallowtail undersides match their d
   expect(near(admiral, 0.7, 0.81, "#453d33", 3, 10)).toBe(true);
 
   const swallowtail = surfaceData(SpeciesId.Swallowtail, WingSurface.Lower);
-  expect(near(swallowtail, 0.29, 0.22, "#16120c", 2, 8)).toBe(true);
-  expect(near(swallowtail, 0.45, 0.78, "#302b25", 2, 10)).toBe(true);
+  expect(near(swallowtail, 0.49, 0.24, "#16120c", 1, 4)).toBe(true);
+  expect(near(swallowtail, 0.28, 0.76, "#302b25", 1, 6)).toBe(true);
   expect(near(swallowtail, 0.34, 0.76, "#df8b40", 2, 10)).toBe(true);
   expect(near(swallowtail, 0.36, 0.7, "#6a91b2", 2, 12)).toBe(true);
   // Thin golden-brown vein (#958353) on yellow forewing ground: darker than ground, never black.
   expect(anyNear(swallowtail, 0.51, 0.3675, 2, r => r <= 190)).toBe(true);
   expect(anyNear(swallowtail, 0.51, 0.3675, 2, r => r < 110)).toBe(false);
   expect(near(swallowtail, 0.88, 0.27, "#332e24", 3, 10)).toBe(true);
+  // Inset yellow margin spots (#ecda85) sit inside the dark leading-edge border (#332e24).
   let swSpots = 0;
   const tf = OUTLINES.tailed.fore;
-  const tf2 = held(tf[2], 2, tf.length), tf3 = held(tf[3], 3, tf.length), tf4 = held(tf[4], 4, tf.length);
-  for (let s = 1; s < 50; s++) {
+  const tf0 = held(tf[0], 0, tf.length), tf1 = held(tf[1], 1, tf.length), tf2 = held(tf[2], 2, tf.length);
+  for (let s = 15; s < 45; s++) {
     const t = s / 50;
-    const u = (1 - t) * (1 - t) * tf2[0] + 2 * t * (1 - t) * tf3[0] + t * t * tf4[0];
-    const v = (1 - t) * (1 - t) * tf2[1] + 2 * t * (1 - t) * tf3[1] + t * t * tf4[1];
-    if (nearPx(swallowtail, cx + 0.9 * (u * W - cx), cy + 0.9 * (v * H - cy), "#ecda85", 1, 20)) swSpots++;
+    const u = (1 - t) * (1 - t) * tf0[0] + 2 * t * (1 - t) * tf1[0] + t * t * tf2[0];
+    const v = (1 - t) * (1 - t) * tf0[1] + 2 * t * (1 - t) * tf1[1] + t * t * tf2[1];
+    if (nearPx(swallowtail, cx + 0.9 * (u * W - cx), cy + 0.9 * (v * H - cy), "#ecda85", 1, 16)) swSpots++;
   }
-  expect(swSpots).toBeGreaterThan(3);
+  expect(swSpots).toBeGreaterThan(2);
 });
 
 test("buckeye, zebra, morpho, and sulphur undersides match their bands, eyespots, and margins", () => {
@@ -234,7 +235,8 @@ test("gulf, cloak, malachite, and birdwing undersides match their patches, tilt,
   const malachite = surfaceData(SpeciesId.Malachite, WingSurface.Lower);
   expect(near(malachite, 0.3, 0.3, "#b6d88c", 2, 10)).toBe(true);
   expect(near(malachite, 0.32, 0.62, "#b6d88c", 2, 10)).toBe(true);
-  expect(near(malachite, 0.915, 0.29, "#b28c55", 3, 10)).toBe(true);
+  expect(near(malachite, 0.922, 0.287, "#b28c55", 1, 8)).toBe(true);
+  expect(anyNear(malachite, 0.922, 0.287, 1, r => r < 60)).toBe(false);
 
   const birdwing = surfaceData(SpeciesId.Birdwing, WingSurface.Lower);
   const blueVein = (r: number, _g: number, b: number): boolean => b > 105 && b > r + 35;
