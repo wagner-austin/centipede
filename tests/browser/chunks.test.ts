@@ -5,15 +5,17 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { CHUNK, ChunkField, START_STONES } from "../../src/chunks.js";
+import { CHUNK, ChunkField, START_STONES, STONE_TREE_GAP, TUFT_TREE_GAP } from "../../src/chunks.js";
+import { GRAVEL_FAR, fadeGravel } from "../../src/gravel-detail.js";
 import { Ground } from "../../src/ground.js";
 import { ROUTES } from "../../src/routes.js";
 import { ORIGIN_START, fromStart, startGap } from "../../src/start.js";
 import { CLEARANCE, WALL_CLEARANCE } from "../../src/steering.js";
 import { TreeLayout, placeTrees } from "../../src/tree-layout.js";
-import { newWallHit } from "../../src/tree-shape.js";
+import { METRE, newWallHit, standTree } from "../../src/tree-shape.js";
 import { fnv1a32 } from "../../src/world/hash.js";
 import { seededRandom } from "../../src/world/random.js";
+import { box, ramp } from "../tree-fixtures.js";
 
 /** The ground of the world drawn from `seed`, its trees included, as the game builds it. */
 const worldGround = (seed: number): Ground => new Ground(new TreeLayout(placeTrees(seed, ORIGIN_START)));
@@ -72,7 +74,8 @@ describe("the chunks round the start", () => {
         // between it and the wall: its clearance and the wall's, and the 0.25 two boulders leave spare
         expect(steep).toBeGreaterThanOrEqual(o.r + CLEARANCE + WALL_CLEARANCE + 0.25 - 1e-9);
         expect(ground.trees.wall(x, z, false, hit).dist).toBeGreaterThanOrEqual(o.r + GAP / 2 - 1e-9);
-        if (steep < o.r + CLEARANCE + WALL_CLEARANCE + 2) near++;
+        // closer than gap + clearance + WALL_CLEARANCE (proves wallGap = gap - clearance + WALL_CLEARANCE)
+        if (steep < o.r + CLEARANCE + WALL_CLEARANCE + 0.25 + 1.0) near++;
       }
     }
     // some stand close to that limit, so the rule is what holds them off
@@ -124,5 +127,95 @@ describe("the chunks round the start", () => {
     const layout = (f: ChunkField): number[] => f.plan(3, 4).obstacles.flatMap(o => [o.u, o.v, o.r]);
     expect(layout(a)).toStrictEqual(layout(a));
     expect(layout(a)).not.toStrictEqual(layout(b));
+  });
+
+  test("keeps open chunk counts in range, excludes stones and tufts from bark, counts walkable bark in freeShare, limits gravel and shifts solid stones", () => {
+    const hit = newWallHit();
+    // 1) Open chunks span expected boulder (3..5), seedling (2..4) and stone (8..12) counts, plus START_STONES
+    const openGround = new Ground(new TreeLayout([]));
+    const openField = new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, openGround, ORIGIN_START);
+    let maxRocks = 0, maxStems = 0, maxStones = 0;
+    for (let ci = 2; ci <= 8; ci++) for (let cj = 2; cj <= 6; cj++) {
+      const p = openField.plan(ci, cj);
+      maxRocks = Math.max(maxRocks, p.obstacles.filter(o => o.kind === "rock").length);
+      maxStems = Math.max(maxStems, p.seedlings.length);
+      maxStones = Math.max(maxStones, p.stones.length);
+    }
+    expect([maxRocks, maxStems, maxStones]).toStrictEqual([5, 4, 12]);
+    expect(openField.plan(0, 0).stones.length).toBeGreaterThanOrEqual(START_STONES.length + 8);
+
+    // 2) Walkable root inside chunk (2, 2): free < 1 (all bark counted), stones/tufts kept off bark,
+    //    and boulders allowed closer than r + wallGap and r + GAP * 2 while staying >= r + GAP / 2
+    const rootScale = 1.5, rk = rootScale * METRE;
+    const rootTrees = new TreeLayout([{ i: 0, j: 0, x: 50 + 2, y: 0, z: 50 + 12, shape: standTree(ramp(), rootScale, 0) }]);
+    const rootField = new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, new Ground(rootTrees), ORIGIN_START);
+    const rootPlan = rootField.plan(2, 2);
+    expect(rootPlan.free).toBeLessThan(1);
+    expect(rootPlan.free).toBeGreaterThan(0.2);
+    expect(rootPlan.stones.length).toBeGreaterThan(0);
+    expect(rootPlan.tufts.length).toBeGreaterThan(0);
+    for (const s of rootPlan.stones) expect(rootTrees.wall(rootPlan.ox + s.u, rootPlan.oz + s.v, false, hit).dist).toBeGreaterThanOrEqual(s.r + STONE_TREE_GAP - 1e-9);
+    for (const t of rootPlan.tufts) expect(rootTrees.wall(rootPlan.ox + t.x, rootPlan.oz + t.z, false, hit).dist).toBeGreaterThanOrEqual(t.r + TUFT_TREE_GAP - 1e-9);
+
+    // scan seeds on a low-root chunk to confirm boulders sit between r + GAP/2 and r + min(wallGap, GAP*2)
+    let nearRootRock = 0;
+    const wallGap = GAP - CLEARANCE + WALL_CLEARANCE;
+    for (let seed = 0; seed < 40 && nearRootRock === 0; seed++) {
+      const f = new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), seed, new Ground(rootTrees), ORIGIN_START);
+      for (const o of f.plan(2, 2).obstacles) {
+        const x = 50 + o.u, z = 50 + o.v;
+        const barkDist = rootTrees.wall(x, z, false, hit).dist;
+        const wallDist = rootTrees.wall(x, z, true, hit).dist;
+        expect(barkDist).toBeGreaterThanOrEqual(o.r + GAP / 2 - 1e-9);
+        if (barkDist < o.r + Math.min(wallGap, GAP * 2) - 0.05 && wallDist >= o.r + wallGap) nearRootRock++;
+      }
+    }
+    expect(nearRootRock).toBeGreaterThan(0);
+    // also confirm stone & tuft exclusion against a steep box trunk
+    const boxTrees = new TreeLayout([{ i: 0, j: 0, x: 50 + 4, y: 0, z: 50 + 4, shape: standTree(box(), 0.8, 0) }]);
+    const boxPlan = new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, new Ground(boxTrees), ORIGIN_START).plan(2, 2);
+    expect(boxPlan.stones.length).toBeGreaterThan(0);
+    expect(boxPlan.tufts.length).toBeGreaterThan(0);
+    for (const s of boxPlan.stones) expect(boxTrees.wall(boxPlan.ox + s.u, boxPlan.oz + s.v, false, hit).dist).toBeGreaterThanOrEqual(s.r + STONE_TREE_GAP - 1e-9);
+    for (const t of boxPlan.tufts) expect(boxTrees.wall(boxPlan.ox + t.x, boxPlan.oz + t.z, false, hit).dist).toBeGreaterThanOrEqual(t.r + TUFT_TREE_GAP - 1e-9);
+    expect(rk).toBeGreaterThan(0);
+
+    // 3) Built chunk wires limitGravel on its grit InstancedMesh and shifts solidified stones in ground.stones
+    const buildScene = new THREE.Scene();
+    const buildGround = new Ground(new TreeLayout([]));
+    const buildField = new ChunkField(buildScene, [], CLEARANCE, new THREE.Texture(), 0, buildGround, ORIGIN_START);
+    buildField.fill(0, 0);
+    const built = buildField.chunks.get("0,0");
+    if (!built) throw new Error("chunk 0,0 missing");
+    const grit = built.group.children.find(
+      (c): c is THREE.InstancedMesh => c instanceof THREE.InstancedMesh && c.material instanceof THREE.MeshStandardMaterial && c.material.onBeforeCompile === fadeGravel,
+    );
+    if (!grit) throw new Error("grit instanced mesh missing");
+    const fullCount = grit.count;
+    const farCam = new THREE.PerspectiveCamera();
+    farCam.position.set(CHUNK * 2 + GRAVEL_FAR + 50, 5, 0);
+    farCam.updateMatrixWorld(true);
+    built.group.updateMatrixWorld(true);
+    const emptyGeo = new THREE.BufferGeometry();
+    const emptyMat = new THREE.MeshBasicMaterial();
+    const renderer = new THREE.WebGLRenderer({ canvas: document.createElement("canvas") });
+    grit.onBeforeRender(renderer, buildScene, farCam, emptyGeo, emptyMat, built.group);
+    expect(grit.count).toBe(0);
+    farCam.position.set(1, 5, 1);
+    farCam.updateMatrixWorld(true);
+    grit.onBeforeRender(renderer, buildScene, farCam, emptyGeo, emptyMat, built.group);
+    expect(grit.count).toBe(fullCount);
+    emptyGeo.dispose();
+    emptyMat.dispose();
+    renderer.dispose();
+
+    // fill(0, 0) solidified chunk 0,0's stones; shift moves them inside ground.stones
+    const solid = built.stones.find(s => s.record !== null);
+    if (!solid) throw new Error("no solidified stone");
+    const sx = solid.x, sz = solid.z;
+    expect(buildGround.stones.stoneAt(sx, sz)).not.toBeNull();
+    buildField.shift(CHUNK, 0);
+    expect(buildGround.stones.stoneAt(sx, sz)).toBeNull();
+    expect(buildGround.stones.stoneAt(sx + CHUNK, sz)).not.toBeNull();
   });
 });
