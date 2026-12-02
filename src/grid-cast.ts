@@ -37,7 +37,7 @@ export interface Grid {
  * The least root in [lo, hi] of c0 + c1 s + c2 s^2, or Infinity: c0 >= 0 at s = 0, the ray over the
  * surface where the cell is entered.
  */
-function firstRoot(c0: number, c1: number, c2: number, hi: number): number {
+export function firstRoot(c0: number, c1: number, c2: number, hi: number): number {
   if (c0 <= 0) return 0;
   const root = Math.sqrt(c1 * c1 - 4 * c2 * c0);
   const s = c1 < 0 ? 2 * c0 / (root - c1) : c2 < 0 ? -(c1 + root) / (2 * c2) : Infinity;

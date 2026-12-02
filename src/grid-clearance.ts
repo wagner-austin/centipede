@@ -20,7 +20,6 @@ export function cellCuts(lo: number, hi: number, p: THREE.Vector3, d: THREE.Vect
   x: number, z: number, res: number): number[] {
   const cuts = [lo, hi];
   for (const [origin, rate, edge] of [[p.x, d.x, x], [p.z, d.z, z]] as const) {
-    if (rate === 0) continue;
     for (const target of [edge + gap, edge + res - gap]) {
       const t = (target - origin) / rate;
       if (t > lo && t < hi) cuts.push(t);
@@ -49,7 +48,7 @@ function cellClears(cell: GridCell, p: THREE.Vector3, d: THREE.Vector3, len: num
   if (lo > hi) return true;
   const cuts = cellCuts(lo, hi, p, d, gap, x, z, res);
   for (let k = 1; k < cuts.length; k++) {
-    const a = held(cuts[k - 1], k - 1, cuts.length), b = held(cuts[k], k, cuts.length);
+    const prev = k - 1, a = held(cuts[prev], prev, cuts.length), b = held(cuts[k], k, cuts.length);
     const m = (a + b) / 2;
     const ax = p.x + d.x * a, az = p.z + d.z * a;
     const bx = p.x + d.x * b, bz = p.z + d.z * b;
@@ -79,14 +78,15 @@ function cellClears(cell: GridCell, p: THREE.Vector3, d: THREE.Vector3, len: num
  */
 export function gridClearsTube(g: Grid, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
   const ex = p.x + d.x * len, ez = p.z + d.z * len;
-  const i0 = Math.max(0, Math.ceil((Math.min(p.x, ex) - gap - g.ox) / g.res - 0.5) - 1);
-  const j0 = Math.max(0, Math.ceil((Math.min(p.z, ez) - gap - g.oz) / g.res - 0.5) - 1);
-  const i1 = Math.min(g.n - 2, Math.floor((Math.max(p.x, ex) + gap - g.ox) / g.res - 0.5));
-  const j1 = Math.min(g.n - 2, Math.floor((Math.max(p.z, ez) + gap - g.oz) / g.res - 0.5));
+  const x0 = g.ox + 0.5 * g.res, z0 = g.oz + 0.5 * g.res;
+  const i0 = Math.max(0, Math.ceil((Math.min(p.x, ex) - gap - x0) / g.res) - 1);
+  const j0 = Math.max(0, Math.ceil((Math.min(p.z, ez) - gap - z0) / g.res) - 1);
+  const i1 = Math.min(g.n - 2, Math.floor((Math.max(p.x, ex) + gap - x0) / g.res));
+  const j1 = Math.min(g.n - 2, Math.floor((Math.max(p.z, ez) + gap - z0) / g.res));
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
     readGridCell(g.heights, g.n, i, j, _cell);
     if (_cell.top <= NONE) continue;
-    if (!cellClears(_cell, p, d, len, gap, g.ox + (i + 0.5) * g.res, g.oz + (j + 0.5) * g.res, g.res)) return false;
+    if (!cellClears(_cell, p, d, len, gap, x0 + i * g.res, z0 + j * g.res, g.res)) return false;
   }
   return true;
 }
