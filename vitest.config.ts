@@ -15,6 +15,8 @@ if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
 }
 
 const assetTests = ["tests/tree-trunks.test.ts"];
+// The entry module owns page-lifetime listeners; its test requires a fresh document.
+const lifecycleTests = ["tests/browser/main.test.ts"];
 const walkTests = [
   "tests/browser/foothold-walks-*.test.ts", "tests/browser/reported-path.test.ts",
   "tests/browser/frame-cost.test.ts", "tests/browser/tree-contact.test.ts", "tests/browser/tree-world.test.ts",
@@ -89,10 +91,14 @@ export default defineConfig({
           isolate: false,
           setupFiles: ["tests/boot/_browser-setup.ts"],
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
-          exclude: walkTests,
+          exclude: [...walkTests, ...lifecycleTests],
           fileParallelism: true,
           browser: chromium(),
         },
+      },
+      {
+        extends: true,
+        test: { name: "browser-lifecycle", include: lifecycleTests, setupFiles: ["tests/boot/_browser-setup.ts"], browser: chromium() },
       },
       {
         extends: true,
