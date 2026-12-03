@@ -9,8 +9,9 @@ import { Body } from "../src/body.js";
 import { ANTENNA_ARTICLES, SEGMENTS, ULTIMATE_ARTICLES } from "../src/dimensions.js";
 import { restOnBark } from "../src/feeler-bark.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../src/feeler-motion.js";
-import { ANTENNA_POINTS, settleFeelers, writeAntennae, writeUltimate } from "../src/feelers.js";
+import { ANTENNA_POINTS, CLEAR_MARGIN, settleFeelers, ultimateRadius, writeAntennae, writeUltimate } from "../src/feelers.js";
 import { Ground } from "../src/ground.js";
+import type { Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, buildScan, newWallHit, standTree } from "../src/tree-shape.js";
@@ -163,8 +164,19 @@ describe("feeler clearance", () => {
     }
     // also confirm ultimate legs lift over a rock directly behind the tail
     const openGround = new Ground(openTrees());
-    const rockBehind = { kind: "rock" as const, x: 0, z: -Math.abs(tailLen) - 1.5, y: 0, r: 2, env: new Float32Array(8).fill(3) };
-    const bodyRock = new Body(openGround, [rockBehind], ORIGIN_START);
+    const rocks: Obstacle[] = [];
+    const bodyRock = new Body(openGround, rocks, ORIGIN_START), tail = bodyRock.seg(SEGMENTS - 1);
+    const rockBehind: Obstacle = { kind: "rock", x: tail.x, z: tail.z - 2 - 0.25, y: 0, r: 2, env: new Float32Array(8).fill(3) };
+    expect(Math.hypot(tail.x - rockBehind.x, tail.z - rockBehind.z) - rockBehind.r).toBeCloseTo(0.25, 12);
+    // Claim 1b0ba2a3: the fixed sockets must start outside the boulder. Read their actual
+    // positions from the unobstructed articles, including the tail frame's rotation and offset.
+    writeUltimate(ultMesh, bodyRock, settled(bodyRock));
+    for (const k of [0, ULTIMATE_ARTICLES]) {
+      ultMesh.getMatrixAt(k, m);
+      pos.setFromMatrixPosition(m);
+      expect(Math.hypot(pos.x - rockBehind.x, pos.z - rockBehind.z) - rockBehind.r).toBeGreaterThan(ultimateRadius(0) + CLEAR_MARGIN);
+    }
+    rocks.push(rockBehind);
     writeUltimate(ultMesh, bodyRock, settled(bodyRock));
     let maxY = -Infinity;
     for (let k = 0; k < ULTIMATE_ARTICLES * 2; k++) {
