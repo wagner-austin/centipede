@@ -58,8 +58,8 @@ function distance(p: V, a: V, b: V, c: V): number {
   return Math.min(edge(a, b), edge(b, c), edge(c, a));
 }
 
-/** Which of the rule's two economies a reference run keeps: the stop at a cube past the nearest, and the spheres. */
-interface Economies { stop: boolean; spheres: boolean }
+/** Independent economies: stopping past the nearest cube, bounding spheres, and unique triangles. */
+interface Economies { stop: boolean; spheres: boolean; deduplicate: boolean }
 
 /** The work the rule asks at scan point p within reach r (scan metres), and the nearest distance it finds. */
 function rule(m: ScanModel, p: V, r: number, keep: Economies): { cubes: number; read: number; measured: number; nearest: number } {
@@ -77,10 +77,13 @@ function rule(m: ScanModel, p: V, r: number, keep: Economies): { cubes: number; 
   // nearest first; of cubes as near, in the order they were looked up (a stable sort)
   cubes.sort((a, b) => a.d - b.d);
   let best = r;
+  const seen = new Set<number>();
   for (const { d, slot } of cubes) {
     if (keep.stop && d > best) break;
     out.read++;
     for (const t of m.hash.items.subarray(held(m.hash.start[slot], slot, m.hash.start.length), held(m.hash.end[slot], slot, m.hash.end.length))) {
+      if (keep.deduplicate && seen.has(t)) continue;
+      seen.add(t);
       const S = m.spheres, x = t * 4, y = x + 1, z = x + 2, r = x + 3;
       const centre = v3(held(S[x], x, S.length), held(S[y], y, S.length), held(S[z], z, S.length));
       if (keep.spheres && len(sub(p, centre)) - held(S[r], r, S.length) > best) continue;
@@ -96,11 +99,11 @@ describe("a bark search's work", () => {
   // the tube's scan, built afresh for each case (tests/tree-fixtures.ts says why)
   let scan: ScanModel, s: TreeShape;
   beforeEach(() => { scan = buildScan("tube", rippledTube()); s = standTree(scan, 1, 0); });
-  const both = { stop: true, spheres: true };
+  const both = { stop: true, spheres: true, deduplicate: false };
 
   test("is the rule's, cube for cube and triangle for triangle, round a trunk's bark at every reach, each economy saving work", () => {
     const rng = seededRandom(83), p = scan.mesh.positions, reaches = [Infinity, 0.004, 0.012, 0.03];
-    let found = 0, unstopped = 0, sphereless = 0;
+    let found = 0, unstopped = 0, sphereless = 0, saved = 0;
     for (let q = 0; q < 600; q++) {
       // within 2 cm of a vertex of the mesh (scan metres), at a reach from a hair to past the hash's
       const v = Math.floor(rng() * (p.length / 3)) * 3, off = (): number => (rng() - 0.5) * 0.04;
@@ -108,16 +111,22 @@ describe("a bark search's work", () => {
       const pt = v3(held(p[v], v, p.length) + off(), held(p[vy], vy, p.length) + off(), held(p[vz], vz, p.length) + off());
       const reach = held(reaches[which], which, reaches.length), r = Math.min(reach, HASH_CELL);
       const got = barkNearest(s, pt.x * METRE, pt.y * METRE, pt.z * METRE, reach * METRE, null, newBarkHit()), want = rule(scan, pt, r, both);
-      expect([got.cubes, got.read, got.measured]).toStrictEqual([want.cubes, want.read, want.measured]);
+      // Upheld claim0aee517d: keep the old work baseline and independently count unique triangles.
+      const unique = rule(scan, pt, r, { ...both, deduplicate: true });
+      expect([got.cubes, got.read, got.measured]).toStrictEqual([unique.cubes, unique.read, unique.measured]);
+      expect([unique.cubes, unique.read, unique.nearest]).toStrictEqual([want.cubes, want.read, want.nearest]);
+      expect(unique.measured).toBeLessThanOrEqual(want.measured);
+      saved += want.measured - unique.measured;
       if (want.nearest === Infinity) expect(got.gap).toBe(Infinity);
       else { expect(Math.abs(got.gap) / METRE).toBeCloseTo(want.nearest, 9); found++; }
-      if (rule(scan, pt, r, { stop: false, spheres: true }).read > want.read) unstopped++;
-      if (rule(scan, pt, r, { stop: true, spheres: false }).measured > want.measured) sphereless++;
+      if (rule(scan, pt, r, { ...both, stop: false }).read > want.read) unstopped++;
+      if (rule(scan, pt, r, { ...both, spheres: false }).measured > want.measured) sphereless++;
     }
     expect(found).toBeGreaterThan(300);
     // without the stop more cubes are read, and without the spheres more triangles measured, at most points
     expect(unstopped).toBeGreaterThan(300);
     expect(sphereless).toBeGreaterThan(300);
+    expect(saved).toBeGreaterThan(0);
   });
 
   test("bounds each triangle by the mean of its corners and the farthest of them, over generated triangles", () => {
