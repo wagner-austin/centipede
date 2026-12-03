@@ -6,6 +6,12 @@ import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
 import { cameraPointer } from "./tests/boot/_camera-pointer-command.js";
 import { ASSETS_INCLUDE } from "./vite.config.js";
 
+// The fleet owns concurrency and books memory for this exact worker grant.
+const maxWorkers = Number(process.env["CORVIS_TEST_MAX_WORKERS"]);
+if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
+  throw new Error("CORVIS_TEST_MAX_WORKERS must be the fleet's positive integer worker grant");
+}
+
 /**
  * The Chromium every browser test runs in: headless, through Playwright, on the machine's GPU with the
  * flags slime's lifted ``scripts/chromium-launch.ts`` holds for the platform, at the phone's viewport.
@@ -37,7 +43,7 @@ export default defineConfig({
   test: {
     testTimeout: 120_000,
     hookTimeout: 120_000,
-    maxWorkers: 4,
+    maxWorkers,
     bail: 1,
     coverage: {
       provider: "istanbul",
