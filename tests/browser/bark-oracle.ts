@@ -25,21 +25,27 @@ interface Tri { readonly a: THREE.Vector3; readonly b: THREE.Vector3; readonly c
 /** A cell's own number: each index offset into [0, 8192), so no two cells within 8000 units of the origin share one. */
 const key = (i: number, j: number, k: number): number => ((i + 4096) * 8192 + (j + 4096)) * 8192 + (k + 4096);
 
+// Closest-point queries are synchronous; their temporaries never escape into the stored triangles.
+const ab = new THREE.Vector3(), ac = new THREE.Vector3(), ap = new THREE.Vector3();
+const bp = new THREE.Vector3(), cp = new THREE.Vector3(), bc = new THREE.Vector3();
+
 /** The point of triangle abc nearest p (Ericson, Real-Time Collision Detection, 5.1.5), written to out. */
 export function closestOnTriangle(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const ab = new THREE.Vector3().subVectors(b, a), ac = new THREE.Vector3().subVectors(c, a), ap = new THREE.Vector3().subVectors(p, a);
+  ab.subVectors(b, a); ac.subVectors(c, a); ap.subVectors(p, a);
   const d1 = ab.dot(ap), d2 = ac.dot(ap);
   if (d1 <= 0 && d2 <= 0) return out.copy(a);
-  const bp = new THREE.Vector3().subVectors(p, b), d3 = ab.dot(bp), d4 = ac.dot(bp);
+  bp.subVectors(p, b);
+  const d3 = ab.dot(bp), d4 = ac.dot(bp);
   if (d3 >= 0 && d4 <= d3) return out.copy(b);
   const vc = d1 * d4 - d3 * d2;
   if (vc <= 0 && d1 >= 0 && d3 <= 0) return out.copy(a).addScaledVector(ab, d1 / (d1 - d3));
-  const cp = new THREE.Vector3().subVectors(p, c), d5 = ab.dot(cp), d6 = ac.dot(cp);
+  cp.subVectors(p, c);
+  const d5 = ab.dot(cp), d6 = ac.dot(cp);
   if (d6 >= 0 && d5 <= d6) return out.copy(c);
   const vb = d5 * d2 - d1 * d6;
   if (vb <= 0 && d2 >= 0 && d6 <= 0) return out.copy(a).addScaledVector(ac, d2 / (d2 - d6));
   const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return out.copy(b).addScaledVector(new THREE.Vector3().subVectors(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return out.copy(b).addScaledVector(bc.subVectors(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
   const denom = 1 / (va + vb + vc);
   return out.copy(a).addScaledVector(ab, vb * denom).addScaledVector(ac, vc * denom);
 }
@@ -49,6 +55,7 @@ export interface Nearest { readonly solid: string; readonly distance: number; re
 
 export class BarkOracle {
   private readonly cells = new Map<number, Tri[]>();
+  private readonly neighborhoods = new Map<number, readonly Tri[]>();
   private readonly read = new Set<THREE.Mesh>();
   triangles = 0;
 
@@ -57,6 +64,7 @@ export class BarkOracle {
     for (const mesh of meshes) {
       if (this.read.has(mesh)) continue;
       this.read.add(mesh);
+      this.neighborhoods.clear();
       mesh.updateWorldMatrix(true, false);
       const pos = mesh.geometry.getAttribute("position"), idx = mesh.geometry.getIndex();
       if (idx === null) throw new Error(`BARK_MESH_UNINDEXED: ${mesh.name}`);
@@ -86,19 +94,23 @@ export class BarkOracle {
    * there is its true nearest.
    */
   nearest(p: THREE.Vector3): Nearest[] {
-    const best = new Map<string, Nearest>(), q = new THREE.Vector3(), seen = new Set<Tri>();
+    const best = new Map<string, Nearest>(), q = new THREE.Vector3();
     const ci = Math.floor(p.x / CELL), cj = Math.floor(p.y / CELL), ck = Math.floor(p.z / CELL);
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
-      const cell = this.cells.get(key(i, j, k));
-      if (cell === undefined) continue;
-      for (const tri of cell) {
-        if (seen.has(tri)) continue;
-        seen.add(tri);
-        closestOnTriangle(p, tri.a, tri.b, tri.c, q);
-        const distance = q.distanceTo(p), held = best.get(tri.solid);
-        if (distance > CELL || (held && held.distance <= distance)) continue;
-        best.set(tri.solid, { solid: tri.solid, distance, signed: new THREE.Vector3().subVectors(p, q).dot(tri.n), tri });
+    const cellKey = key(ci, cj, ck);
+    let triangles = this.neighborhoods.get(cellKey);
+    if (triangles === undefined) {
+      const seen = new Set<Tri>();
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+        for (const tri of this.cells.get(key(i, j, k)) ?? []) seen.add(tri);
       }
+      triangles = [...seen];
+      this.neighborhoods.set(cellKey, triangles);
+    }
+    for (const tri of triangles) {
+      closestOnTriangle(p, tri.a, tri.b, tri.c, q);
+      const distance = q.distanceTo(p), held = best.get(tri.solid);
+      if (distance > CELL || (held && held.distance <= distance)) continue;
+      best.set(tri.solid, { solid: tri.solid, distance, signed: q.subVectors(p, q).dot(tri.n), tri });
     }
     return [...best.values()];
   }
