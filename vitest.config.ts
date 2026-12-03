@@ -20,7 +20,7 @@ const lifecycleTests = ["tests/browser/main.test.ts"];
 // Scheduling estimates from complete fleet run f8ff7b72; never timeouts or acceptance bounds.
 // The two relocated cases use conservative estimates from their instrumented collection.
 const walkCosts = new Map(([
-  ["tree-contact", 154], ["tree-world", 100], ["frame-cost", 88],
+  ["tree-contact", 133], ["tree-contact-fixtures", 25], ["tree-world", 100], ["frame-cost", 88],
   ["foothold-walks-1", 98], ["foothold-walks-2", 73], ["foothold-walks-3", 69],
   ["foothold-walks-4", 94], ["foothold-walks-5", 63], ["foothold-walks-6", 72],
   ["foothold-walks-7", 55], ["foothold-walks-8", 85],
