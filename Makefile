@@ -35,7 +35,7 @@ test:
 	npx vitest run --project node $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/node.json --coverage.reporter=json-summary --coverage.reportsDirectory=.scratch/node-coverage
 	CENTIPEDE_NODE_COVERAGE=.scratch/node-coverage/coverage-summary.json npx vitest run --project browser --project browser-lifecycle $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json --coverage.reporter=json
 	npx vitest --merge-reports=.scratch/test-reports --coverage
-	npx vitest run --project assets --project walks --reporter=verbose
+	npx vitest run --project walks --reporter=verbose
 
 # The shared StrykerJS mutation step over the src lines this commit adds against origin/main, run from
 # the MCPs companion checkout beside this one (mcp-shared/src/mutation, MCPs board task ebf8750b), so no

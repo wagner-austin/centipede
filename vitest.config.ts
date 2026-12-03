@@ -2,6 +2,7 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 import { BaseSequencer, type BrowserConfigOptions, type TestSpecification } from "vitest/node";
 import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 
 import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
 import { coveredSources } from "./scripts/coverage-focus.js";
@@ -14,17 +15,21 @@ if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
   throw new Error("CORVIS_TEST_MAX_WORKERS must be the fleet's positive integer worker grant");
 }
 
-const assetTests = ["tests/tree-trunks.test.ts"];
 // The entry module owns page-lifetime listeners; its test requires a fresh document.
 const lifecycleTests = ["tests/browser/main.test.ts"];
-const walkTests = [
-  "tests/browser/foothold-walks-*.test.ts", "tests/browser/reported-path.test.ts",
-  "tests/browser/frame-cost.test.ts", "tests/browser/tree-contact.test.ts", "tests/browser/tree-world.test.ts",
-  "tests/browser/feeler-clearance.test.ts", "tests/browser/climb-controls.test.ts",
-  "tests/browser/tree-culling.test.ts",
-  "tests/browser/feeler-clock.test.ts", "tests/browser/climb-trunk-spacing.test.ts",
-  "tests/browser/climb-floor-spacing.test.ts", "tests/browser/camera-bark.test.ts", "tests/browser/near-rocks.test.ts",
-];
+// Scheduling estimates from complete fleet run f8ff7b72; never timeouts or acceptance bounds.
+// The two relocated cases use conservative estimates from their instrumented collection.
+const walkCosts = new Map(([
+  ["tree-contact", 154], ["tree-world", 100], ["frame-cost", 88],
+  ["foothold-walks-1", 98], ["foothold-walks-2", 73], ["foothold-walks-3", 69],
+  ["foothold-walks-4", 94], ["foothold-walks-5", 63], ["foothold-walks-6", 72],
+  ["foothold-walks-7", 55], ["foothold-walks-8", 85],
+  ["reported-path", 67], ["feeler-clearance", 63], ["climb-controls", 53],
+  ["tree-culling", 40], ["climb-trunk-spacing", 38], ["feeler-clock", 33],
+  ["climb-floor-spacing", 12], ["near-rocks", 7], ["camera-bark", 1],
+  ["wrap", 59], ["autopilot-walk", 40],
+] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
+const walkTests = [...walkCosts.keys()];
 
 // Only the browser collection command sets this, after the Node command succeeds.
 // Merge and all other invocations include every source file with no exclusions.
@@ -35,8 +40,8 @@ const coverageExclude = nodeCoverage === undefined ? [] : coveredSources(JSON.pa
 class SimulationSequencer extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const ordered = await super.sort(files);
-    const longSimulation = /\/(?:foothold-walks-\d+|tree-contact)\.test\.ts$/;
-    return ordered.sort((a, b) => Number(longSimulation.test(b.moduleId)) - Number(longSimulation.test(a.moduleId)));
+    return ordered.sort((a, b) => (walkCosts.get(relative(process.cwd(), b.moduleId)) ?? 0)
+      - (walkCosts.get(relative(process.cwd(), a.moduleId)) ?? 0));
   }
 }
 
@@ -64,8 +69,8 @@ function chromium(): BrowserConfigOptions {
  * - ``browser``: the game itself, which draws with WebGL, paints canvases, lays out the page and takes
  *   real pointer and key events, in ``chromium``. The Makefile runs the projects sequentially and
  *   merges their coverage, stopping before browser work when the Node stage fails.
- * - ``assets`` and ``walks``: exhaustive asset topology and long walking regressions, run after the
- *   coverage gate with every assertion, without instrumenting thousands of repeated operations.
+ * - ``walks``: long walking regressions, run after the coverage gate with every assertion, without
+ *   instrumenting thousands of repeated operations. Asset topology shares the Node worker pool.
  *
  * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``. The
  * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
@@ -91,7 +96,7 @@ export default defineConfig({
           name: "node",
           isolate: false,
           include: ["tests/**/*.test.ts"],
-          exclude: ["tests/browser/**", "tests/**/*.browser.test.ts", ...assetTests],
+          exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
           environment: "node",
         },
       },
@@ -110,10 +115,6 @@ export default defineConfig({
       {
         extends: true,
         test: { name: "browser-lifecycle", include: lifecycleTests, setupFiles: ["tests/boot/_browser-setup.ts"], browser: chromium() },
-      },
-      {
-        extends: true,
-        test: { name: "assets", include: assetTests, environment: "node" },
       },
       {
         extends: true,
