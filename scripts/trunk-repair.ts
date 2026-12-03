@@ -110,22 +110,23 @@ const cross = (p: readonly number[], q: readonly number[]): readonly number[] =>
  *   number[][]: each pair [t, u] with t < u, in ascending order.
  */
 export function crossings(mesh: TrunkMesh, w: Uint32Array): number[][] {
-  // each triangle's crossing partners after it; an empty slot of the hash holds an empty run
-  const table = buildScan("repair", mesh).hash, partners = new Map<number, Set<number>>();
+  // A pair can share several cubes. Its geometry is unchanged between them, so test it once.
+  const table = buildScan("repair", mesh).hash, seen = new Map<number, Set<number>>();
+  const pairs: [number, number][] = [];
   table.keys.forEach((_, s) => {
     // the hash lists each cube's triangles in ascending order, so t < u for every u after t
     const list = [...table.items.subarray(held(table.start[s], s, table.start.length), held(table.end[s], s, table.end.length))];
     list.forEach((t, p) => {
+      let after = seen.get(t);
+      if (after === undefined) { after = new Set<number>(); seen.set(t, after); }
       for (const u of list.slice(p + 1)) {
-        if (!trianglesCross(mesh.positions, mesh.indices, w, t, u)) continue;
-        const after = partners.get(t);
-        if (after === undefined) partners.set(t, new Set([u]));
-        else after.add(u);
+        if (after.has(u)) continue;
+        after.add(u);
+        if (trianglesCross(mesh.positions, mesh.indices, w, t, u)) pairs.push([t, u]);
       }
     });
   });
-  const ascending = (x: number, y: number): number => x - y;
-  return [...partners].sort(([x], [y]) => ascending(x, y)).flatMap(([t, after]) => [...after].sort(ascending).map(u => [t, u]));
+  return pairs.sort(([t, u], [v, z]) => t === v ? u - z : t - v);
 }
 
 /**
