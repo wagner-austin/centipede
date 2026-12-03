@@ -20,7 +20,7 @@ lint:
 # Collect full-source coverage once from the focused cases. Long walking regressions still run in
 # this required target, with every simulated frame and assertion, without recounting coverage on
 # thousands of repeated ticks. No source file or coverage threshold is excluded.
-WALK_TESTS = tests/browser/foothold-walks-*.test.ts tests/browser/reported-path.test.ts tests/browser/frame-cost.test.ts
+WALK_TESTS = tests/browser/foothold-walks-*.test.ts tests/browser/reported-path.test.ts tests/browser/frame-cost.test.ts tests/browser/tree-contact.test.ts tests/browser/tree-world.test.ts
 test:
 	npx playwright install chromium
 	npx vitest run --coverage $(foreach pattern,$(WALK_TESTS),--exclude '$(pattern)')
