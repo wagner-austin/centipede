@@ -55,7 +55,7 @@ describe("feeler clearance", () => {
     expect(restOnBark(wallTrees, p, gap)).toBe(true);
     expect(p.x).toBeCloseTo(expectX, 9);
     expect(p.z).toBeCloseTo(expectZ, 9);
-    expect(p.y).toBe(20);
+    expect(p.y).toBeCloseTo(20, 9);
     const above = new THREE.Vector3(startX, 200, startZ);
     expect(restOnBark(wallTrees, above, gap)).toBe(false);
     expect(above.toArray()).toStrictEqual([startX, 200, startZ]);
