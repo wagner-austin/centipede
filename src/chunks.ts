@@ -106,6 +106,36 @@ interface Job { readonly ci: number; readonly cj: number; readonly near: number;
 interface Boulder { readonly geo: THREE.BufferGeometry; readonly rMax: number; readonly env: Float32Array }
 interface StoneModel { readonly geo: THREE.BufferGeometry; readonly height: number; readonly rMax: number; readonly grids: StoneShape }
 
+interface ChunkTemplates {
+  readonly boulders: readonly Boulder[];
+  readonly stones: readonly StoneModel[];
+  readonly litter: HTMLCanvasElement;
+}
+
+let templates: ChunkTemplates | null = null;
+
+/** Build the fixed CPU shapes and litter pixels once; placements never mutate these inputs. */
+function chunkTemplates(): ChunkTemplates {
+  if (templates !== null) return templates;
+  const rng = seededRandom(20261126), noise = makeNoise3(7);
+  // Boulders at unit size, scaled where placed; their height envelope scales with them.
+  const boulders = Array.from({ length: 12 }, () => {
+    const geo = rockGeometry(noise, rng, 1, 5);
+    return { geo, ...rockEnvelope(geo, 24) };
+  });
+  // Low stones keep the exact mesh-derived climbing grids used by every placement.
+  const stones = Array.from({ length: 24 }, () => {
+    const radius = 0.22 + Math.pow(rng(), 1.3) * 0.42;
+    const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
+    const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
+    const rMax = rockEnvelope(geo, 8).rMax;
+    return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax, height) };
+  });
+  // Litter follows those same random draws, preserving its original pixels as well as the shapes.
+  templates = { boulders, stones, litter: litterCanvas(rng) };
+  return templates;
+}
+
 /** How many chunks were built and unloaded, stones made climbable, and times the world wrapped. */
 export interface ChunkStats { built: number; unloaded: number; solidBuilt: number; shifts: number }
 
@@ -124,8 +154,8 @@ export class ChunkField {
   readonly chunks = new Map<string, Chunk>();
   queue: Job[] = [];
   private readonly rockMat: THREE.MeshStandardMaterial;
-  private readonly boulders: Boulder[];
-  private readonly stoneModels: StoneModel[];
+  private readonly boulders: readonly Boulder[];
+  private readonly stoneModels: readonly StoneModel[];
   private readonly seedlings: SeedlingSet;
   readonly grass: Grass;
   private readonly litter: { readonly geo: THREE.BufferGeometry; readonly mat: THREE.Material };
@@ -152,26 +182,14 @@ export class ChunkField {
     // the gap less one obstacle's clearance is the other's clearance and the spare; a wall's replaces it
     this.wallGap = this.gap - clearance + WALL_CLEARANCE;
     this.edgeInset = this.gap / 2;
-    const rng = seededRandom(20261126), noise = makeNoise3(7);
+    const fixed = chunkTemplates();
     this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0,
       bumpMap: bumpTex, bumpScale: 1.2 });
-    // boulders at unit size, scaled where placed; their height envelope scales with them
-    this.boulders = Array.from({ length: 12 }, () => {
-      const geo = rockGeometry(noise, rng, 1, 5);
-      return { geo, ...rockEnvelope(geo, 24) };
-    });
-    // low stones, each its own size and height; their climbing surface is built from the real mesh,
-    // once per shape here at load, so placing one while walking only blends it into the soil
-    this.stoneModels = Array.from({ length: 24 }, () => {
-      const radius = 0.22 + Math.pow(rng(), 1.3) * 0.42;
-      const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
-      const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
-      const rMax = rockEnvelope(geo, 8).rMax;
-      return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax, height) };
-    });
+    this.boulders = fixed.boulders;
+    this.stoneModels = fixed.stones;
     this.seedlings = seedlingModels(8);
     this.grass = grassMaterial();
-    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(litterCanvas(rng), true, 1), alphaTest: 0.5,
+    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(fixed.litter, true, 1), alphaTest: 0.5,
       side: THREE.DoubleSide, roughness: 0.8 }) };
     this.grit = { geo: new THREE.IcosahedronGeometry(1, 0), mat: gravelMaterial() };
   }
