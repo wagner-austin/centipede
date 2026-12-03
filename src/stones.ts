@@ -83,7 +83,7 @@ export interface StoneShape {
  */
 export function stoneShape(tris: Float32Array, r: number): StoneShape {
   let highest = NONE;
-  for (let t = 1; t < tris.length; t += 3) highest = Math.max(highest, held(tris[t], t, tris.length));
+  for (let k = 0; k < tris.length / 3; k++) { const t = k * 3 + 1; highest = Math.max(highest, held(tris[t], t, tris.length)); }
   // a body cell is raised from a triangle when its centre is within half a cell's diagonal of the
   // footprint, and widening carries that up to WIDEN_CELLS cells' diagonals farther
   const reach = r + (WIDEN_CELLS + 0.5) * BODY_RES * Math.SQRT2;
@@ -117,6 +117,8 @@ export interface Stone {
   readonly nT: number;
   /** How far the stone stands over the soil at each body cell centre, blurred: 0 by the grid's edge. */
   readonly body: Float64Array;
+  /** Max pyramid of body, for O(1) disc support queries in within. */
+  readonly bodies: readonly Float64Array[];
   /** How fast the body grid's spline curves up and down near each of its cells (splineBends), each as a max pyramid. */
   readonly rises: readonly Float64Array[];
   readonly falls: readonly Float64Array[];
@@ -264,10 +266,11 @@ export class StoneField implements HeightParts<Stone> {
       over[k] = Math.max(0, held(shape.ramped[k], k, shape.ramped.length) + y + LIFT - terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
     }
     const body = blur(blur(over, nB, BLUR_CELLS), nB, BLUR_CELLS);
+    const bodies = maxPyramid(body, nB);
     const bends = splineBends(body, nB, BODY_RES), rises = maxPyramid(bends.rise, nB), falls = maxPyramid(bends.fall, nB);
     // the top grid holds single floats, each point rounded from its height on the base, so the
     // highest it holds is the shape's peak on the base rounded the same way (rounding keeps order)
-    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, rises, falls, box, boz, nB };
+    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, bodies, rises, falls, box, boz, nB };
     this.stones.push(stone);
     this.index(stone);
     return stone;
@@ -410,11 +413,10 @@ export class StoneField implements HeightParts<Stone> {
   /**
    * Every stone that may add body height within r of (x, z) in plan, the point's own included where
    * r is 0, into out, each once in bucket order. A grid outside the disc adds nothing. Nor does a
-   * spline whose value and gradient are zero at the centre and whose rise and fall bounds are zero
-   * over the entire disc: its Hessian is zero there, so it is affine and therefore identically zero.
-   * The bounds include every spline cell that can contribute, not just the centre's. Omitting
-   * such duplicate terrain parts lets the shared nearest search certify a smooth surface without
-   * mistaking a zero contribution for another face (board task 8323859c).
+   * spline whose nonnegative coefficients are all zero over every cell that can contribute to the
+   * disc (bentWithin on s.bodies). Omitting such duplicate terrain parts lets the shared nearest
+   * search certify a smooth surface without mistaking a zero contribution for another face (board
+   * task 8323859c).
    *
    * Returns:
    *   Stone[]: out, emptied first.
@@ -426,9 +428,7 @@ export class StoneField implements HeightParts<Stone> {
         for (const s of this.bucket(i, j)) {
           const side = s.nB * BODY_RES, dx = Math.max(0, s.box - x, x - s.box - side), dz = Math.max(0, s.boz - z, z - s.boz - side);
           if (Math.hypot(dx, dz) > r || out.includes(s)) continue;
-          const f = spline(s.body, s.box, s.boz, s.nB, BODY_RES, x, z, this.stoneSlope);
-          if (f.y !== 0 || f.sx !== 0 || f.sz !== 0
-            || bentWithin(s, s.rises, x, z, r) !== 0 || bentWithin(s, s.falls, x, z, r) !== 0) out.push(s);
+          if (bentWithin(s, s.bodies, x, z, r) > 0) out.push(s);
         }
       }
     }

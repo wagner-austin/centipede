@@ -20,11 +20,11 @@ export const newGridCell = (): GridCell => ({ a: NONE, b: NONE, c: NONE, d: NONE
 
 /** Read a valid cell once, sharing the bilinear versus flat partial-cell rule across queries. */
 export function readGridCell(heights: Float32Array | Float64Array, n: number, i: number, j: number, out: GridCell): GridCell {
-  const k = j * n + i;
+  const k = j * n + i, kb = k + 1, kc = k + n, kd = k + n + 1;
   out.a = held(heights[k], k, heights.length);
-  out.b = held(heights[k + 1], k + 1, heights.length);
-  out.c = held(heights[k + n], k + n, heights.length);
-  out.d = held(heights[k + n + 1], k + n + 1, heights.length);
+  out.b = held(heights[kb], kb, heights.length);
+  out.c = held(heights[kc], kc, heights.length);
+  out.d = held(heights[kd], kd, heights.length);
   out.full = out.a > NONE && out.b > NONE && out.c > NONE && out.d > NONE;
   out.top = Math.max(out.a, out.b, out.c, out.d);
   return out;
@@ -317,10 +317,11 @@ export function splineBends(grid: Float64Array, n: number, res: number): SplineB
   const mixed = (i: number, j: number): number => Math.abs(v(i + 1, j + 1) - v(i, j + 1) - v(i + 1, j) + v(i, j));
   const rise = new Float64Array(n * n), fall = new Float64Array(n * n), r2 = res * res;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = v(i, j), xx = v(i - 1, j) - 2 * c + v(i + 1, j), zz = v(i, j - 1) - 2 * c + v(i, j + 1);
+    const k = j * n + i, c = held(grid[k], k, grid.length);
+    const xx = v(i - 1, j) - 2 * c + v(i + 1, j), zz = v(i, j - 1) - 2 * c + v(i, j + 1);
     const across = Math.max(mixed(i - 1, j - 1), mixed(i, j - 1), mixed(i - 1, j), mixed(i, j));
-    rise[j * n + i] = (Math.max(0, xx, zz) + across) / r2;
-    fall[j * n + i] = (Math.max(0, -xx, -zz) + across) / r2;
+    rise[k] = (Math.max(0, xx, zz) + across) / r2;
+    fall[k] = (Math.max(0, -xx, -zz) + across) / r2;
   }
   return { rise, fall };
 }

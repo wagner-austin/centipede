@@ -226,4 +226,15 @@ describe("over and under a V", () => {
       expect(h.ny).toBeCloseTo(-y0 / d, 6);
     }
   });
+
+  test("parallel parts with identical slopes (den === 0 in blendLeast) still resolve the higher plane", () => {
+    const parallel: HeightParts<number> = {
+      within: (_x, _z, _r, out): number[] => { out.length = 0; out.push(0); return out; },
+      partAt: (p, _x, _z, out): FieldSlope => { out.y = p === null ? 0 : 1; out.sx = 0; out.sz = 0; return out; },
+      riseWithin: () => 0,
+      fallWithin: () => 0,
+    };
+    const h = new FieldNearest(parallel, PROJECTION_STEPS).find(0, -2, 0, hit());
+    expect([h.x, h.y, h.z, h.nx + 0, h.ny, h.nz + 0, h.gap]).toStrictEqual([0, 1, 0, 0, 1, 0, -3]);
+  });
 });

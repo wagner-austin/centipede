@@ -69,9 +69,12 @@ export class PartReader<P> {
 
   private take(p: P | null, cx: number, cz: number, r: number): void {
     const f = this.parts.partAt(p, cx, cz, this.slope);
-    if (this.n === this.reads.length) this.reads.push({ part: null, y: 0, sx: 0, sz: 0, rise: 0, fall: 0 });
     const index = this.n++;
-    const k = held(this.reads[index], index, this.reads.length);
+    let k = this.reads[index];
+    if (k === undefined) {
+      k = { part: null, y: 0, sx: 0, sz: 0, rise: 0, fall: 0 };
+      this.reads[index] = k;
+    }
     k.part = p; k.y = f.y; k.sx = f.sx; k.sz = f.sz;
     k.rise = this.parts.riseWithin(p, cx, cz, r); k.fall = this.parts.fallWithin(p, cx, cz, r);
   }
