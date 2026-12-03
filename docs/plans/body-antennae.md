@@ -128,8 +128,9 @@ rebuilds texel by texel from this section and requires the delivered maps to mat
 
 ## Tests
 
-Every test goes through the real Game in Chromium. Each is seen to fail first, and mutation testing
-over the changed source leaves no survivor.
+These acceptance tests go through the real Game in Chromium and are seen to fail before the fix.
+Use the [required validation contract](trees.md#tests); exhaustive mutation is no longer a landing
+gate, and the Makefile provides targeted mutation only as an optional diagnostic.
 
 - **Rates**, measured relative to the head frame (and the tail frame for the ultimate legs) during
   steady idle and steady walking:

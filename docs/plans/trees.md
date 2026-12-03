@@ -442,8 +442,10 @@ contact does not meet this. Active leaf deformation is inside the S23 frame-time
 
 ## Tests
 
-Every test drives the real game in Chromium. Each is seen to fail first, and mutation testing over
-the changed source leaves no survivor.
+The browser acceptance tests drive the real game in Chromium and are seen to fail before the fix.
+The [Makefile](../../Makefile) owns required validation and its full coverage gate. Under the
+operator's December 2 ruling, complete required validation must finish within five minutes;
+targeted mutation is an optional diagnostic, outside the required check.
 
 **Stage one:**
 - The delivered girth is tested against the cited ancient-oak range. Chosen parameters are tested
