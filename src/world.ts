@@ -17,14 +17,18 @@ import { TERRAIN_GLSL } from "./terrain.js";
 import { barkSet } from "./tree-bark.js";
 import { TreeField } from "./tree-field.js";
 import { SCANS, TreeLayout, placeTrees } from "./tree-layout.js";
-import type { Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
 export const FOG_DENSITY = 0.012;      // light haze: about 6% at 20 m and 30% at 50 m
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
 
-/** The soil: a warm brown tile of damp and dry blotches, crumbs and rootlets, drawn so it repeats seamlessly. */
-function soilCanvas(rng: Uniform): HTMLCanvasElement {
+// Every world reads the same fixed-seed pixels; renderer textures remain owned by each world.
+let paintedSoil: HTMLCanvasElement | null = null;
+
+/** The soil: one warm brown tile of damp and dry blotches, crumbs and rootlets, repeated seamlessly. */
+function soilCanvas(): HTMLCanvasElement {
+  if (paintedSoil !== null) return paintedSoil;
+  const rng = seededRandom(20261126);
   const size = 1024, { canvas, g } = paint(size, size);
   g.fillStyle = "#6a5137";
   g.fillRect(0, 0, size, size);
@@ -77,6 +81,7 @@ function soilCanvas(rng: Uniform): HTMLCanvasElement {
       g.stroke();
     });
   }
+  paintedSoil = canvas;
   return canvas;
 }
 
@@ -114,8 +119,6 @@ export interface World {
  *   World: the world.
  */
 export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string): World {
-  const rng = seededRandom(20261126);
-
   // The reflection map is only needed when a frame is drawn, not while simulating a walk.
   scene.environment = null;
   const fogColor = new THREE.Color(0x3a3024);
@@ -150,7 +153,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
 
   // ground: one mesh that follows the camera's target, its height, slope, shading and texture all
   // taken from world position on the GPU, so it is the same ground wherever it is drawn
-  const soil = soilCanvas(rng);
+  const soil = soilCanvas();
   const soilTex = canvasTexture(soil, true, renderer.capabilities.getMaxAnisotropy());
   soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
   // the rocks' bump texture: the same grain, at the scale it had on the rock meshes' own uvs
