@@ -8,7 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests scripts --max-warnings=0",
-    "test": "vitest run --coverage"
+    "test": "make test"
   },
   "dependencies": {
     "three": "0.160.0"
