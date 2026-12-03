@@ -1,8 +1,10 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 import type { BrowserConfigOptions } from "vitest/node";
+import { readFileSync } from "node:fs";
 
 import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
+import { coveredSources } from "./scripts/coverage-focus.js";
 import { cameraPointer } from "./tests/boot/_camera-pointer-command.js";
 import { ASSETS_INCLUDE } from "./vite.config.js";
 
@@ -17,6 +19,11 @@ const walkTests = [
   "tests/browser/foothold-walks-*.test.ts", "tests/browser/reported-path.test.ts",
   "tests/browser/frame-cost.test.ts", "tests/browser/tree-contact.test.ts", "tests/browser/tree-world.test.ts",
 ];
+
+// Only the browser collection command sets this, after the Node command succeeds.
+// Merge and all other invocations include every source file with no exclusions.
+const nodeCoverage = process.env["CENTIPEDE_NODE_COVERAGE"];
+const coverageExclude = nodeCoverage === undefined ? [] : coveredSources(JSON.parse(readFileSync(nodeCoverage, "utf8")), process.cwd());
 
 /**
  * The Chromium every browser test runs in: headless, through Playwright, on the machine's GPU with the
@@ -54,8 +61,9 @@ export default defineConfig({
     maxWorkers,
     bail: 1,
     coverage: {
-      provider: "v8",
+      provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],
+      exclude: coverageExclude,
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
     projects: [

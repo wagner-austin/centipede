@@ -28,8 +28,8 @@ lint:
 COLLECT_COVERAGE = --coverage --coverage.thresholds.statements=0 --coverage.thresholds.branches=0 --coverage.thresholds.functions=0 --coverage.thresholds.lines=0 --reporter=verbose --reporter=blob
 test:
 	npx playwright install chromium
-	npx vitest run --project node $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/node.json
-	npx vitest run --project browser $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json
+	npx vitest run --project node $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/node.json --coverage.reporter=json-summary --coverage.reportsDirectory=.scratch/node-coverage
+	CENTIPEDE_NODE_COVERAGE=.scratch/node-coverage/coverage-summary.json npx vitest run --project browser $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json
 	npx vitest --merge-reports=.scratch/test-reports --coverage
 	npx vitest run --project assets --project walks
 
