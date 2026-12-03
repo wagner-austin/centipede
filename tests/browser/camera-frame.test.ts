@@ -10,8 +10,10 @@
  * camera runs on the surface where the screen shows it. Over open ground (no bark on the arm), so
  * the arm is never drawn in.
  */
+import type {} from "@vitest/browser-playwright";
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { cdp, commands } from "vitest/browser";
 import { OrbitCam } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -115,10 +117,12 @@ test("turns its frame by under a right angle on every update, whatever the surfa
   expect(held.up.toArray().map(v => v + 0)).toStrictEqual([0, 1, 0]);
 });
 
-test("on a real Game's floor walk, over the soil's dips and slopes, the frame stays level and the target BODY_H straight under the body's middle, on every frame", () => {
+test("on a real Game's floor walk, over the soil's dips and slopes, the frame stays level and the target BODY_H straight under the body's middle, on every frame", async () => {
   // the floor's steering is in plan, so the frame follows world up there (Centipede.groundUp); the
   // autopilot's own walk from the start, which tilts the body's ground over the soil, 20 s of it
   // ticked at 60 a second and drawn every fourth tick
+  await cdp().send("Profiler.enable");
+  await cdp().send("Profiler.start");
   const g = makeGame(), mid = Math.floor(SEGMENTS / 2), centre = new THREE.Vector3(), under = newPathPoint();
   let frames = 0, tilted = 0;
   for (let k = 0; k < 300; k++) {
@@ -135,6 +139,8 @@ test("on a real Game's floor walk, over the soil's dips and slopes, the frame st
   expect(frames).toBe(300);
   // the walk did cross ground that is not level, where a frame following the ground would tilt
   expect(tilted).toBeGreaterThan(30);
+  const { profile } = await cdp().send("Profiler.stop");
+  await commands.writeFile(".scratch/camera-frame.cpuprofile", JSON.stringify(profile));
 });
 
 test("through the camera itself, a push on the surface its frame stands on runs where the screen shows it, fully inverted too, and turns smoothly past straight down", () => {
