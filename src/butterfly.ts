@@ -16,6 +16,7 @@ import { TEMPO } from "./centipede.js";
 import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.js";
 import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
+import type { TreeLayout } from "./tree-layout.js";
 import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { held, lerp, type Uniform } from "./util.js";
@@ -77,6 +78,24 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3
 const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _e = new THREE.Euler(0, 0, 0, "YXZ");
 const _hit = newWallHit();
+
+/**
+ * Slide p sideways off a trunk's foot or a root's steep face, to WALL_BERTH outside it, as off a
+ * boulder's side.
+ *
+ * Args:
+ *   trees (TreeLayout): the world's trees.
+ *   p (THREE.Vector3): point to keep clear of walls, modified in place.
+ *
+ * Returns:
+ *   boolean: true when p stood inside WALL_BERTH and was moved out.
+ */
+export function keepOffWall(trees: TreeLayout, p: THREE.Vector3): boolean {
+  const w = trees.wall(p.x, p.z, true, _hit);
+  if (w.dist >= WALL_BERTH) return false;
+  p.x += w.nx * (WALL_BERTH - w.dist); p.z += w.nz * (WALL_BERTH - w.dist);
+  return true;
+}
 
 export class Butterfly {
   private readonly bug: Host;
@@ -204,8 +223,9 @@ export class Butterfly {
     const r = this.rng;
     if (this.wild) {
       const a = r() * Math.PI * 2, d = r() * 2.4;
-      this.goal.set(this.home.x + Math.cos(a) * d, 0, this.home.z + Math.sin(a) * d);
-      this.offWalls(this.goal);
+      const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
+      this.goal.set(x, 0, z);
+      keepOffWall(this.world.ground.trees, this.goal);
       this.goal.y = this.world.ground.surface(this.goal.x, this.goal.z) + 0.35 + r() * 0.8;
       this.goalTimer = 0.6 + r() * 1.2;
       return;
@@ -236,15 +256,9 @@ export class Butterfly {
     this.keepClear(!this.wild && this.state === Flight.Fly, this.state === Flight.RestLand ? 0.02 : 0.12);
   }
 
-  /** Slide p sideways off a trunk's foot or a root's steep face, to WALL_BERTH outside it, as off a boulder's side. */
-  private offWalls(p: THREE.Vector3): void {
-    const w = this.world.ground.trees.wall(p.x, p.z, true, _hit);
-    if (w.dist < WALL_BERTH) { p.x += w.nx * (WALL_BERTH - w.dist); p.z += w.nz * (WALL_BERTH - w.dist); }
-  }
-
   private keepClear(avoidBody: boolean, floorGap: number): void {
     const p = this.pos;
-    this.offWalls(p);
+    keepOffWall(this.world.ground.trees, p);
     const floor = this.world.ground.surface(p.x, p.z) + floorGap;
     if (p.y < floor) { p.y = floor; this.vel.y = Math.max(this.vel.y, 0); }
     for (const r of this.world.rocks) {
@@ -349,8 +363,9 @@ export class Butterfly {
       this.restSpot.set(tuft.x + Math.cos(a) * d, tuft.y + tuft.h * 0.62, tuft.z + Math.sin(a) * d);
     } else {
       const a = r() * Math.PI * 2, d = r() * 2;
-      this.restSpot.set(this.home.x + Math.cos(a) * d, 0, this.home.z + Math.sin(a) * d);
-      this.offWalls(this.restSpot);
+      const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
+      this.restSpot.set(x, 0, z);
+      keepOffWall(this.world.ground.trees, this.restSpot);
       this.restSpot.y = this.world.ground.surface(this.restSpot.x, this.restSpot.z) + 0.02;
     }
     this.state = Flight.RestLand; this.landTime = 0;

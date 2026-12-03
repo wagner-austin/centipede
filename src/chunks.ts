@@ -26,7 +26,8 @@ import { startGap, type StartPose } from "./start.js";
 import { WALL_CLEARANCE } from "./steering.js";
 import { stoneShape, type Stone, type StoneShape } from "./stones.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
-import { newWallHit } from "./tree-shape.js";
+import type { TreeLayout } from "./tree-layout.js";
+import { newWallHit, type WallHit } from "./tree-shape.js";
 import { held, makeNoise3, mergePlaced, type Placed, type Uniform } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
@@ -39,9 +40,28 @@ const wrapIndex = (i: number): number => ((i % PER_SIDE) + PER_SIDE) % PER_SIDE;
 const keyOf = (ci: number, cj: number): string => `${ci},${cj}`;
 const UP = new THREE.Vector3(0, 1, 0);
 /** How far beyond its own radius a stone, or a grass tuft, keeps from any tree's bark. */
-const STONE_TREE_GAP = 0.45, TUFT_TREE_GAP = 0.3;
+export const STONE_TREE_GAP = 0.45, TUFT_TREE_GAP = 0.3;
 /** The share of a chunk a tree leaves free is read on a grid this many cells a side (2.5 units apart). */
 export const FREE_GRID = 10;
+
+/**
+ * Whether a footprint of radius `r` at `(x, z)` clears tree bark (or walls only) by at least `margin`.
+ *
+ * Args:
+ *   trees (TreeLayout): the world's trees.
+ *   x (number): world x of the footprint's centre.
+ *   z (number): world z of the footprint's centre.
+ *   r (number): footprint radius.
+ *   margin (number): required gap beyond `r`.
+ *   wallOnly (boolean): true for walls (steep/tall bark) only, false for all bark.
+ *   hit (WallHit): reusable wall-hit buffer.
+ *
+ * Returns:
+ *   boolean: true when the distance is at least `r + margin`.
+ */
+export function clearsBark(trees: TreeLayout, x: number, z: number, r: number, margin: number, wallOnly: boolean, hit: WallHit): boolean {
+  return trees.wall(x, z, wallOnly, hit).dist >= r + margin;
+}
 
 /** Two low stones set just ahead of where the centipede starts: world x, z and which stone shape. */
 export const START_STONES = [[0.25, 3.2, 5], [-0.4, 6.6, 11]] as const;
@@ -86,6 +106,36 @@ interface Job { readonly ci: number; readonly cj: number; readonly near: number;
 interface Boulder { readonly geo: THREE.BufferGeometry; readonly rMax: number; readonly env: Float32Array }
 interface StoneModel { readonly geo: THREE.BufferGeometry; readonly height: number; readonly rMax: number; readonly grids: StoneShape }
 
+interface ChunkTemplates {
+  readonly boulders: readonly Boulder[];
+  readonly stones: readonly StoneModel[];
+  readonly litter: HTMLCanvasElement;
+}
+
+let templates: ChunkTemplates | null = null;
+
+/** Build the fixed CPU shapes and litter pixels once; placements never mutate these inputs. */
+function chunkTemplates(): ChunkTemplates {
+  if (templates !== null) return templates;
+  const rng = seededRandom(20261126), noise = makeNoise3(7);
+  // Boulders at unit size, scaled where placed; their height envelope scales with them.
+  const boulders = Array.from({ length: 12 }, () => {
+    const geo = rockGeometry(noise, rng, 1, 5);
+    return { geo, ...rockEnvelope(geo, 24) };
+  });
+  // Low stones keep the exact mesh-derived climbing grids used by every placement.
+  const stones = Array.from({ length: 24 }, () => {
+    const radius = 0.22 + Math.pow(rng(), 1.3) * 0.42;
+    const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
+    const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
+    const rMax = rockEnvelope(geo, 8).rMax;
+    return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax) };
+  });
+  // Litter follows those same random draws, preserving its original pixels as well as the shapes.
+  templates = { boulders, stones, litter: litterCanvas(rng) };
+  return templates;
+}
+
 /** How many chunks were built and unloaded, stones made climbable, and times the world wrapped. */
 export interface ChunkStats { built: number; unloaded: number; solidBuilt: number; shifts: number }
 
@@ -104,8 +154,8 @@ export class ChunkField {
   readonly chunks = new Map<string, Chunk>();
   queue: Job[] = [];
   private readonly rockMat: THREE.MeshStandardMaterial;
-  private readonly boulders: Boulder[];
-  private readonly stoneModels: StoneModel[];
+  private readonly boulders: readonly Boulder[];
+  private readonly stoneModels: readonly StoneModel[];
   private readonly seedlings: SeedlingSet;
   readonly grass: Grass;
   private readonly litter: { readonly geo: THREE.BufferGeometry; readonly mat: THREE.Material };
@@ -132,26 +182,14 @@ export class ChunkField {
     // the gap less one obstacle's clearance is the other's clearance and the spare; a wall's replaces it
     this.wallGap = this.gap - clearance + WALL_CLEARANCE;
     this.edgeInset = this.gap / 2;
-    const rng = seededRandom(20261126), noise = makeNoise3(7);
+    const fixed = chunkTemplates();
     this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0,
       bumpMap: bumpTex, bumpScale: 1.2 });
-    // boulders at unit size, scaled where placed; their height envelope scales with them
-    this.boulders = Array.from({ length: 12 }, () => {
-      const geo = rockGeometry(noise, rng, 1, 5);
-      return { geo, ...rockEnvelope(geo, 24) };
-    });
-    // low stones, each its own size and height; their climbing surface is built from the real mesh,
-    // once per shape here at load, so placing one while walking only blends it into the soil
-    this.stoneModels = Array.from({ length: 24 }, () => {
-      const radius = 0.22 + Math.pow(rng(), 1.3) * 0.42;
-      const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
-      const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
-      const rMax = rockEnvelope(geo, 8).rMax;
-      return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax) };
-    });
+    this.boulders = fixed.boulders;
+    this.stoneModels = fixed.stones;
     this.seedlings = seedlingModels(8);
     this.grass = grassMaterial();
-    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(litterCanvas(rng), true, 1), alphaTest: 0.5,
+    this.litter = { geo: litterGeometry(), mat: new THREE.MeshStandardMaterial({ map: canvasTexture(fixed.litter, true, 1), alphaTest: 0.5,
       side: THREE.DoubleSide, roughness: 0.8 }) };
     this.grit = { geo: new THREE.IcosahedronGeometry(1, 0), mat: gravelMaterial() };
   }
@@ -172,15 +210,17 @@ export class ChunkField {
     // the chunk's corner in the world's own coordinates, for the few rules tied to the starting place
     const wox = wrapCoord(ox), woz = wrapCoord(oz);
     const inset = this.edgeInset;
+    const { fromStart } = this;
     const obstacles: (PlannedRock | PlannedStem)[] = [], stones: PlannedStone[] = [], seedlings: PlannedStem[] = [], tufts: Tuft[] = [];
     // nothing stands on the starting body or just ahead of it
-    const startClear = (u: number, v: number, r: number): boolean => this.fromStart(wox + u, woz + v) >= r + this.gap / 2 + 0.4;
+    const startClear = (u: number, v: number, r: number): boolean => fromStart(wox + u, woz + v) >= r + this.gap / 2 + 0.4;
     // nor on any tree's bark, by at least `margin` beyond its own radius
     const treeClear = (u: number, v: number, r: number, margin: number): boolean =>
-      this.ground.trees.wall(ox + u, oz + v, false, this.hit).dist >= r + margin;
+      clearsBark(this.ground.trees, ox + u, oz + v, r, margin, false, this.hit);
     // and an obstacle leaves the head a way between it and a wall (bark too tall or steep to stand on), as
     // between two obstacles: its own clearance and the wall's, with the same to spare
-    const wallClear = (u: number, v: number, r: number): boolean => this.ground.trees.wall(ox + u, oz + v, true, this.hit).dist >= r + this.wallGap;
+    const wallClear = (u: number, v: number, r: number): boolean =>
+      clearsBark(this.ground.trees, ox + u, oz + v, r, this.wallGap, true, this.hit);
     const gapClear = (u: number, v: number, r: number): boolean => !obstacles.some(o => Math.hypot(o.u - u, o.v - v) < o.r + r + this.gap);
     const inside = (u: number, v: number, r: number): boolean => u - r >= inset && v - r >= inset && u + r <= CHUNK - inset && v + r <= CHUNK - inset;
     const placeable = (u: number, v: number, r: number): boolean =>
@@ -213,30 +253,28 @@ export class ChunkField {
       const shape = Math.floor(rng() * this.stoneModels.length), r = held(this.stoneModels[shape], shape, this.stoneModels.length).rMax;
       const u = rng() * CHUNK, v = rng() * CHUNK;
       if (u - r < 0.1 || v - r < 0.1 || u + r > CHUNK - 0.1 || v + r > CHUNK - 0.1) continue;
-      if (this.fromStart(wox + u, woz + v) < r + 0.45) continue;
+      if (fromStart(wox + u, woz + v) < r + 0.45) continue;
       if (!treeClear(u, v, r, STONE_TREE_GAP)) continue;
       if (stones.some(s => Math.hypot(s.u - u, s.v - v) < s.r + r + 0.15)) continue;
       if (obstacles.some(o => Math.hypot(o.u - u, o.v - v) < o.r + r + (o.kind === "stem" ? 0.2 : 0.3))) continue;
       stones.push({ u, v, r, shape });
     }
-    // grass: tufts at the foot of every boulder, and patches scattered between, each kept only where it
-    // stands TUFT_TREE_GAP off every tree's bark. A boulder already stands half the gap off it, so a tuft
-    // at its foot reaches the bark only round the largest boulders, and none did in 30,000 chunks round
-    // trees: the one rule for both kinds is what the scattered patches, which often meet bark, test
-    const grow = (tuft: Tuft): void => { if (treeClear(tuft.x, tuft.z, tuft.r, TUFT_TREE_GAP)) tufts.push(tuft); };
+    // grass: tufts at the foot of every boulder, and patches scattered between, kept only where each
+    // stands TUFT_TREE_GAP off every tree's bark.
     for (const o of obstacles) {
       if (o.kind !== "rock") continue;
       for (let k = 3 + Math.floor(rng() * 3); k > 0; k--) {
         const a = rng() * Math.PI * 2, d = o.r * (0.85 + rng() * 0.25);
-        grow({ x: o.u + Math.cos(a) * d, z: o.v + Math.sin(a) * d, r: 0.18 + rng() * 0.22, n: 26 + Math.floor(rng() * 30), h: 0.7 + rng() * 0.7 });
+        tufts.push({ x: o.u + Math.cos(a) * d, z: o.v + Math.sin(a) * d, r: 0.18 + rng() * 0.22, n: 26 + Math.floor(rng() * 30), h: 0.7 + rng() * 0.7 });
       }
     }
     for (let k = 14 + Math.floor(rng() * 11); k > 0; k--) {
       const u = rng() * CHUNK, v = rng() * CHUNK;
-      if (this.fromStart(wox + u, woz + v) < 0.8) continue;
-      grow({ x: u, z: v, r: 0.2 + rng() * 0.35, n: 30 + Math.floor(rng() * 40), h: 0.8 + rng() * 0.9 });
+      if (fromStart(wox + u, woz + v) < 0.8) continue;
+      tufts.push({ x: u, z: v, r: 0.2 + rng() * 0.35, n: 30 + Math.floor(rng() * 40), h: 0.8 + rng() * 0.9 });
     }
-    return { rng, ox, oz, free, obstacles, stones, seedlings, tufts };
+    const keptTufts = tufts.filter(t => treeClear(t.x, t.z, t.r, TUFT_TREE_GAP));
+    return { rng, ox, oz, free, obstacles, stones, seedlings, tufts: keptTufts };
   }
 
   /**

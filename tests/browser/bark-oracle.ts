@@ -26,21 +26,27 @@ interface Tri { readonly a: THREE.Vector3; readonly b: THREE.Vector3; readonly c
 /** A cell's own number: each index offset into [0, 8192), so no two cells within 8000 units of the origin share one. */
 const key = (i: number, j: number, k: number): number => ((i + 4096) * 8192 + (j + 4096)) * 8192 + (k + 4096);
 
+// Closest-point queries are synchronous; their temporaries never escape into the stored triangles.
+const ab = new THREE.Vector3(), ac = new THREE.Vector3(), ap = new THREE.Vector3();
+const bp = new THREE.Vector3(), cp = new THREE.Vector3(), bc = new THREE.Vector3();
+
 /** The point of triangle abc nearest p (Ericson, Real-Time Collision Detection, 5.1.5), written to out. */
 export function closestOnTriangle(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const ab = new THREE.Vector3().subVectors(b, a), ac = new THREE.Vector3().subVectors(c, a), ap = new THREE.Vector3().subVectors(p, a);
+  ab.subVectors(b, a); ac.subVectors(c, a); ap.subVectors(p, a);
   const d1 = ab.dot(ap), d2 = ac.dot(ap);
   if (d1 <= 0 && d2 <= 0) return out.copy(a);
-  const bp = new THREE.Vector3().subVectors(p, b), d3 = ab.dot(bp), d4 = ac.dot(bp);
+  bp.subVectors(p, b);
+  const d3 = ab.dot(bp), d4 = ac.dot(bp);
   if (d3 >= 0 && d4 <= d3) return out.copy(b);
   const vc = d1 * d4 - d3 * d2;
   if (vc <= 0 && d1 >= 0 && d3 <= 0) return out.copy(a).addScaledVector(ab, d1 / (d1 - d3));
-  const cp = new THREE.Vector3().subVectors(p, c), d5 = ab.dot(cp), d6 = ac.dot(cp);
+  cp.subVectors(p, c);
+  const d5 = ab.dot(cp), d6 = ac.dot(cp);
   if (d6 >= 0 && d5 <= d6) return out.copy(c);
   const vb = d5 * d2 - d1 * d6;
   if (vb <= 0 && d2 >= 0 && d6 <= 0) return out.copy(a).addScaledVector(ac, d2 / (d2 - d6));
   const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return out.copy(b).addScaledVector(new THREE.Vector3().subVectors(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return out.copy(b).addScaledVector(bc.subVectors(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
   const denom = 1 / (va + vb + vc);
   return out.copy(a).addScaledVector(ab, vb * denom).addScaledVector(ac, vc * denom);
 }
@@ -50,6 +56,7 @@ export interface Nearest { readonly solid: string; readonly distance: number; re
 
 export class BarkOracle {
   private readonly cells = new Map<number, Tri[]>();
+  private readonly neighborhoods = new Map<string, readonly Tri[]>();
   private readonly read = new Set<THREE.Mesh>();
   triangles = 0;
 
@@ -58,6 +65,7 @@ export class BarkOracle {
     for (const mesh of meshes) {
       if (this.read.has(mesh)) continue;
       this.read.add(mesh);
+      this.neighborhoods.clear();
       mesh.updateWorldMatrix(true, false);
       const pos = mesh.geometry.getAttribute("position"), idx = mesh.geometry.getIndex();
       if (idx === null) throw new Error(`BARK_MESH_UNINDEXED: ${mesh.name}`);
@@ -87,33 +95,38 @@ export class BarkOracle {
    * clipping changes the candidate point, never which solid owns the delivered triangle.
    */
   nearest(p: THREE.Vector3, reach: number, minY: number): Nearest[] {
-    const best = new Map<string, Nearest>(), q = new THREE.Vector3(), seen = new Set<Tri>();
+    const best = new Map<string, Nearest>(), q = new THREE.Vector3();
     const lo = (x: number): number => Math.floor((x - reach) / CELL), hi = (x: number): number => Math.floor((x + reach) / CELL);
-    for (let i = lo(p.x); i <= hi(p.x); i++) for (let j = lo(p.y); j <= hi(p.y); j++) for (let k = lo(p.z); k <= hi(p.z); k++) {
-      const cell = this.cells.get(key(i, j, k));
-      if (cell === undefined) continue;
-      for (const tri of cell) {
-        if (seen.has(tri)) continue;
-        seen.add(tri);
-        if (Math.max(tri.a.y, tri.b.y, tri.c.y) < minY) continue;
-        closestOnTriangle(p, tri.a, tri.b, tri.c, q);
-        if (q.y < minY) {
-          // A convex triangle's constrained minimum lies on the clipping boundary when its
-          // unconstrained minimum is outside: the plane cuts a segment, or one tangent vertex.
-          const cuts: THREE.Vector3[] = [];
-          for (const [a, b] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]] as const) {
-            if (a.y === minY) cuts.push(a);
-            if ((a.y < minY && b.y > minY) || (b.y < minY && a.y > minY)) {
-              cuts.push(a.clone().lerp(b, (minY - a.y) / (b.y - a.y)));
-            }
-          }
-          q.copy(held(cuts[0], 0, cuts.length));
-          if (cuts.length === 2) new THREE.Line3(q.clone(), held(cuts[1], 1, cuts.length)).closestPointToPoint(p, true, q);
-        }
-        const distance = q.distanceTo(p), previous = best.get(tri.solid);
-        if (distance > reach || (previous && previous.distance <= distance)) continue;
-        best.set(tri.solid, { solid: tri.solid, distance, signed: new THREE.Vector3().subVectors(p, q).dot(tri.n), tri });
+    const x0 = lo(p.x), x1 = hi(p.x), y0 = lo(p.y), y1 = hi(p.y), z0 = lo(p.z), z1 = hi(p.z);
+    const neighborhood = `${x0},${x1},${y0},${y1},${z0},${z1}`;
+    let triangles = this.neighborhoods.get(neighborhood);
+    if (triangles === undefined) {
+      const seen = new Set<Tri>();
+      for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) for (let k = z0; k <= z1; k++) {
+        for (const tri of this.cells.get(key(i, j, k)) ?? []) seen.add(tri);
       }
+      triangles = [...seen];
+      this.neighborhoods.set(neighborhood, triangles);
+    }
+    for (const tri of triangles) {
+      if (Math.max(tri.a.y, tri.b.y, tri.c.y) < minY) continue;
+      closestOnTriangle(p, tri.a, tri.b, tri.c, q);
+      if (q.y < minY) {
+        // A convex triangle's constrained minimum lies on the clipping boundary when its
+        // unconstrained minimum is outside: the plane cuts a segment, or one tangent vertex.
+        const cuts: THREE.Vector3[] = [];
+        for (const [a, b] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]] as const) {
+          if (a.y === minY) cuts.push(a);
+          if ((a.y < minY && b.y > minY) || (b.y < minY && a.y > minY)) {
+            cuts.push(a.clone().lerp(b, (minY - a.y) / (b.y - a.y)));
+          }
+        }
+        q.copy(held(cuts[0], 0, cuts.length));
+        if (cuts.length === 2) new THREE.Line3(q.clone(), held(cuts[1], 1, cuts.length)).closestPointToPoint(p, true, q);
+      }
+      const distance = q.distanceTo(p), previous = best.get(tri.solid);
+      if (distance > reach || (previous && previous.distance <= distance)) continue;
+      best.set(tri.solid, { solid: tri.solid, distance, signed: q.subVectors(p, q).dot(tri.n), tri });
     }
     return [...best.values()];
   }

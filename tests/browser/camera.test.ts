@@ -49,3 +49,30 @@ test("with no bark on its arm, sits out at its whole distance", () => {
   const away = placed(trunk, Math.PI / 2, 30).position, open = placed(new Ground(openTrees()), -Math.PI / 2, 30).position;
   expect([away, open].map(p => p.toArray().map(v => Number(v.toFixed(9)) + 0))).toStrictEqual([[70, 5, 0], [10, 5, 0]]);
 });
+
+test("uses cos(el)*sin(az) at oblique azimuth, probes at t === distance, and allows exact BARK_MARGIN", () => {
+  // oblique azimuth and elevation where sin(az) !== 1 and cos(el) !== 1
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, { barkClearance: (): number => BARK_MARGIN });
+  cam.follow = false;
+  cam.target.set(0, 0, 0);
+  cam.az = 0.7;
+  cam.el = 0.4;
+  cam.dist = 10;
+  cam.update(1 / 60, cam.target, cam.up);
+  // exact BARK_MARGIN clearance stays at full distance (kills < -> <=) and verifies cos(el)*sin(az)
+  expect(camera.position.x).toBeCloseTo(10 * Math.cos(0.4) * Math.sin(0.7), 9);
+  expect(camera.position.y).toBeCloseTo(10 * Math.sin(0.4), 9);
+  expect(camera.position.z).toBeCloseTo(10 * Math.cos(0.4) * Math.cos(0.7), 9);
+
+  // distance === ARM_START (1): bark closer than BARK_MARGIN right at t = 1 must pull in to 1 - STEP
+  const closeCam = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const pulled = new OrbitCam(closeCam, document.createElement("div"), () => undefined, { barkClearance: (): number => BARK_MARGIN - 0.01 });
+  pulled.follow = false;
+  pulled.target.set(0, 0, 0);
+  pulled.az = 0;
+  pulled.el = 0;
+  pulled.dist = 1;
+  pulled.update(1 / 60, pulled.target, pulled.up);
+  expect(closeCam.position.z).toBeCloseTo(1 - STEP, 9);
+});

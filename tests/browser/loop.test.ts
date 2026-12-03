@@ -22,6 +22,8 @@ describe("the frame loop", () => {
   test("ticks and draws once a frame with steps no longer than MAX_STEP, and stops for good", async () => {
     const loop = start(window, document);
     expect(loop.fps).toBeNull();
+    expect(loop.frameTimes).toBeNull();
+    expect(loop.game.renderer.getContextAttributes()?.preserveDrawingBuffer).toBe(false);
     expect(canvases()).toBe(1);
     await frames(12);
     const drawn = loop.frames();
@@ -46,6 +48,7 @@ describe("the frame loop", () => {
     const fps = loop.fps;
     if (fps === null) throw new Error("no frame-rate readout with ?fps");
     expect(fps.parentElement).toBe(document.body);
+    expect([fps.style.position, fps.style.top]).toStrictEqual(["fixed", "40px"]);
     // the count of frames over the last second or more, rounded, never more than were drawn in all
     await wait(2500);
     const shown = /^(\d+) fps$/.exec(fps.textContent);
@@ -62,6 +65,7 @@ describe("the frame loop", () => {
     const out = loop.frameTimes;
     if (out === null) throw new Error("no frame-time readout with ?frames");
     expect(out.parentElement).toBe(document.body);
+    expect([out.style.position, out.style.top]).toStrictEqual(["fixed", "60px"]);
     expect(out.textContent).toBe("measuring frame times");
     // 5 s of warm-up, half a second measured, and a little to spare
     await wait(6500);

@@ -4,13 +4,12 @@
  * stand is refused; beside a tall boulder whose edge would put a foot in under its hip, where the leg
  * drawn on it goes into the boulder, the foot lands at the first spot along the body where the drawn
  * leg is clear; with no such spot the foot is not set down but swings again, held up, until the way is
- * clear; and walks begun at 25 different moments never leave a leg in the ground or stretched past its
- * reach, and force no more early steps than the two-minute walk allows.
+ * clear. The 25 long autopilot walks live in foothold-walks-*.test.ts so each browser file can finish
+ * independently while retaining every start, simulated frame and assertion.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { Body } from "../../src/body.js";
-import { TEMPO } from "../../src/centipede.js";
 import { LEG, legScale, segS } from "../../src/dimensions.js";
 import { Gait, duty, stride, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
@@ -23,8 +22,6 @@ import { BERTH, boulderBeside } from "./boulders.js";
 import { legAt, makeGame } from "./page.js";
 
 const DT = 1 / 60;
-/** Run for this many of the centipede's own seconds, TEMPO of which pass in each second of the wall clock. */
-const live = (g: Game, own: number): void => { for (let k = 0; k < Math.round(own / TEMPO / DT); k++) g.tick(DT); };
 // the rules the gait states: a step lands within 0.96 of its reach, a planted foot past 0.995 is forced
 // to step, a foothold folds its leg no tighter than a tenth of the way from fully folded to straight,
 // and a foot finding no foothold swings again over half a swing
@@ -140,31 +137,5 @@ describe("beside a tall boulder", () => {
     expect(stepOf(leg)).toBe("planted");
     expect(stats.missedFootholds).toBe(1);
     expect(unfit(g, leg, leg.foot)).toBe(false);
-  });
-});
-
-// The autopilot begun a quarter second apart over its first six seconds, and 2.9 s late. On these walks
-// the gait of d343145 put a leg in the ground (begun 4.25 s late), stretched one past its reach (5.25 s
-// late), and forced 7 to 9 early steps on five more (0, 0.5, 2.25, 2.75 and 4.75 s late).
-const STARTS = [-2.9, ...Array.from({ length: 24 }, (_, n) => -0.25 * n)];
-
-describe("the autopilot", () => {
-  // begun at different moments the walk takes different paths past different rocks; the first of these,
-  // the default, set a foot down in under its hip beside a hugged boulder 133 of its seconds in, its
-  // knee forced 0.16 into the stone beyond, before landings were judged by the leg drawn on them
-  // Upheld claim f60d0a6a: judge all 4800 updates per start, independently of host elapsed time.
-  test.each(STARTS)("begun %f s later walks four minutes of its own with no leg in the ground and few forced steps", { timeout: 0 }, idle => {
-    const g = makeGame();
-    g.idle = idle;
-    live(g, 240);
-    const s = g.bug.stats;
-    expect(g.bug.steer.auto).toBe(true);
-    expect(s.legInSurface).toBe(0);
-    expect(s.stretchOver).toBe(0);
-    expect(s.nonFinite).toBe(0);
-    expect(s.minFootRock).toBeGreaterThan(0);
-    // a forced early step is a rare rescue, as the two-minute walk of scenarios.test.ts holds it: at
-    // most 2 in 120 of its seconds, so 4 in these 240
-    expect(s.forcedSteps).toBeLessThanOrEqual(4);
   });
 });

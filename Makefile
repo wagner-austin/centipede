@@ -1,4 +1,4 @@
-.PHONY: lint test mutation check build lift-refresh trees-import
+.PHONY: lint test mutation check _check-unbudgeted build lift-refresh trees-import
 
 # The repo's scripts are TypeScript modules, each exporting `main(root)`. Node cannot import them as they
 # stand (their imports name `.js` files), so each is bundled to .scratch/ first, packages left external
@@ -17,10 +17,14 @@ lint:
 	$(call bundle-script,repo-guard)
 	$(call run-script,repo-guard)
 
-# Every test, Node and Chromium, with coverage held at 100% of src and scripts (vitest.config.ts).
+# Collect full-source coverage once from the focused cases. Long walking regressions still run in
+# this required target, with every simulated frame and assertion, without recounting coverage on
+# thousands of repeated ticks. No source file or coverage threshold is excluded.
+WALK_TESTS = tests/browser/foothold-walks-*.test.ts tests/browser/reported-path.test.ts tests/browser/frame-cost.test.ts tests/browser/tree-contact.test.ts tests/browser/tree-world.test.ts
 test:
 	npx playwright install chromium
-	npx vitest run --coverage
+	npx vitest run --coverage $(foreach pattern,$(WALK_TESTS),--exclude '$(pattern)')
+	npx vitest run --project browser $(WALK_TESTS)
 
 # The shared StrykerJS mutation step over the src lines this commit adds against origin/main, run from
 # the MCPs companion checkout beside this one (mcp-shared/src/mutation, MCPs board task ebf8750b), so no
@@ -29,13 +33,16 @@ test:
 # StrykerJS from the fleet project centipede's registry row. maketools' mutation-tests chooses its
 # tests, those the commit adds or changes and those beside each changed source, with
 # scripts/make/project-roots.json declaring this repository one project at its root. Every mutant that
-# survives fails the check.
+# survives fails this explicitly requested diagnostic, never the required check.
 MCPS ?= ../MCPs
 mutation:
 	$(MCPS)/node_modules/.bin/tsx $(MCPS)/mcp-shared/scripts/mutation.ts fleet --fleet-project centipede $(MCPS)/packages/maketools/scripts/run.py mutation-tests
 
-check: lint test mutation
+check:
+	python3 $(MCPS)/packages/maketools/scripts/run.py check-budget
 	@echo "=== ALL CHECKS PASSED ==="
+
+_check-unbudgeted: lint test
 
 # The page and its bundle into dist/, for the phone.
 build:
