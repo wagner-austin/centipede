@@ -17,17 +17,17 @@ if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
 
 // The entry module owns page-lifetime listeners; its test requires a fresh document.
 const lifecycleTests = ["tests/browser/main.test.ts"];
-// Scheduling estimates from complete fleet run f8ff7b72; never timeouts or acceptance bounds.
-// The two relocated cases use conservative estimates from their instrumented collection.
+// Scheduling estimates from completed files in fleet run 9c338bfc, retaining f8ff7b72's
+// estimates for files the deadline interrupted. These are never timeouts or acceptance bounds.
 const walkCosts = new Map(([
-  ["tree-contact", 133], ["tree-contact-fixtures", 25], ["tree-world", 100], ["frame-cost", 88],
-  ["foothold-walks-1", 98], ["foothold-walks-2", 73], ["foothold-walks-3", 69],
-  ["foothold-walks-4", 94], ["foothold-walks-5", 63], ["foothold-walks-6", 72],
-  ["foothold-walks-7", 55], ["foothold-walks-8", 85],
-  ["reported-path", 67], ["feeler-clearance", 63], ["climb-controls", 53],
-  ["tree-culling", 40], ["climb-trunk-spacing", 38], ["feeler-clock", 33],
+  ["tree-contact", 120], ["tree-contact-fixtures", 7], ["tree-world", 72], ["frame-cost", 84],
+  ["foothold-walks-1", 105], ["foothold-walks-2", 83], ["foothold-walks-3", 69],
+  ["foothold-walks-4", 102], ["foothold-walks-5", 63], ["foothold-walks-6", 86],
+  ["foothold-walks-7", 55], ["foothold-walks-8", 89],
+  ["reported-path", 50], ["feeler-clearance", 48], ["climb-controls", 34],
+  ["tree-culling", 25], ["climb-trunk-spacing", 38], ["feeler-clock", 9],
   ["climb-floor-spacing", 12], ["near-rocks", 7], ["camera-bark", 1],
-  ["wrap", 59], ["autopilot-walk", 40],
+  ["wrap", 23], ["autopilot-walk", 12],
 ] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
 const walkTests = [...walkCosts.keys()];
 
