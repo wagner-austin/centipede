@@ -34,16 +34,33 @@ describe("the chunks round the start", () => {
     if (!(left instanceof THREE.Mesh) || !(right instanceof THREE.Mesh)) throw new Error("chunk rock mesh missing");
     const expected = Array.from(right.geometry.getAttribute("position").array);
     const envelopes = b.obstacles.map(o => Array.from(o.env));
+    expect(expected.length).toBeGreaterThan(0);
+    expect(envelopes.length).toBeGreaterThan(0);
+    first.update(0, 0); first.work();
+    second.update(0, 0); second.work();
+    const stoneA = a.stones[0]?.record, stoneB = b.stones[0]?.record;
+    if (!stoneA || !stoneB) throw new Error("chunk stone placement missing");
+    const top = Array.from(stoneB.top), body = Array.from(stoneB.body);
+    expect(top.length).toBeGreaterThan(0);
+    expect(body.length).toBeGreaterThan(0);
     left.geometry.getAttribute("position").setX(0, 9999);
     for (const o of a.obstacles) o.env.fill(9999);
+    stoneA.top.fill(9999); stoneA.body.fill(9999);
     first.update(1000, 1000);
     expect(first.chunks.size).toBe(0);
     expect(Array.from(right.geometry.getAttribute("position").array)).toStrictEqual(expected);
     expect(b.obstacles.map(o => Array.from(o.env))).toStrictEqual(envelopes);
-    const third = make().build(0, 0), fresh = third.group.children[0];
+    expect(Array.from(stoneB.top)).toStrictEqual(top);
+    expect(Array.from(stoneB.body)).toStrictEqual(body);
+    const thirdField = make(), third = thirdField.build(0, 0), fresh = third.group.children[0];
     if (!(fresh instanceof THREE.Mesh)) throw new Error("chunk rock mesh missing");
     expect(Array.from(fresh.geometry.getAttribute("position").array)).toStrictEqual(expected);
     expect(third.obstacles.map(o => Array.from(o.env))).toStrictEqual(envelopes);
+    thirdField.update(0, 0); thirdField.work();
+    const stoneC = third.stones[0]?.record;
+    if (!stoneC) throw new Error("chunk stone placement missing");
+    expect(Array.from(stoneC.top)).toStrictEqual(top);
+    expect(Array.from(stoneC.body)).toStrictEqual(body);
   });
 
   test("hold nothing on the starting body in any generated world, and the two start stones in every one", () => {
