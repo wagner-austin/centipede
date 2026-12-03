@@ -4,7 +4,7 @@ import { TEMPO } from "../../src/centipede.js";
 import { WALL_CLEARANCE } from "../../src/steering.js";
 import { newWallHit } from "../../src/tree-shape.js";
 import { BARK_TOLERANCE, BarkOracle, bugPoints } from "./bark-oracle.js";
-import { makeGame } from "./page.js";
+import { disposeGames, makeGame } from "./page.js";
 import { SWEEP } from "./tree-contact-starts.js";
 
 const DT = 1 / 60;
@@ -14,7 +14,7 @@ const WALK = 60;
 const BESIDE = 2;
 
 describe("walking past trees", () => {
-  test("plants its feet beside the bark of several trees and sides, and keeps every point out of the bark and every leg out of the ground", () => {
+  test("plants its feet beside the bark of several trees and sides, and keeps every point out of the bark and every leg out of the ground", async () => {
     let beside = 0, travel = 0;
     const sides = new Set<string>(), inside: string[] = [];
     for (const start of SWEEP) {
@@ -56,7 +56,7 @@ describe("walking past trees", () => {
       const s = g.bug.stats;
       expect([s.legInSurface, s.stretchOver, s.nonFinite]).toStrictEqual([0, 0, 0]);
       expect(s.minBodyWall).toBeGreaterThan(WALL_CLEARANCE - 0.1);
-      g.dispose();
+      await disposeGames();
     }
     expect(inside.slice(0, 20)).toStrictEqual([]);
     expect(beside).toBeGreaterThanOrEqual(300);
