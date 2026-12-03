@@ -54,7 +54,7 @@ export default defineConfig({
     maxWorkers,
     bail: 1,
     coverage: {
-      provider: "istanbul",
+      provider: "v8",
       include: ["src/**/*.ts", "scripts/**/*.ts"],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
