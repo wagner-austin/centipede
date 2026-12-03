@@ -38,6 +38,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     maxWorkers: 4,
+    bail: 1,
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],
