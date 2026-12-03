@@ -37,7 +37,7 @@ export function wingCanvas(sp: Species, surface: WingSurface = WingSurface.Upper
 }
 
 /** A pair of wings side by side, `size` tall, for the collection's list. */
-export function wingThumb(sp: Species, size = 64): HTMLCanvasElement {
+export function wingThumb(sp: Species, size: number): HTMLCanvasElement {
   const { canvas, g } = paint(size * 2, size);
   const wing = wingCanvas(sp);
   const h = size, w = (W / H) * h;

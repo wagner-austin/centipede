@@ -151,7 +151,7 @@ export function makeNoise3(seed: number): Noise3 {
  * Returns:
  *   THREE.CylinderGeometry: the geometry, its base at y = 0 and its tip at y = 1.
  */
-export function boneGeometry(r0: number, r1: number, radial = 8): THREE.CylinderGeometry {
+export function boneGeometry(r0: number, r1: number, radial: number): THREE.CylinderGeometry {
   const g = new THREE.CylinderGeometry(r1, r0, 1, radial, 1, false);
   g.translate(0, 0.5, 0);
   return g;
@@ -170,7 +170,7 @@ export function boneGeometry(r0: number, r1: number, radial = 8): THREE.Cylinder
  * Returns:
  *   THREE.LatheGeometry: the article, closed at both ends.
  */
-export function articleGeometry(r0: number, r1: number, bulge = 0.15, radial = 8): THREE.LatheGeometry {
+export function articleGeometry(r0: number, r1: number, bulge: number, radial: number): THREE.LatheGeometry {
   const pts = [new THREE.Vector2(1e-3, 0)];
   const n = 12;
   for (let k = 0; k <= n; k++) {
@@ -199,7 +199,7 @@ const _m = new THREE.Matrix4();
  *   b (THREE.Vector3): where it ends; at a, it stands straight up with no length.
  *   thick (number): the scale across it.
  */
-export function setBone(mesh: THREE.InstancedMesh, idx: number, a: THREE.Vector3, b: THREE.Vector3, thick = 1): void {
+export function setBone(mesh: THREE.InstancedMesh, idx: number, a: THREE.Vector3, b: THREE.Vector3, thick: number): void {
   _dir.subVectors(b, a);
   const len = _dir.length();
   if (len < 1e-6) _dir.set(0, 1, 0); else _dir.divideScalar(len);
@@ -282,7 +282,7 @@ export function plateGeometry(shape: PlateShape): THREE.SphereGeometry {
  * Returns:
  *   THREE.TubeGeometry: the tube, with a color attribute when colorAt is given.
  */
-export function taperedTube(points: THREE.Vector3[], r0: number, r1: number, tubular = 24, radial = 8,
+export function taperedTube(points: THREE.Vector3[], r0: number, r1: number, tubular: number, radial: number,
   colorAt: ((t: number) => THREE.Color) | null = null): THREE.TubeGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
   const g = new THREE.TubeGeometry(curve, tubular, 1, radial, false);

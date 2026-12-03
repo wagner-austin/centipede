@@ -281,8 +281,8 @@ function coreTube(mat: THREE.Material): THREE.Mesh {
 function makeForcipule(side: number): THREE.Group {
   const pivot = new THREE.Group();
   pivot.position.set(side * 0.06, -0.045, 0.1);
-  const pts = [[0, 0, 0], [0.035, 0.002, 0.04], [0.042, 0.003, 0.09], [0.026, 0.002, 0.13], [-0.008, -0.003, 0.15]]
-    .map(([x = 0, y = 0, z = 0]) => new THREE.Vector3(side * x, y, z));
+  const shape: readonly (readonly [number, number, number])[] = [[0, 0, 0], [0.035, 0.002, 0.04], [0.042, 0.003, 0.09], [0.026, 0.002, 0.13], [-0.008, -0.003, 0.15]];
+  const pts = shape.map(([x, y, z]) => new THREE.Vector3(side * x, y, z));
   const pale = new THREE.Color(0xd9c79a), dark = new THREE.Color(0x2a1e24);
   const geo = taperedTube(pts, 0.024, 0.004, 24, 8, t => pale.clone().lerp(dark, smoothstep(0.55, 0.85, t)));
   const fang = new THREE.Mesh(geo, chitin(0xffffff, { vertexColors: true, clearcoat: 0.7 }));
