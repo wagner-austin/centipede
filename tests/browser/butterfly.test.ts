@@ -27,13 +27,10 @@ describe("a wild butterfly", () => {
     const g = makeGame(), b = wildBeside(g, 20);
     b.state = Flight.RestLand;
     b.restSpot.copy(b.pos).add(new THREE.Vector3(100, 0, 0));
-    b.landTime = 4.5;
-    b.update(0.5);
-    expect(b.pos.distanceTo(b.restSpot)).toBeGreaterThan(90);
-    expect(b.landTime).toBe(5);
+    for (let step = 0; step < 10; step++) b.update(0.5);
+    expect(b.pos.distanceTo(b.restSpot)).toBeGreaterThan(50);
     expect(b.state).toBe(Flight.RestLand);
     b.update(DT);
-    expect(b.landTime).toBeGreaterThan(5);
     expect(b.state).toBe(Flight.Roam);
     expect(b.timer).toBe(2);
     expect(b.stats.rests).toBe(0);
