@@ -51,6 +51,10 @@ const off = (q: number, i: number): number => Math.max(0, i * HASH_CELL - q, q -
  * hash. They grow to the most a search has held (three along each axis at full reach).
  */
 const _cubeDist: number[] = [], _cubeSlot: number[] = [];
+/** Reused triangle marks; only IDs touched by the preceding query need clearing. */
+let _seen = new Uint8Array(0);
+const _touched: number[] = [];
+let _touchedCount = 0;
 
 /** closest's triangle, the point it is asked about, and its answer; a triangle's sphere and normal. */
 const _tri = new THREE.Triangle(), _from = new THREE.Vector3(), _q = new THREE.Vector3(), _sphere = new THREE.Vector4(), _face = new THREE.Vector3();
@@ -157,23 +161,33 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
     _cubeDist[slot] = d; _cubeSlot[slot] = found;
   }
   const { start, end, items } = m.hash;
+  for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
+  _touchedCount = 0;
+  if (_seen.length < m.spheres.length / 4) _seen = new Uint8Array(m.spheres.length / 4);
   for (let c = 0; c < cubes; c++) {
     if (held(_cubeDist[c], c, _cubeDist.length) > best) break;
     const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = held(end[cube], cube, end.length);
     hit.read++;
-    // a triangle in several of these cubes is measured in each, to the same answer: it is found once as
-    // nearest, and ties, equally near and equally square, change nothing. One whose bounding sphere
-    // keeps farther off than the nearest found is not measured: no point of it can be nearer
+    // Without a field, a triangle gives the same answer in every cube. Keep its first encounter;
+    // a later encounter cannot improve a nearer bound or an equal-distance, equal-facing tie.
+    // Field seams depend on the current search bound and must still be evaluated at each encounter.
+    // A bounding sphere farther off than the nearest found cannot offer a nearer point.
     for (let n = held(start[cube], cube, start.length); n < last; n++) {
       const t = held(items[n], n, items.length);
+      if (under === null) {
+        if (_seen[t] === 1) continue;
+        _seen[t] = 1;
+        _touched[_touchedCount++] = t;
+      }
       _sphere.fromArray(m.spheres, t * 4);
       const sx = u - _sphere.x, sy = h - _sphere.y, sz = v - _sphere.z;
       if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best) continue;
       closest(m, t, u, h, v);
       hit.measured++;
-      if (_q.distanceTo(_from) > best) continue;
+      const distance = _q.distanceTo(_from);
+      if (distance > best) continue;
       // under a field, only what stands over it is bark the point may find, its seam included
-      const d = under === null ? _q.distanceTo(_from) : exposedOf(s, m, t, x, y, z, under, best);
+      const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
       if (d > best) continue;
       const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
       // how squarely the point faces it, times d: the triangles it is weighed against are as near
