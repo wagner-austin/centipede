@@ -12,6 +12,19 @@ import { WORLD_SIZE } from "../../src/terrain.js";
 import { makeGame, releaseGame } from "./page.js";
 
 describe("game start pose and tree streaming", () => {
+  test("simulates without baking GPU textures and reuses the environment after its first rendered frame", () => {
+    const g = makeGame();
+    g.tick(1 / 60);
+    expect(g.scene.environment).toBeNull();
+    expect(g.renderer.info.memory.textures).toBe(0);
+    g.render(1 / 60);
+    const environment = g.scene.environment;
+    expect(environment).not.toBeNull();
+    expect(g.renderer.info.memory.textures).toBeGreaterThan(0);
+    g.render(1 / 60);
+    expect(g.scene.environment).toBe(environment);
+  });
+
   test("preloads trees at origin and centres chunks and camera azimuth on an oblique start pose", () => {
     const atOrigin = makeGame(undefined, ORIGIN_START);
     // start tree at (0, 165) lies inside LOAD_MARGIN, so constructor fills its meshes before any tick
