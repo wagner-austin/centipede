@@ -9,13 +9,14 @@ import { Body } from "../src/body.js";
 import { ANTENNA_ARTICLES, SEGMENTS, ULTIMATE_ARTICLES } from "../src/dimensions.js";
 import { restOnBark } from "../src/feeler-bark.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../src/feeler-motion.js";
-import { ANTENNA_POINTS, CLEAR_MARGIN, settleFeelers, ultimateRadius, writeAntennae, writeUltimate } from "../src/feelers.js";
+import { ANTENNA_POINTS, CLEAR_MARGIN, settleFeelers, ultimateLength, ultimateRadius, writeAntennae, writeUltimate } from "../src/feelers.js";
 import { Ground } from "../src/ground.js";
-import type { Obstacle } from "../src/rocks.js";
+import { rockClears, type Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, buildScan, newWallHit, standTree } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
+import { drawn } from "./browser/feeler-measure.js";
 import { box, openTrees, ramp, ridgeMesh } from "./tree-fixtures.js";
 
 const TREE_SCALE = 4.2, K = TREE_SCALE * METRE, HALF = 0.05 * K;
@@ -162,7 +163,7 @@ describe("feeler clearance", () => {
       pos.setFromMatrixPosition(m);
       expect(trees.woodGap(pos.x, pos.y, pos.z), `ultimate article ${k}: ${pos.toArray()}`).toBeGreaterThanOrEqual(0.012 - 0.16);
     }
-    // also confirm ultimate legs lift over a rock directly behind the tail
+    // The same boulder obstructs the ordinary pose, then every drawn tube clears it.
     const openGround = new Ground(openTrees());
     const rocks: Obstacle[] = [];
     const bodyRock = new Body(openGround, rocks, ORIGIN_START), tail = bodyRock.seg(SEGMENTS - 1);
@@ -176,14 +177,24 @@ describe("feeler clearance", () => {
       pos.setFromMatrixPosition(m);
       expect(Math.hypot(pos.x - rockBehind.x, pos.z - rockBehind.z) - rockBehind.r).toBeGreaterThan(ultimateRadius(0) + CLEAR_MARGIN);
     }
+    const unobstructed = Array.from({ length: ULTIMATE_ARTICLES * 2 }, (_, k) => drawn(ultMesh, k));
+    expect(unobstructed.some((a, k) => {
+      const gap = ultimateRadius(k % ULTIMATE_ARTICLES) + CLEAR_MARGIN;
+      return !rockClears(rockBehind, a.start, a.dir, a.end.distanceTo(a.start), gap, gap);
+    })).toBe(true);
     rocks.push(rockBehind);
     writeUltimate(ultMesh, bodyRock, settled(bodyRock));
-    let maxY = -Infinity;
+    expect(ultMesh.count).toBe(ULTIMATE_ARTICLES * 2);
+    // Claim 162762ce: physical contact may turn around a tall rock rather than over it.
+    // The 1e-6 allowance covers only reconstruction of the exported Float32 matrices.
+    const axis = new THREE.Vector3();
     for (let k = 0; k < ULTIMATE_ARTICLES * 2; k++) {
+      const a = drawn(ultMesh, k), article = k % ULTIMATE_ARTICLES;
+      const len = a.end.distanceTo(a.start), radius = ultimateRadius(article), gap = radius + CLEAR_MARGIN - 1e-6;
+      expect(len).toBeCloseTo(ultimateLength(article), 5);
       ultMesh.getMatrixAt(k, m);
-      pos.setFromMatrixPosition(m);
-      maxY = Math.max(maxY, pos.y);
+      for (const column of [0, 2]) expect(axis.setFromMatrixColumn(m, column).length()).toBeCloseTo(radius, 7);
+      expect(rockClears(rockBehind, a.start, a.dir, len, gap, gap), `ultimate article ${k}`).toBe(true);
     }
-    expect(maxY).toBeGreaterThan(2.5);
   });
 });
