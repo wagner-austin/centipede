@@ -1,5 +1,8 @@
 .PHONY: lint test mutation check _check-unbudgeted build lift-refresh trees-import
 
+# Coverage reuse is supplied only by the browser recipe, never by the caller's environment.
+unexport CENTIPEDE_NODE_COVERAGE
+
 # The repo's scripts are TypeScript modules, each exporting `main(root)`. Node cannot import them as they
 # stand (their imports name `.js` files), so each is bundled to .scratch/ first, packages left external
 # so they resolve from node_modules, and its `main` is called on the repo root: the shape idle's and

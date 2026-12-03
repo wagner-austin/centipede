@@ -30,13 +30,15 @@ const coverageExclude = nodeCoverage === undefined ? [] : coveredSources(JSON.pa
  * flags slime's lifted ``scripts/chromium-launch.ts`` holds for the platform, at the phone's viewport.
  * The browser project below runs in it.
  */
-export const chromium: BrowserConfigOptions = {
-  enabled: true,
-  commands: { cameraPointer },
-  headless: true,
-  provider: playwright({ launchOptions: { args: [...chromiumLaunchArgs(process.platform)] } }),
-  instances: [{ browser: "chromium", viewport: { width: 412, height: 860 } }],
-};
+function chromium(): BrowserConfigOptions {
+  return {
+    enabled: true,
+    commands: { cameraPointer },
+    headless: true,
+    provider: playwright({ launchOptions: { args: [...chromiumLaunchArgs(process.platform)] } }),
+    instances: [{ browser: "chromium", viewport: { width: 412, height: 860 } }],
+  };
+}
 
 /**
  * Focused test projects, one coverage report, and nothing excluded from it: the layout idle's config
@@ -83,7 +85,7 @@ export default defineConfig({
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
           exclude: walkTests,
           fileParallelism: true,
-          browser: chromium,
+          browser: chromium(),
         },
       },
       {
@@ -92,7 +94,7 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: "walks", include: walkTests, fileParallelism: true, browser: chromium },
+        test: { name: "walks", include: walkTests, fileParallelism: true, browser: chromium() },
       },
     ],
   },
