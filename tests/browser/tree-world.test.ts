@@ -20,7 +20,7 @@ import { CONTACT_CAP, GRID_RES, START_CLEAR, newWallHit } from "../../src/tree-s
 import { held } from "../../src/util.js";
 import { BARK_TOLERANCE, BarkOracle } from "./bark-oracle.js";
 import { BarkSections } from "./bark-section.js";
-import { makeGame } from "./page.js";
+import { disposeGames, makeGame } from "./page.js";
 
 const DT = 1 / 60;
 /**
@@ -155,7 +155,7 @@ describe("chunk reloads beside a tree", () => {
 });
 
 describe("what moves and stands among the trees", () => {
-  test("puts no boulder, stem, stone or tuft in bark on any fixed route, and lets no butterfly fly into it", () => {
+  test("puts no boulder, stem, stone or tuft in bark on any fixed route, and lets no butterfly fly into it", async () => {
     let near = 0, checked = 0;
     for (const start of [ORIGIN_START, ...ROUTES.values(), WRAP_START]) {
       const g = makeGame(undefined, start);
@@ -174,7 +174,7 @@ describe("what moves and stands among the trees", () => {
         if (n % 60 === 0) refresh(r, g);
         for (const b of g.flock.all) expect(inBark(r, b.pos), `butterfly at frame ${n} from ${start.x}, ${start.z}`).toBeNull();
       }
-      g.dispose();
+      await disposeGames();
     }
     // props stand right beside the bark, so the rule keeping them out is what is tested
     expect(checked).toBeGreaterThan(1000);
@@ -214,7 +214,7 @@ describe("the start", () => {
 });
 
 describe("the camera", () => {
-  test("never sits in bark, orbiting at full zoom beside the trunk and facing it, though its arm would put it there", () => {
+  test("never sits in bark, orbiting at full zoom beside the trunk and facing it, though its arm would put it there", async () => {
     // two starts at a bark cliff, on two trees: the foot route, 5 off the start tree's bark, and a head 4
     // off tree 0,0's, across the wrap (tree-contact.test.ts's first sweep start). The crossing route stands 20 off, inside
     // MAX_DIST (26), and its arm was measured never to reach the bark in two turns, so it tests no rule.
@@ -240,7 +240,7 @@ describe("the camera", () => {
         arm.set(Math.cos(g.cam.el) * Math.sin(g.cam.az), Math.sin(g.cam.el), Math.cos(g.cam.el) * Math.cos(g.cam.az));
         if (inBark(r, g.cam.target.clone().addScaledVector(arm, g.cam.dist)) !== null) wouldBe.add(name);
       }
-      g.dispose();
+      await disposeGames();
     }
     // on each route the arm alone would have put it in bark, so the rule holding it out is what is tested
     expect([...wouldBe].sort()).toStrictEqual(["foot", "tree 0,0"]);
