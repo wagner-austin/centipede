@@ -177,14 +177,12 @@ here:
 - **Every test is seen to fail first.** A new or changed test is run against
   code that lacks the behaviour it tests, and fails, before it passes. A test
   that has never been red has never been seen to work.
-- **Changed code survives no mutant.** The source a commit changes is
-  mutation tested: small deliberate bugs (a flipped comparison, a deleted
-  statement, a swapped boolean) are made one at a time and the tests rerun.
-  Every mutant must fail a test. A surviving mutant is killed by a new test,
-  or, when it changes nothing observable, removed by rewriting the code so
-  it cannot occur. There is no ignore list. Coverage measures execution;
-  mutation measures detection of the faults exercised. Neither establishes
-  that every requirement or modeling assumption was tested.
+- **Mutation is an optional diagnostic.** The 2026-12-02 amendment below
+  supersedes the original mandatory mutation rule for MCPs, API and
+  Centipede. Use targeted mutation when it helps assess important logic;
+  required validation keeps coverage and finishes within five minutes.
+  Report the chosen scope and surviving mutants honestly. An omitted
+  mutation run is not evidence of zero survivors.
 - **Expected values come from outside the code under test**: worked by
   hand, taken from a published source, read off real data, or produced by a
   simpler reference implementation. A value copied from what the code
@@ -258,7 +256,8 @@ repositories; CAD is the motivating example, not the only application:
   must reach the real behavior and fail for the intended assertion or
   rejection mismatch; an import, syntax, collection or infrastructure error
   is not that evidence. Run the same test after the fix, alongside the
-  required regression, coverage and mutation checks.
+  required regression and coverage checks, and any targeted mutation
+  diagnostics chosen for the change.
 - **Do not equate software checks with physical truth.** Review which
   assumptions and requirements the tests cover and which remain unverified.
   Full coverage and mutation kills do not prove missing validation exists,
@@ -267,3 +266,21 @@ repositories; CAD is the motivating example, not the only application:
 The graded form is `CODE_STANDARDS.md`. These are integration-test and
 review obligations; this amendment does not claim that a new automated
 guard has been implemented.
+
+## Five-minute required validation, added 2026-12-02
+
+The operator explicitly replaced exhaustive mandatory mutation testing
+across MCPs, API and Centipede after multi-hour validation blocked delivery:
+
+> across all three:
+> - Keep coverage.
+> - Remove exhaustive mutation testing from mandatory validation.
+> - Use targeted mutation testing when it helps assess important logic.
+> - Fix slow and redundant tests so the entire required check finishes within five minutes.
+
+This supersedes the mandatory mutation requirement above. Coverage remains
+required at the existing thresholds. The five-minute limit applies to the
+complete required check, including required browser and integration tests;
+moving required work into an uncounted background run does not satisfy it.
+Mutation tools remain available through explicit commands. Optimize slow
+and redundant tests while preserving their meaningful behavioral assertions.

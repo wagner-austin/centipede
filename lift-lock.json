@@ -3,19 +3,19 @@
     {
       "name": "mcps",
       "remote": "https://github.com/wagner-austin/MCPs.git",
-      "revision": "b717fcef75c24a00882ef94dc5af501dc0841973",
+      "revision": "df05143776a373c9ba47cc90c931853204af998b",
       "entries": [
         {
           "path": "CODE_STANDARDS.md",
           "source": "CODE_STANDARDS.md",
           "start": null,
-          "sha256": "3161aaeb9dc4d6f5dd1f5ad6d633a1e17b513acbabe666766e10849f78712afe"
+          "sha256": "0ae0157bbbef74b5da496f31772651179e3a66c777f2516eb6dc1c0f739bcce0"
         },
         {
           "path": "CODING_PROMPT.md",
           "source": "CODING_PROMPT.md",
           "start": null,
-          "sha256": "e649cd7d452b6c971b7304e0f352cdb4c2ef5e7583e66b254f3285b64fdd5c2f"
+          "sha256": "2760d0d31be832fa8be4ac9ad33641567d5ea69607279130cd5c70bbb7830f77"
         },
         {
           "path": "eslint.base.js",

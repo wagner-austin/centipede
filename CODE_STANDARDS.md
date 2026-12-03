@@ -174,13 +174,14 @@ lands, the reviewer grades the rule by reading the diff.
   reviewer asks of each new test: what in this diff turns it red when
   reverted? Enforcement: the fleet runs the new tests at the parent and
   fails on any that pass (board task 8c8dfa18).
-- **Changed code survives no mutant.** The `src` a commit changes is
-  mutation tested, and every mutant fails a test. A surviving mutant is
-  killed by a test or, when it changes nothing observable, removed by
-  rewriting the code; an ignore list, a pragma or a narrowed mutation scope
-  is the exemption list the judgment section below calls a defect.
-  Enforcement: the mutation step in `make check`, for MCPs TypeScript
-  (board task a48b5236), MCPs Python (fec5851c) and API (e52e5148).
+- **Coverage stays required; mutation is optional.** The operator's
+  2026-12-02 amendment in `CODING_PROMPT.md` applies to MCPs, API and
+  Centipede. Required validation must finish within five minutes, with
+  existing coverage thresholds. Exhaustive mutation is not a prerequisite
+  of `make check`. Use explicit targeted mutation diagnostics when useful
+  for important logic, and report their scope and survivors. An omitted
+  run must never be reported as zero surviving mutants. Fix slow and
+  redundant tests without moving required checks outside the time budget.
 - **Expected values come from outside the code under test**: worked by hand,
   cited from a published source, read off real data, or computed by a
   simpler reference, never pasted from the output of the function it checks.
@@ -233,7 +234,8 @@ Integration tests that challenge assumptions (operator, 2026-11-14;
   inputs, command, source revision and failing output before the fix, then
   the same test passing after it. Import, syntax, collection and infrastructure
   failures do not demonstrate the intended behavioral defect. Run the
-  required regression, coverage and mutation checks after the repair.
+  required regression and coverage checks after the repair, with targeted
+  mutation diagnostics when useful.
 - **Grade scope as well as percentages.** Identify untested assumptions and
   requirements. Coverage measures execution and mutation measures detection
   of exercised faults; neither proves completeness, scientific validity or
