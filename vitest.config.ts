@@ -1,6 +1,6 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
-import type { BrowserConfigOptions } from "vitest/node";
+import { BaseSequencer, type BrowserConfigOptions, type TestSpecification } from "vitest/node";
 import { readFileSync } from "node:fs";
 
 import { chromiumLaunchArgs } from "./scripts/chromium-launch.js";
@@ -30,6 +30,15 @@ const walkTests = [
 // Merge and all other invocations include every source file with no exclusions.
 const nodeCoverage = process.env["CENTIPEDE_NODE_COVERAGE"];
 const coverageExclude = nodeCoverage === undefined ? [] : coveredSources(JSON.parse(readFileSync(nodeCoverage, "utf8")), process.cwd());
+
+/** Tiny shard entrypoints hold long simulations; source size cannot estimate their duration. */
+class SimulationSequencer extends BaseSequencer {
+  override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const ordered = await super.sort(files);
+    const longSimulation = /\/(?:foothold-walks-\d+|tree-contact)\.test\.ts$/;
+    return ordered.sort((a, b) => Number(longSimulation.test(b.moduleId)) - Number(longSimulation.test(a.moduleId)));
+  }
+}
 
 /**
  * The Chromium every browser test runs in: headless, through Playwright, on the machine's GPU with the
@@ -67,6 +76,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     maxWorkers,
+    sequence: { sequencer: SimulationSequencer },
     bail: 1,
     coverage: {
       provider: "istanbul",
