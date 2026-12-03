@@ -197,20 +197,20 @@ export function slopeLimit<T extends Float32Array | Float64Array>(h: T, n: numbe
  */
 export function blur(h: Float32Array | Float64Array, n: number, r: number): Float64Array {
   const tmp = new Float64Array(n * n), out = new Float64Array(n * n);
-  const pass = (src: Float32Array | Float64Array, dst: Float64Array, idx: (line: number, i: number) => number): void => {
+  const pass = (src: Float32Array | Float64Array, dst: Float64Array, lineStep: number, cellStep: number): void => {
     for (let line = 0; line < n; line++) {
-      // the line's i-th cell of src
-      const cell = (i: number): number => { const k = idx(line, i); return held(src[k], k, src.length); };
+      const start = line * lineStep;
       for (let i = 0; i < n; i++) {
         const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
         let s = 0;
-        for (let k = lo; k <= hi; k++) s += cell(k);
-        dst[idx(line, i)] = s / (hi - lo + 1);
+        // Retain ascending summation order, including at clipped edges.
+        for (let k = start + lo * cellStep, end = start + hi * cellStep; k <= end; k += cellStep) s += held(src[k], k, src.length);
+        dst[start + i * cellStep] = s / (hi - lo + 1);
       }
     }
   };
-  pass(h, tmp, (j, i) => j * n + i);
-  pass(tmp, out, (i, j) => j * n + i);
+  pass(h, tmp, n, 1);
+  pass(tmp, out, 1, n);
   return out;
 }
 
@@ -314,12 +314,14 @@ export function splineBends(grid: Float64Array, n: number, res: number): SplineB
     const k = j * n + i;
     return i < 0 || j < 0 || i >= n || j >= n ? 0 : held(grid[k], k, grid.length);
   };
-  const mixed = (i: number, j: number): number => Math.abs(v(i + 1, j + 1) - v(i, j + 1) - v(i + 1, j) + v(i, j));
   const rise = new Float64Array(n * n), fall = new Float64Array(n * n), r2 = res * res;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = j * n + i, c = held(grid[k], k, grid.length);
-    const xx = v(i - 1, j) - 2 * c + v(i + 1, j), zz = v(i, j - 1) - 2 * c + v(i, j + 1);
-    const across = Math.max(mixed(i - 1, j - 1), mixed(i, j - 1), mixed(i - 1, j), mixed(i, j));
+    const left = v(i - 1, j), right = v(i + 1, j), above = v(i, j - 1), below = v(i, j + 1);
+    const upperLeft = v(i - 1, j - 1), upperRight = v(i + 1, j - 1), lowerLeft = v(i - 1, j + 1), lowerRight = v(i + 1, j + 1);
+    const xx = left - 2 * c + right, zz = above - 2 * c + below;
+    const across = Math.max(Math.abs(c - left - above + upperLeft), Math.abs(right - c - upperRight + above),
+      Math.abs(below - lowerLeft - c + left), Math.abs(lowerRight - below - right + c));
     rise[k] = (Math.max(0, xx, zz) + across) / r2;
     fall[k] = (Math.max(0, -xx, -zz) + across) / r2;
   }
