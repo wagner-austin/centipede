@@ -161,7 +161,7 @@ describe("blur", () => {
       const rows = Array.from({ length: n * n }, (_, k) => mean(lo(k % n), hi(k % n), ii => held(src[Math.floor(k / n) * n + ii], Math.floor(k / n) * n + ii, src.length)));
       const got = blur(src, n, r);
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        expect(held(got[j * n + i], j * n + i, got.length)).toBeCloseTo(mean(lo(j), hi(j), jj => held(rows[jj * n + i], jj * n + i, rows.length)), 5);
+        expect(held(got[j * n + i], j * n + i, got.length)).toBe(mean(lo(j), hi(j), jj => held(rows[jj * n + i], jj * n + i, rows.length)));
       }
     }
   });
