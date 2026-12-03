@@ -12,6 +12,12 @@ if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
   throw new Error("CORVIS_TEST_MAX_WORKERS must be the fleet's positive integer worker grant");
 }
 
+const assetTests = ["tests/tree-trunks.test.ts"];
+const walkTests = [
+  "tests/browser/foothold-walks-*.test.ts", "tests/browser/reported-path.test.ts",
+  "tests/browser/frame-cost.test.ts", "tests/browser/tree-contact.test.ts", "tests/browser/tree-world.test.ts",
+];
+
 /**
  * The Chromium every browser test runs in: headless, through Playwright, on the machine's GPU with the
  * flags slime's lifted ``scripts/chromium-launch.ts`` holds for the platform, at the phone's viewport.
@@ -26,7 +32,7 @@ export const chromium: BrowserConfigOptions = {
 };
 
 /**
- * Two test projects, one coverage report, and nothing excluded from it: the layout idle's config
+ * Focused test projects, one coverage report, and nothing excluded from it: the layout idle's config
  * explains, for the same reasons.
  *
  * - ``node``: everything that needs no real browser: the lifted guard, validators, generators and lift
@@ -34,6 +40,8 @@ export const chromium: BrowserConfigOptions = {
  * - ``browser``: the game itself, which draws with WebGL, paints canvases, lays out the page and takes
  *   real pointer and key events, in ``chromium``. The Makefile runs the projects sequentially and
  *   merges their coverage, stopping before browser work when the Node stage fails.
+ * - ``assets`` and ``walks``: exhaustive asset topology and long walking regressions, run after the
+ *   coverage gate with every assertion, without instrumenting thousands of repeated operations.
  *
  * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``. The
  * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
@@ -56,7 +64,7 @@ export default defineConfig({
         test: {
           name: "node",
           include: ["tests/**/*.test.ts"],
-          exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
+          exclude: ["tests/browser/**", "tests/**/*.browser.test.ts", ...assetTests],
           environment: "node",
         },
       },
@@ -65,9 +73,18 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
+          exclude: walkTests,
           fileParallelism: true,
           browser: chromium,
         },
+      },
+      {
+        extends: true,
+        test: { name: "assets", include: assetTests, environment: "node" },
+      },
+      {
+        extends: true,
+        test: { name: "walks", include: walkTests, fileParallelism: true, browser: chromium },
       },
     ],
   },
