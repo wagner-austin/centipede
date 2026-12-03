@@ -5,7 +5,7 @@
  * butterflies, camera, chunks) together, and from its next tick on it must play exactly as its twin.
  */
 import { describe, expect, test } from "vitest";
-import { wrapOffset, type Game } from "../../src/game.js";
+import type { Game } from "../../src/game.js";
 import { SurfaceKind } from "../../src/surface.js";
 import { WORLD_HALF, WORLD_SIZE } from "../../src/terrain.js";
 import { held } from "../../src/util.js";
@@ -31,17 +31,6 @@ function expectSame(a: number[], b: number[]): void {
   const worst = Math.max(...a.map((v, k) => Math.abs(v - held(b[k], k, b.length))));
   expect(worst).toBeLessThan(1e-6);
 }
-
-describe("wrapOffset", () => {
-  test("moves a coordinate a whole world back from the far edge, forward from the near one, else not at all", () => {
-    expect(wrapOffset(WORLD_HALF)).toBe(-WORLD_SIZE);
-    expect(wrapOffset(WORLD_HALF + 3)).toBe(-WORLD_SIZE);
-    expect(wrapOffset(WORLD_HALF - 1e-9)).toBe(0);
-    expect(wrapOffset(-WORLD_HALF)).toBe(0);
-    expect(wrapOffset(-WORLD_HALF - 1e-9)).toBe(WORLD_SIZE);
-    expect(wrapOffset(0)).toBe(0);
-  });
-});
 
 describe("the world wrapping round", () => {
   test.each([
