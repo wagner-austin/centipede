@@ -79,6 +79,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "node",
+          isolate: false,
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/browser/**", "tests/**/*.browser.test.ts", ...assetTests],
           environment: "node",
