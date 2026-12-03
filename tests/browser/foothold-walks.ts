@@ -1,5 +1,5 @@
 /**
- * The four-minute walks formerly in footholds.test.ts, shared by five independently scheduled files.
+ * The four-minute walks formerly in footholds.test.ts, shared by eight independently scheduled files.
  * The autopilot begins a quarter second apart over its first six seconds, and 2.9 s late. On these
  * walks d343145 put a leg in the ground (4.25 s late), stretched one past its reach (5.25 s late), and
  * forced 7 to 9 early steps on five more (0, 0.5, 2.25, 2.75 and 4.75 s late).
