@@ -26,6 +26,26 @@ const START_CHUNKS = [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const;
 const GAP = 2 * CLEARANCE + 0.25;
 
 describe("the chunks round the start", () => {
+  test("keeps built geometry and obstacle envelopes independent across worlds sharing templates", () => {
+    const make = (): ChunkField => new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, worldGround(0), ORIGIN_START);
+    const first = make(), second = make();
+    const a = first.build(0, 0), b = second.build(0, 0);
+    const left = a.group.children[0], right = b.group.children[0];
+    if (!(left instanceof THREE.Mesh) || !(right instanceof THREE.Mesh)) throw new Error("chunk rock mesh missing");
+    const expected = Array.from(right.geometry.getAttribute("position").array);
+    const envelopes = b.obstacles.map(o => Array.from(o.env));
+    left.geometry.getAttribute("position").setX(0, 9999);
+    for (const o of a.obstacles) o.env.fill(9999);
+    first.update(1000, 1000);
+    expect(first.chunks.size).toBe(0);
+    expect(Array.from(right.geometry.getAttribute("position").array)).toStrictEqual(expected);
+    expect(b.obstacles.map(o => Array.from(o.env))).toStrictEqual(envelopes);
+    const third = make().build(0, 0), fresh = third.group.children[0];
+    if (!(fresh instanceof THREE.Mesh)) throw new Error("chunk rock mesh missing");
+    expect(Array.from(fresh.geometry.getAttribute("position").array)).toStrictEqual(expected);
+    expect(third.obstacles.map(o => Array.from(o.env))).toStrictEqual(envelopes);
+  });
+
   test("hold nothing on the starting body in any generated world, and the two start stones in every one", () => {
     const next = seededRandom(17);
     for (let w = 0; w < WORLDS; w++) {
