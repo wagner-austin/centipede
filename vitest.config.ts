@@ -86,6 +86,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
+          isolate: false,
+          setupFiles: ["tests/boot/_browser-setup.ts"],
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
           exclude: walkTests,
           fileParallelism: true,
@@ -98,7 +100,7 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: "walks", include: walkTests, fileParallelism: true, browser: chromium() },
+        test: { name: "walks", include: walkTests, isolate: false, setupFiles: ["tests/boot/_browser-setup.ts"], fileParallelism: true, browser: chromium() },
       },
     ],
   },
