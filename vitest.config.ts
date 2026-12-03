@@ -19,7 +19,7 @@ const walkTests = [
   "tests/browser/foothold-walks-*.test.ts", "tests/browser/reported-path.test.ts",
   "tests/browser/frame-cost.test.ts", "tests/browser/tree-contact.test.ts", "tests/browser/tree-world.test.ts",
   "tests/browser/feeler-clearance.test.ts", "tests/browser/climb-controls.test.ts",
-  "tests/browser/wrap.test.ts", "tests/browser/scenarios.test.ts", "tests/browser/tree-culling.test.ts",
+  "tests/browser/tree-culling.test.ts",
   "tests/browser/feeler-clock.test.ts", "tests/browser/climb-trunk-spacing.test.ts",
   "tests/browser/climb-floor-spacing.test.ts", "tests/browser/camera-bark.test.ts", "tests/browser/near-rocks.test.ts",
 ];
