@@ -21,9 +21,16 @@ lint:
 # this required target, with every simulated frame and assertion, without recounting coverage on
 # thousands of repeated ticks. No source file or coverage threshold is excluded.
 WALK_TESTS = tests/browser/foothold-walks-*.test.ts tests/browser/reported-path.test.ts tests/browser/frame-cost.test.ts tests/browser/tree-contact.test.ts tests/browser/tree-world.test.ts
+# Each project collects part of the same whole-source report. Only the merged report can enforce
+# its thresholds: the final command reads the unchanged four 100% gates from vitest.config.ts.
+# Separate processes make a failed Node stage stop before Chromium starts; Vitest 5's cancellation
+# does not prevent a later browser sequence group from starting.
+COLLECT_COVERAGE = --coverage --coverage.thresholds.statements=0 --coverage.thresholds.branches=0 --coverage.thresholds.functions=0 --coverage.thresholds.lines=0 --reporter=verbose --reporter=blob
 test:
 	npx playwright install chromium
-	npx vitest run --coverage $(foreach pattern,$(WALK_TESTS),--exclude '$(pattern)')
+	npx vitest run --project node $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/node.json
+	npx vitest run --project browser $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json $(foreach pattern,$(WALK_TESTS),--exclude '$(pattern)')
+	npx vitest --merge-reports=.scratch/test-reports --coverage
 	npx vitest run --project browser $(WALK_TESTS)
 
 # The shared StrykerJS mutation step over the src lines this commit adds against origin/main, run from

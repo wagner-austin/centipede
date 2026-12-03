@@ -26,8 +26,8 @@ export const chromium: BrowserConfigOptions = {
  * - ``node``: everything that needs no real browser: the lifted guard, validators, generators and lift
  *   tooling, and the game's pure logic. They read files and run git, which Node has and a page has not.
  * - ``browser``: the game itself, which draws with WebGL, paints canvases, lays out the page and takes
- *   real pointer and key events, in ``chromium``. The projects run in separate sequence groups so
- *   Vitest's independent Node and browser pools never exceed the fleet booking's four workers.
+ *   real pointer and key events, in ``chromium``. The Makefile runs the projects sequentially and
+ *   merges their coverage, stopping before browser work when the Node stage fails.
  *
  * Coverage is merged across both and held at 100% for every file under ``src`` and ``scripts``. The
  * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
@@ -49,7 +49,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: "node",
-          sequence: { groupOrder: 0 },
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
           environment: "node",
@@ -59,7 +58,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
-          sequence: { groupOrder: 1 },
           include: ["tests/browser/**/*.test.ts", "tests/**/*.browser.test.ts"],
           fileParallelism: true,
           browser: chromium,
