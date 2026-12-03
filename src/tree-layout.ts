@@ -146,6 +146,8 @@ export class TreeLayout {
   /** For each coarse cell of the world, the trees whose ground, and whose wood, may answer in it. */
   private readonly ground: PlacedTree[][];
   private readonly wood: PlacedTree[][];
+  /** Nearby body points share a coarse cell; only its pure wrapped index is reused. */
+  private readonly lastCell = { i: NaN, j: NaN, index: NaN };
   /** toLocal's answer, written by each call. */
   private readonly local: Local = { x: NaN, z: NaN };
   /** One tree's nearest bark, and the nearest of all for woodGap. */
@@ -198,8 +200,12 @@ export class TreeLayout {
   }
 
   private reachIndex(ci: number, cj: number): number {
+    if (ci === this.lastCell.i && cj === this.lastCell.j) return this.lastCell.index;
     const w = (c: number): number => ((c % REACH_N) + REACH_N) % REACH_N;
-    return w(cj) * REACH_N + w(ci);
+    this.lastCell.i = ci;
+    this.lastCell.j = cj;
+    this.lastCell.index = w(cj) * REACH_N + w(ci);
+    return this.lastCell.index;
   }
 
   /**
