@@ -23,8 +23,8 @@ const CELL = 2;
 
 interface Tri { readonly a: THREE.Vector3; readonly b: THREE.Vector3; readonly c: THREE.Vector3; readonly n: THREE.Vector3; readonly solid: string }
 
-/** A cell's own number: each index offset into [0, 8192), so no two cells within 8000 units of the origin share one. */
-const key = (i: number, j: number, k: number): number => ((i + 4096) * 8192 + (j + 4096)) * 8192 + (k + 4096);
+/** A column's own small integer: no two XY columns within 8000 units of the origin share one. */
+const key = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
 
 // Closest-point queries are synchronous; their temporaries never escape into the stored triangles.
 const ab = new THREE.Vector3(), ac = new THREE.Vector3(), ap = new THREE.Vector3();
@@ -55,7 +55,7 @@ export function closestOnTriangle(p: THREE.Vector3, a: THREE.Vector3, b: THREE.V
 export interface Nearest { readonly solid: string; readonly distance: number; readonly signed: number; readonly tri: Tri }
 
 export class BarkOracle {
-  private readonly cells = new Map<number, Tri[]>();
+  private readonly cells = new Map<number, Map<number, Tri[]>>();
   private readonly neighborhoods = new Map<string, readonly Tri[]>();
   private readonly read = new Set<THREE.Mesh>();
   triangles = 0;
@@ -79,9 +79,12 @@ export class BarkOracle {
         const tri = { a, b, c, n, solid };
         const lo = (q: number, r: number, s: number): number => Math.floor(Math.min(q, r, s) / CELL), hi = (q: number, r: number, s: number): number => Math.floor(Math.max(q, r, s) / CELL);
         for (let i = lo(a.x, b.x, c.x); i <= hi(a.x, b.x, c.x); i++) for (let j = lo(a.y, b.y, c.y); j <= hi(a.y, b.y, c.y); j++) {
+          const columnKey = key(i, j);
+          let column = this.cells.get(columnKey);
+          if (column === undefined) { column = new Map<number, Tri[]>(); this.cells.set(columnKey, column); }
           for (let k = lo(a.z, b.z, c.z); k <= hi(a.z, b.z, c.z); k++) {
-            const list = this.cells.get(key(i, j, k));
-            if (list) list.push(tri); else this.cells.set(key(i, j, k), [tri]);
+            const list = column.get(k);
+            if (list) list.push(tri); else column.set(k, [tri]);
           }
         }
         this.triangles++;
@@ -102,8 +105,10 @@ export class BarkOracle {
     let triangles = this.neighborhoods.get(neighborhood);
     if (triangles === undefined) {
       const seen = new Set<Tri>();
-      for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) for (let k = z0; k <= z1; k++) {
-        for (const tri of this.cells.get(key(i, j, k)) ?? []) seen.add(tri);
+      for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+        const column = this.cells.get(key(i, j));
+        if (column === undefined) continue;
+        for (let k = z0; k <= z1; k++) for (const tri of column.get(k) ?? []) seen.add(tri);
       }
       triangles = [...seen];
       this.neighborhoods.set(neighborhood, triangles);
