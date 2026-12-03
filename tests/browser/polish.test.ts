@@ -9,6 +9,7 @@ import { refuseExternalAction } from "../../src/input.js";
 
 let game: Game;
 let touching = false;
+const originalViewport = { width: window.innerWidth, height: window.innerHeight };
 
 beforeEach(async (): Promise<void> => {
   await page.viewport(860, 412);
@@ -21,6 +22,7 @@ afterEach(async (): Promise<void> => {
   touching = false;
   await userEvent.cleanup();
   window.dispatchEvent(new Event("blur"));
+  await page.viewport(originalViewport.width, originalViewport.height);
 });
 
 /** The tester iframe's origin, so trusted Chromium input uses the same coordinates as the DOM. */

@@ -5,7 +5,6 @@
  */
 import pageHtml from "../../index.html?raw";
 import * as THREE from "three";
-import { afterEach } from "vitest";
 import { HapticService } from "../../src/services/HapticService.js";
 import { buildHapticDeps } from "../../src/services/production-hooks.js";
 import { Game } from "../../src/game.js";
@@ -15,14 +14,14 @@ import { BrowserStore, STORE_KEY, type CollectionStore } from "../../src/store.j
 
 const games = new Set<Game>();
 
-// a game whose page named a fault fails the test that made it, once its textures have settled
-afterEach(async (): Promise<void> => {
+/** Dispose every game after its test; texture faults fail the case that made the game. */
+export async function disposeGames(): Promise<void> {
   const made = [...games];
   games.clear();
   for (const game of made) game.dispose();
   const faults = (await Promise.all(made.map(g => g.world.barkLoaded))).filter(f => f !== null);
   if (faults.length > 0) throw new Error(`PAGE_FAULT: ${faults.join("; ")}`);
-});
+}
 
 /** Replace this document's head styles and body with index.html's (its scripts left out). */
 export function mountPage(doc: Document): void {

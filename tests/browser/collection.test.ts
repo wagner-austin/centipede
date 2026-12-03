@@ -35,10 +35,12 @@ describe("the collection panel", () => {
     expect(panel.hidden).toBe(true);
   });
 
-  test("keeps its touches, wheel and presses from the camera under it", () => {
+  test("keeps its touches, wheel and presses from the camera under it", ({ onTestFinished }) => {
     makeGame();
     const reached: string[] = [];
-    for (const ev of ["pointerdown", "touchstart", "mousedown", "wheel"]) document.addEventListener(ev, () => reached.push(ev));
+    const listeners = new AbortController();
+    onTestFinished(() => listeners.abort());
+    for (const ev of ["pointerdown", "touchstart", "mousedown", "wheel"]) document.addEventListener(ev, () => reached.push(ev), { signal: listeners.signal });
     const chip = q("#collection .coll-chip");
     chip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     chip.dispatchEvent(new TouchEvent("touchstart", { bubbles: true }));
