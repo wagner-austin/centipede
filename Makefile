@@ -33,7 +33,7 @@ test:
 	npx playwright install chromium
 	rm -rf .scratch/test-reports .scratch/node-coverage
 	npx vitest run --project node $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/node.json --coverage.reporter=json-summary --coverage.reportsDirectory=.scratch/node-coverage
-	CENTIPEDE_NODE_COVERAGE=.scratch/node-coverage/coverage-summary.json npx vitest run --project browser $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json
+	CENTIPEDE_NODE_COVERAGE=.scratch/node-coverage/coverage-summary.json npx vitest run --project browser $(COLLECT_COVERAGE) --outputFile.blob=.scratch/test-reports/browser.json --coverage.reporter=json
 	npx vitest --merge-reports=.scratch/test-reports --coverage
 	npx vitest run --project assets --project walks
 
