@@ -147,7 +147,7 @@ describe("feeler clearance", () => {
     const tips = [new THREE.Vector3(), new THREE.Vector3()];
     writeAntennae(antMesh, bodyHead.segMat(0), bodyHead, settled(bodyHead), { points, tips });
     expect(antMesh.count).toBe(ANTENNA_ARTICLES * 2);
-    for (const tip of tips) expect(trees.wall(tip.x, tip.z, true, hit).dist).toBeGreaterThanOrEqual(0.01 - 1e-6);
+    for (const tip of tips) expect(trees.woodGap(tip.x, tip.y, tip.z), `antenna tip ${tip.toArray()}`).toBeGreaterThanOrEqual(0.01 - 1e-6);
 
     // body backed right against the +z wall facing away (+z = heading 0) so ultimate legs trail into the wall
     const tailLen = bodyHead.seg(0).z - bodyHead.seg(14).z;
@@ -159,7 +159,7 @@ describe("feeler clearance", () => {
     for (let k = 0; k < ULTIMATE_ARTICLES * 2; k++) {
       ultMesh.getMatrixAt(k, m);
       pos.setFromMatrixPosition(m);
-      expect(trees.wall(pos.x, pos.z, true, hit).dist).toBeGreaterThanOrEqual(0.012 - 0.16);
+      expect(trees.woodGap(pos.x, pos.y, pos.z), `ultimate article ${k}: ${pos.toArray()}`).toBeGreaterThanOrEqual(0.012 - 0.16);
     }
     // also confirm ultimate legs lift over a rock directly behind the tail
     const openGround = new Ground(openTrees());
