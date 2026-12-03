@@ -12,7 +12,7 @@
  * sharing a cube of the bark search's own hash (tree-shape.ts's buildScan), so the trunk is checked
  * through the structure every contact query reads it by.
  */
-import type { TrunkMesh } from "../src/tree-scan.js";
+import { vertexAt, weld, type TrunkMesh } from "../src/tree-scan.js";
 import { buildScan } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
 
@@ -21,26 +21,6 @@ export const RELAX_PASSES = 8;
 
 /** A triangle's edges by its corners, each walked in the triangle's own turn. */
 const EDGES = [[0, 1], [1, 2], [2, 0]] as const;
-
-/**
- * Each vertex's position number: vertices at exactly the same position share one, numbered in the
- * order their positions first appear.
- *
- * Args:
- *   positions (Float32Array): three values a vertex.
- *
- * Returns:
- *   Uint32Array: one number a vertex.
- */
-export function weld(positions: Float32Array): Uint32Array {
-  const ids = new Map<string, number>(), out = new Uint32Array(positions.length / 3);
-  for (let v = 0; v < out.length; v++) {
-    const key = vertexAt(positions, v).join(" "), id = ids.get(key);
-    out[v] = id === undefined ? ids.size : id;
-    ids.set(key, held(out[v], v, out.length));
-  }
-  return out;
-}
 
 /**
  * The triangles left once each triangle wound against an earlier one still kept on the same three
@@ -71,11 +51,6 @@ export function dropBackToBack(indices: Uint32Array, w: Uint32Array): Uint32Arra
 /** A triangle's three vertex indices. */
 function cornersOf(indices: Uint32Array, t: number): readonly number[] {
   return [0, 1, 2].map(c => { const k = 3 * t + c; return held(indices[k], k, indices.length); });
-}
-
-/** Vertex v's position, its three values. */
-function vertexAt(positions: Float32Array, v: number): readonly number[] {
-  return [0, 1, 2].map(a => { const k = 3 * v + a; return held(positions[k], k, positions.length); });
 }
 
 /**
