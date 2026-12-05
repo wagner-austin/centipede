@@ -408,7 +408,7 @@ view:
 | Route | Head (x, z), heading | Why there |
 |---|---|---|
 | open | (240, -250), 0 | the point of a 10-unit grid farthest outside every trunk's footprint, 356 units clear (beyond LOAD_MARGIN 280) |
-| foot | (-23, 27.3), 0.886 | facing the start tree's bark from 5 units off it |
+| foot | (5.7, 71.6), -2.952 | facing the start tree's bark from 5 units off it |
 | between | (740.6, 911.2), 0.085 | on the perpendicular bisector of the two nearest trees (380 units apart), 60 off their line, heading for it, both inside the load margin |
 | crossing | (36.2, 50), 3.22 | on the chunk edge z = 50, the tenth between x 20 and 60 nearest 20 off the start tree's bark, heading along the bark toward -z, so it walks beside it across chunk edges |
 
