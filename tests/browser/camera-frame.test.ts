@@ -12,7 +12,7 @@
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { OrbitCam } from "../../src/camera.js";
+import { FRAME_EASE_MOST, FRAME_EASE_RATE, OrbitCam, REACH_EASE_RATE } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
 import { cameraWish } from "../../src/input.js";
@@ -49,10 +49,10 @@ test("on the level, the camera stands where the world-up orbit puts it, exactly"
 });
 
 test("following a body that turns fully over, the camera ends below it looking up, its screen's up the frame's way ahead", () => {
-  // the body's way out swung from +y through +z to -y over 300 frames, and held there 120 more; a
-  // frame eases 2.2 x 3 / 60 = 0.11 of its gap, so 120 frames leave it under 1e-6 off
+  // the body's way out swung from +y through +z to -y over 300 frames, and held there 450 more; a
+  // frame eases FRAME_EASE_RATE / 60 = 0.03 of its gap, so 450 frames leave it under 1e-5 off
   const { camera, cam } = rig(2.8, 0.66), target = new THREE.Vector3(0, 0, 0), goal = new THREE.Vector3();
-  for (let k = 0; k <= 420; k++) {
+  for (let k = 0; k <= 750; k++) {
     const a = Math.min(k, 300) / 300 * Math.PI;
     cam.update(1 / 60, target, goal.set(0, Math.cos(a), Math.sin(a)));
   }
@@ -73,30 +73,30 @@ test("following a body that turns fully over, the camera ends below it looking u
   expect(Math.abs(right.dot(ahead)) + Math.abs(right.dot(cam.up))).toBeLessThan(1e-9);
 });
 
-test("eases its up toward the surface's way out by the target's share each frame, and its way ahead with it", () => {
-  // dt 1 / 26.4 eases a quarter of the gap, 2.2 x 3 / 26.4: from +y toward +x the up goes to
-  // (1, 3, 0) / sqrt 10, and the way ahead, level and square to it, turns with it about z
-  const { cam } = rig(0, 0.5), target = new THREE.Vector3();
+test("eases its up toward the surface's way out at FRAME_EASE_RATE in wall time, and its way ahead with it", () => {
+  // dt = 1 / (10 * FRAME_EASE_RATE) eases a tenth of the gap: from +y toward +x the up goes to
+  // (1, 9, 0) / sqrt 82, and the way ahead, level and square to it, turns with it about z
+  const { cam } = rig(0, 0.5), target = new THREE.Vector3(), dt = 0.1 / FRAME_EASE_RATE;
   const before = cam.ahead(new THREE.Vector3());
   expect(before.toArray().map(v => v + 0)).toStrictEqual([0, 0, -1]);
-  cam.update(1 / 26.4, target, new THREE.Vector3(1, 0, 0));
-  expect(cam.up.distanceTo(new THREE.Vector3(1, 3, 0).normalize())).toBeLessThan(1e-12);
+  cam.update(dt, target, new THREE.Vector3(1, 0, 0));
+  expect(cam.up.distanceTo(new THREE.Vector3(1, 9, 0).normalize())).toBeLessThan(1e-12);
   expect(cam.ahead(new THREE.Vector3()).distanceTo(new THREE.Vector3(0, 0, -1))).toBeLessThan(1e-12);
   // not following, it holds its frame
   cam.follow = false;
-  cam.update(1 / 26.4, target, new THREE.Vector3(0, 0, 1));
-  expect(cam.up.distanceTo(new THREE.Vector3(1, 3, 0).normalize())).toBeLessThan(1e-12);
+  cam.update(dt, target, new THREE.Vector3(0, 0, 1));
+  expect(cam.up.distanceTo(new THREE.Vector3(1, 9, 0).normalize())).toBeLessThan(1e-12);
 });
 
-test("turns its frame by under a right angle on every update, whatever the surface's way out and the step, by the third at most it closes", () => {
-  // the eased up worked by hand: (1 - s) u + s g, s the target's share capped at a third, made unit;
+test("turns its frame by under a right angle on every update, whatever the surface's way out and the step, by FRAME_EASE_MOST at most", () => {
+  // the eased up worked by hand: (1 - s) u + s g, s = min(dt * FRAME_EASE_RATE, FRAME_EASE_MOST), made unit;
   // generated ups, goals (opposite ones too) and steps up to a whole second
   const next = seededRandom(389_202), { cam } = rig(0, 0.5), target = new THREE.Vector3();
   let most = 0, n = 0;
   for (let k = 0; k < 600; k++) {
     const g = new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).normalize();
     const goal = k % 5 === 0 ? cam.up.clone().negate() : g, dt = k % 3 === 0 ? next() : next() / 20, was = cam.up.clone();
-    const s = Math.min(dt * 2.2 * 3, 1 / 3), want = was.clone().multiplyScalar(1 - s).addScaledVector(goal, s).normalize();
+    const s = Math.min(dt * FRAME_EASE_RATE, FRAME_EASE_MOST), want = was.clone().multiplyScalar(1 - s).addScaledVector(goal, s).normalize();
     cam.update(dt, target, goal);
     expect(cam.up.distanceTo(want)).toBeLessThan(1e-9);
     most = Math.max(most, was.angleTo(cam.up));
@@ -104,15 +104,37 @@ test("turns its frame by under a right angle on every update, whatever the surfa
   }
   expect(n).toBe(600);
   expect(most).toBeLessThan(Math.PI / 2);
-  // a whole second toward +x closes a third of the gap: (1, 2, 0) / sqrt 5, where the target lands on its goal
+  // a whole second toward +x closes FRAME_EASE_MOST (1/6) of the gap: (1, 5, 0) / sqrt 26, where the target lands on its goal
   const { cam: whole } = rig(0, 0.5), goal = new THREE.Vector3(4, 0, 0);
   whole.update(1, goal, new THREE.Vector3(1, 0, 0));
-  expect(whole.up.distanceTo(new THREE.Vector3(1, 2, 0).normalize())).toBeLessThan(1e-12);
+  expect(whole.up.distanceTo(new THREE.Vector3(1, 5, 0).normalize())).toBeLessThan(1e-12);
   expect(whole.target.toArray()).toStrictEqual([4, 0, 0]);
   // a way out exactly opposite turns it not at all
   const { cam: held } = rig(0, 0.5);
   held.update(1 / 60, target, new THREE.Vector3(0, -1, 0));
   expect(held.up.toArray().map(v => v + 0)).toStrictEqual([0, 1, 0]);
+});
+
+test("pulls the camera arm in immediately when bark intrudes, and eases back out smoothly once bark clears", () => {
+  let limit = Infinity;
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, {
+    barkClearance: (p: THREE.Vector3): number => (p.length() >= limit ? 0 : 10),
+  });
+  cam.az = 0; cam.el = 0; cam.dist = 10;
+  const origin = new THREE.Vector3();
+  cam.update(1 / 60, origin, cam.up);
+  expect(camera.position.distanceTo(origin)).toBeCloseTo(10, 9);
+  // bark intrudes at distance 4: snaps in immediately so it never clips into wood
+  limit = 4;
+  cam.update(1 / 60, origin, cam.up);
+  const pulled = camera.position.distanceTo(origin);
+  expect(pulled).toBeCloseTo(3.8, 9);
+  // bark clears: eases back out at REACH_EASE_RATE rather than snapping straight to 10
+  limit = Infinity;
+  const dt = 0.1;
+  cam.update(dt, origin, cam.up);
+  expect(camera.position.distanceTo(origin)).toBeCloseTo(pulled + (10 - pulled) * dt * REACH_EASE_RATE, 9);
 });
 
 test("on a real Game's floor walk, over the soil's dips and slopes, the frame stays level and the target BODY_H straight under the body's middle, on every frame", () => {
@@ -141,7 +163,7 @@ test("through the camera itself, a push on the surface its frame stands on runs 
   // the camera's own screen-up and view from three.js's matrix; each moved along the view onto the
   // surface the frame stands on (U - V (n.U)/(n.V)) is the way a push up, or right, looks on screen
   const { camera, cam } = rig(2.8, 0.66), target = new THREE.Vector3(), goal = new THREE.Vector3();
-  for (let k = 0; k <= 420; k++) {
+  for (let k = 0; k <= 750; k++) {
     const a = Math.min(k, 300) / 300 * Math.PI;
     cam.update(1 / 60, target, goal.set(0, Math.cos(a), Math.sin(a)));
   }

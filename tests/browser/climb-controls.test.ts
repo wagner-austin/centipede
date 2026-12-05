@@ -47,8 +47,17 @@ test("W climbs the trunk ahead of the start and S brings it back down onto the s
   key("keydown", "w");
   untilBark(g, 150);
   const foot = g.bug.trail.head.y;
-  // 15 of its own seconds up the trunk: it gains height and stays on the bark
-  for (let k = 0; k < 75; k++) { frame(g); expect(climbing(g.bug.trail.head)).toBe(true); }
+  // 15 of its own seconds up the trunk: it gains height, stays on the bark, and the camera's up tilts smoothly
+  const prevUp = g.cam.up.clone();
+  let maxUpTurn = 0;
+  for (let k = 0; k < 75; k++) {
+    frame(g);
+    expect(climbing(g.bug.trail.head)).toBe(true);
+    maxUpTurn = Math.max(maxUpTurn, g.cam.up.angleTo(prevUp));
+    prevUp.copy(g.cam.up);
+  }
+  // single-segment groundUp + 6.6/s camera ease hit 26.3 deg (0.46 rad) per 4/60 s frame on trunk entry
+  expect(maxUpTurn).toBeLessThan(0.16);
   const top = g.bug.trail.head.y;
   expect(top - foot).toBeGreaterThan(10);
   key("keyup", "w");

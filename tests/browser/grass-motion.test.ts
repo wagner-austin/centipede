@@ -2,7 +2,9 @@
 import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { grassMaterial } from "../../src/flora.js";
+import { ROUTES } from "../../src/routes.js";
 import { held } from "../../src/util.js";
+import { SKY } from "../../src/world.js";
 import { makeGame } from "./page.js";
 
 const disposables: { dispose(): void }[] = [];
@@ -63,12 +65,39 @@ test.each([0, 17, -31].flatMap(origin => [1, 2].flatMap(contacts => [0, 0.063].m
   expect(centroid()).toBeCloseTo(rest, 6);
 });
 
-test("the game keeps nearby scenery clear with lighter distance haze", () => {
-  const game = makeGame();
+test("the game keeps nearby scenery clear with lighter distance haze and renders a daylight skybox", () => {
+  const open = ROUTES.get("open");
+  if (open === undefined) throw new Error("OPEN_ROUTE_MISSING");
+  const game = makeGame(undefined, open);
   const fog = game.scene.fog;
   if (!(fog instanceof THREE.FogExp2)) throw new Error("SCENE_FOG_MISSING: expected exponential distance haze");
   // Visibility targets: at least 94% of the scene at20m, 69% at50m.
   expect(Math.exp(-Math.pow(fog.density * 20, 2))).toBeGreaterThan(0.94);
   expect(Math.exp(-Math.pow(fog.density * 50, 2))).toBeGreaterThan(0.69);
   expect(fog.density).toBeGreaterThan(0);
+
+  const side = 64;
+  game.renderer.setPixelRatio(1);
+  game.renderer.setSize(side, side, false);
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+  cam.position.set(open.x, 40, open.z);
+  const sampleSky = (dir: THREE.Vector3): readonly [number, number, number] => {
+    cam.lookAt(cam.position.clone().add(dir));
+    cam.updateMatrixWorld();
+    game.world.place(cam, cam.position);
+    game.renderer.render(game.scene, cam);
+    const gl = game.renderer.getContext(), px = new Uint8Array(4);
+    gl.readPixels(side / 2, side / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0] ?? 0, px[1] ?? 0, px[2] ?? 0];
+  };
+  const [zr, zg, zb] = sampleSky(new THREE.Vector3(0, 1, 0));
+  const [hr, hg, hb] = sampleSky(new THREE.Vector3(0, 0.02, -1).normalize());
+  const [sr, sg, sb] = sampleSky(SKY.sunDirection);
+  expect(zb).toBeGreaterThan(150);
+  expect(zb).toBeGreaterThan(zg + 25);
+  expect(zg).toBeGreaterThan(zr + 25);
+  expect(Math.min(hr, hg, hb)).toBeGreaterThan(160);
+  expect(sr).toBeGreaterThan(220);
+  expect(sg).toBeGreaterThan(210);
+  expect(sr + sg + sb).toBeGreaterThan(zr + zg + zb + 180);
 });
