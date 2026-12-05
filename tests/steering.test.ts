@@ -437,6 +437,15 @@ describe("the hard limits", () => {
     expect(st.selfContacts).toBe(0);
   });
 
+  test("a tail segment vertically above a head back on the soil is far in 3D and never pushes it", () => {
+    const st = new Steering([], OPEN, seededRandom(99));
+    const body: Point3[] = [...Array.from({ length: 5 }, () => ({ x: 9, y: 0, z: 9 })), { x: 0, y: 3, z: 0.2 }];
+    const pos = { x: 0, y: 0, z: 0 };
+    expect(st.constrain(pos, 0.3, body)).toBe(0.3);
+    expect(pos).toStrictEqual({ x: 0, y: 0, z: 0 });
+    expect(st.selfContacts).toBe(0);
+  });
+
   test("whatever ring a generated head starts in, it ends outside it", () => {
     const next = seededRandom(9);
     const st = new Steering([rock(0, 0, 1)], OPEN, seededRandom(99));
