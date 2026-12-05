@@ -7,8 +7,8 @@
  * triangle goes to the part its centroid falls in: below TRUNK_LOW_TOP, the bark the camera is among,
  * TRUNK_LOW_SECTORS sectors round the foot; above it, TRUNK_HIGH_SECTORS sectors by bands of
  * TRUNK_HIGH_BAND and rings of LIMB_RING outward, so a limb reaching far out is cut along its length.
- * The sizes keep a scanned tree to at most 30 parts (22 to 29 for the world's four), so two trees in
- * full view stay inside the plan's 60 tree draw calls a frame before any is culled. A part keeps the
+ * The sizes keep a scanned tree to at most 30 parts (12 at the world's sapling scale), so several
+ * trees in full view stay inside the plan's 60 tree draw calls a frame before any is culled. A part keeps the
  * scan's own vertices, normals and texture coordinates, so seams light and texture the same.
  */
 import * as THREE from "three";

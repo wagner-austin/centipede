@@ -8,19 +8,20 @@
 import { ORIGIN_START, type StartPose } from "./start.js";
 
 /**
- * Chosen with the scanned trees (docs/plans/trees.md, revision 4). Open floor: the point of a 10-unit
- * grid over the world farthest outside every trunk's footprint (528 units clear). Foot: facing the
- * start tree's bark 5 units off it, the bark filling the view. Between: on the perpendicular bisector
- * of the two nearest trees (854 units apart), 60 units off the line joining them and heading for it, both
- * inside the load margin. Crossing: on the chunk edge z = 150, the tenth of a unit between x 230 and 260
- * nearest 20 units off the start tree's bark, heading along the bark (square to the way from it) toward
- * -z, to the thousandth of a radian, so it walks beside the bark across chunk edges.
+ * Chosen with the sapling-scale scanned trees (docs/plans/trees.md, revision 5). Open floor: the
+ * point of a 10-unit grid over the world farthest outside every trunk's footprint (356 units clear,
+ * beyond LOAD_MARGIN). Foot: facing the start tree's bark 5 units off it, the bark filling the view.
+ * Between: on the perpendicular bisector of the two nearest trees (380 units apart), 60 units off
+ * the line joining them and heading for it, both inside the load margin. Crossing: on the chunk edge
+ * z = 50, the tenth of a unit between x 20 and 60 nearest 20 units off the start tree's bark,
+ * heading along the bark (square to the way from it) toward -z, to the thousandth of a radian, so it
+ * walks beside the bark across chunk edges.
  */
 export const ROUTES: ReadonlyMap<string, StartPose> = new Map([
-  ["open", { x: 490, z: -420, heading: 0 }],
-  ["foot", { x: -102.6, z: 223, heading: 2.093 }],
-  ["between", { x: 87.7, z: 587.5, heading: 4.778 }],
-  ["crossing", { x: 239.4, z: 150, heading: 3.647 }],
+  ["open", { x: 240, z: -250, heading: 0 }],
+  ["foot", { x: -23, z: 27.3, heading: 0.886 }],
+  ["between", { x: 740.6, z: 911.2, heading: 0.085 }],
+  ["crossing", { x: 36.2, z: 50, heading: 3.22 }],
 ]);
 
 /**

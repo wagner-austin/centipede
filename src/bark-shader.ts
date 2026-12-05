@@ -1,9 +1,9 @@
 /**
  * The bark's shader: three.js's standard material, its scan maps as they are, with three things added
- * (docs/plans/trees.md, revision 4):
+ * (docs/plans/trees.md, revisions 4 and 5):
  *
- * - Close-up bark. The scan's one texture is stretched over a trunk scaled about 4x, about a unit a
- *   texel against a centipede some 30 units long. A tiling bark photograph is laid over it at its own
+ * - Close-up bark. The scan's one texture is stretched over a sapling trunk at half its scan size,
+ *   still coarse beside a centipede 4 units long. A tiling bark photograph is laid over it at its own
  *   size, DETAIL_TILE (its 1 m patch drawn as 1 m), projected along the three axes and blended by the
  *   surface's facing (triplanar), so it has no seams. Its luminance, over its own mean, scales the
  *   scan's colour, so the scan keeps its hue and the photograph adds its grain; its normals are blended

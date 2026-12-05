@@ -25,7 +25,7 @@ import { held } from "./util.js";
 /** Game units in a metre: 1 unit is 0.75 cm, so a centipede of 4 units is 3 cm long. */
 export const METRE = 400 / 3;
 /**
- * Bark that starts above this is never floor (scan metres; about 40 units at the scale drawn). It is a
+ * Bark that starts above this is never floor (scan metres; about 5 units at the scale drawn). It is a
  * float32, the precision of the mesh and the grids it is compared with, so a vertex can stand at it.
  */
 export const CONTACT_CAP = Math.fround(0.075);
@@ -33,12 +33,12 @@ export const CONTACT_CAP = Math.fround(0.075);
 export const ROOT_SLOPE_MAX = 0.36;
 /** Every tree's bark stays this far from the starting body (units). */
 export const START_CLEAR = 25;
-/** The contact grid's cell (scan metres; about 1.1 units at the scale drawn). */
-export const GRID_RES = 0.002;
-/** How far the contact grid reaches past the low bark (scan metres; about 32 units). */
-const GRID_MARGIN = 0.06;
-/** The triangle hash's cube (scan metres): a signed distance is found within this. */
-export const HASH_CELL = 0.02;
+/** The contact grid's cell (scan metres; 1 cm, 0.60 to 0.73 units at the scale drawn). */
+export const GRID_RES = 0.01;
+/** How far the contact grid reaches past the low bark (scan metres; 30 to 37 units at the scale drawn). */
+export const GRID_MARGIN = 0.5;
+/** The triangle hash's cube (scan metres; 6 to 7.3 units drawn): a signed distance is found within this. */
+export const HASH_CELL = 0.1;
 
 /** The nearest wall to a point: where it is, the unit direction from it to the point, and how far. */
 export interface WallHit { x: number; z: number; nx: number; nz: number; dist: number }
@@ -152,11 +152,11 @@ export interface TreeShape {
 }
 
 /**
- * A hash cube index lies in [-HASH_BIAS, HASH_BIAS): 10.24 scan metres either way of the foot. A mesh
+ * A hash cube index lies in [-HASH_BIAS, HASH_BIAS): 51.2 scan metres either way of the foot. A mesh
  * keeps a cube inside that (HASH_REACH), so every cube a search within HASH_CELL of it reads is in range.
  */
 export const HASH_BIAS = 512;
-/** How far from its foot a scan's mesh may reach along each axis (scan metres): 10.22. */
+/** How far from its foot a scan's mesh may reach along each axis (scan metres): 51.1. */
 export const HASH_REACH = (HASH_BIAS - 1) * HASH_CELL;
 
 /**
@@ -366,8 +366,8 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   enclose(bark, wall, n);
   // the cubes' triangles by key, and each column's middle and triangles by columnKey
   const hash = new Map<number, number[]>(), columns = new Map<number, { readonly u: number; readonly v: number; readonly tris: number[] }>();
-  // the corners are float32s, and none lies in [10.22, fround(10.22)): the float32 at or past the reach
-  // is the first refused, and the one before it the last taken
+  // the corners are float32s: the float32 at or past HASH_REACH is the first refused, and the one
+  // before it the last taken
   if ([...lo, ...hi].some(q => Math.abs(q) >= Math.fround(HASH_REACH))) throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
   for (let t = 0; t < nTri; t++) {
     const cell = (a: number, f: (q: number, r: number, s: number) => number): number =>
@@ -533,7 +533,7 @@ export function mayHoldWood(s: TreeShape, x: number, y: number, z: number, whisk
  * or to the edge of one, so two points on the contact grid t apart read distances at most t apart
  * (nearestSquare). Off the grid there is no reading at all: hit is left alone, dist Infinity, there
  * and where there is no wall, so the bound holds only between points on the grid, whose margin keeps
- * every wall some 32 units from its edge. Of walls exactly as near,
+ * every wall 30 to 37 units from its edge. Of walls exactly as near,
  * the one hit already holds is kept.
  *
  * Args:

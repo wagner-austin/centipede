@@ -23,15 +23,19 @@ import { held } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 
-/** The side of a cell of the trees' grid: four trees in the world, each footprint some 700 units across. */
-export const TREE_CELL = 1000;
+/** The side of a cell of the trees' grid: sixteen trees in the world, each sapling footprint far inside its cell. */
+export const TREE_CELL = 500;
 const PER_SIDE = WORLD_SIZE / TREE_CELL;
 /** How far a tree may stand from its cell's middle, along each axis. */
 export const TREE_JITTER = 70;
-/** The scale over each scan's own size, drawn per tree: an ancient oak's girth (docs/plans/trees.md). */
-export const SCALE = { lo: 3.9, hi: 4.4 } as const;
+/**
+ * The scale over each scan's own size, drawn per tree: a young tree / sapling, its trunk 25 to 40
+ * units (19 to 30 cm) across, as the operator chose on 2026-12-05 (docs/plans/trees.md, revision 5).
+ * The scans are real trees in their own metres, so 1 is each scan's own size.
+ */
+export const SCALE = { lo: 0.45, hi: 0.55 } as const;
 /** The cell round the start, whose middle is the origin. */
-const START_CELL = PER_SIDE / 2;
+export const START_CELL = PER_SIDE / 2;
 /**
  * Each cell's place along an axis counted from the start's: its middle is that many TREE_CELLs from
  * the origin, and its index (a tree's identity and its draws' seed) is START_CELL more.
@@ -69,9 +73,9 @@ const NO_TREES: readonly PlacedTree[] = [];
  */
 export const SOIL_LINE = { island_tree_01: 0.05, island_tree_02: 0.06 } as const;
 /**
- * How far under its soil line a scan's bark is kept, in metres: 5.5 units at the trees' mean scale,
- * against the soil's rise and fall of at most 0.31 units under any of the world's four trunks, so no
- * gap opens between bark and soil.
+ * How far under its soil line a scan's bark is kept, in metres: 0.60 to 0.73 units at the trees'
+ * sapling scale (and the closed cut floor twice that), against the soil's rise and fall of at most
+ * 0.42 units under any of the world's sixteen trunks, so no gap opens between bark and soil.
  */
 export const BURIED = 0.01;
 
@@ -275,7 +279,7 @@ export class TreeLayout {
   }
 
   /**
-   * Whether (x, y, z) is inside a trunk's wood (woodGap: by its nearest bark within HASH_CELL, some 11
+   * Whether (x, y, z) is inside a trunk's wood (woodGap: by its nearest bark within HASH_CELL, 6 to 7.3
    * units at the trees' scale, and deeper in by its column's crossings, deepInWood). Within whisker
    * outside the bark counts as inside too, and a negative whisker asks for that much wood round the
    * point. A point no near tree's wood comes within |whisker| of (mayHoldWood: most of a body's

@@ -17,7 +17,7 @@ import { WORLD_SIZE } from "./terrain.js";
  * LOAD_MARGIN + UNLOAD_SLACK, which is also as far as the camera draws (game.ts): the bark's haze
  * (bark-shader.ts) has all but hidden a tree this far off, so it comes out of the haze when built.
  */
-export const LOAD_MARGIN = 360;
+export const LOAD_MARGIN = 280;
 export const UNLOAD_SLACK = 120;
 
 /** A tree built (or being built) at one of its twins round the world. */
