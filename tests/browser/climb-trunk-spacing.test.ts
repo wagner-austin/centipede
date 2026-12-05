@@ -19,8 +19,8 @@ import { makeGame } from "./page.js";
 
 /** Own seconds left out while the walk sets off from rest. */
 const SETTLE = 3;
-/** Own seconds driven up the trunk; the most driven back down it; and those walked on once off its foot. */
-const UP = 50, DOWN = 50, OFF = 3;
+/** Own seconds driven up the sapling trunk; the most driven back down it; and those walked on once off its foot. */
+const UP = 12.5, DOWN = 50, OFF = 3;
 /** Frames of TICK in `own` own seconds. */
 const frames = (own: number): number => Math.round(own / OWN_STEP);
 

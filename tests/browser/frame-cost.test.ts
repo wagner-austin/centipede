@@ -113,9 +113,9 @@ function compare(now: Walked, old: Walked): void {
 
 // Upheld claims 08117b44/d6293f82: finite simulation work is measured, not host wall-clock duration.
 test("across the floor a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
-  // at full stick left the head passes among the trees beside the start, its feet judged against their
-  // bark, but never climbs one; on the open floor at full stick right no search reads bark at all
-  const now = walk("now", -1, 0), old = walk("47bda65", -1, 0);
+  // angling left of straight ahead passes beside the sapling start tree (foot at (0, 50.3)), its
+  // feet judged against its bark, without climbing it
+  const now = walk("now", -0.65, -0.76), old = walk("47bda65", -0.65, -0.76);
   expect([now.climbed, old.climbed]).toStrictEqual([0, 0]);
   compare(now, old);
 });

@@ -76,3 +76,25 @@ test("uses cos(el)*sin(az) at oblique azimuth, probes at t === distance, and all
   pulled.update(1 / 60, pulled.target, pulled.up);
   expect(closeCam.position.z).toBeCloseTo(1 - STEP, 9);
 });
+
+test("when following, lifts out along the surface normal if the first arm step still sits in bark, capped by distance", () => {
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, {
+    barkClearance: (p: THREE.Vector3): number => p.y - 0.1,
+  });
+  cam.az = 0; cam.el = 0; cam.dist = 2;
+  const origin = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  cam.update(1 / 60, origin, up);
+  expect(camera.position.y).toBeGreaterThanOrEqual(BARK_MARGIN + 0.1);
+  expect(camera.position.y).toBeLessThanOrEqual(BARK_MARGIN + 0.1 + STEP);
+  cam.dispose();
+
+  const stuckCam = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const stuck = new OrbitCam(stuckCam, document.createElement("div"), () => undefined, {
+    barkClearance: (): number => -Infinity,
+  });
+  stuck.az = 0; stuck.el = 0; stuck.dist = 1;
+  stuck.update(1 / 60, origin, up);
+  expect(stuckCam.position.y).toBeCloseTo(1, 9);
+  stuck.dispose();
+});
