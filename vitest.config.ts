@@ -17,20 +17,40 @@ if (!Number.isInteger(maxWorkers) || maxWorkers < 1) {
 
 // The entry module owns page-lifetime listeners; its test requires a fresh document.
 const lifecycleTests = ["tests/browser/main.test.ts"];
-// Scheduling estimates from completed files in fleet run 9c338bfc, retaining f8ff7b72's
-// estimates for files the deadline interrupted. These are never timeouts or acceptance bounds.
-// Swing search retains its instrumented estimate until its first uninstrumented measurement.
+// Scheduling estimates from completed files in fleet run 5248e538 (retaining prior estimates for
+// short files not yet started when the deadline ended). These are never timeouts or acceptance bounds.
 const walkCosts = new Map(([
-  ["tree-contact", 120], ["tree-contact-fixtures", 7], ["tree-world", 72], ["frame-cost", 84],
-  ["foothold-walks-1", 105], ["foothold-walks-2", 83], ["foothold-walks-3", 69],
-  ["foothold-walks-4", 102], ["foothold-walks-5", 63], ["foothold-walks-6", 86],
-  ["foothold-walks-7", 55], ["foothold-walks-8", 89],
-  ["reported-path", 50], ["feeler-clearance", 48], ["climb-controls", 34], ["swing-search", 35],
-  ["tree-culling", 25], ["climb-trunk-spacing", 38], ["feeler-clock", 33],
-  ["climb-floor-spacing", 12], ["near-rocks", 7], ["camera-bark", 1],
-  ["wrap", 23], ["autopilot-walk", 12],
+  ["foothold-walks-1", 91], ["tree-contact", 83], ["foothold-walks-4", 76], ["foothold-walks-8", 72],
+  ["foothold-walks-2", 70], ["foothold-walks-6", 70], ["foothold-walks-5", 64], ["foothold-walks-3", 64],
+  ["foothold-walks-7", 64], ["frame-cost", 55], ["tree-world", 52], ["reported-path", 45],
+  ["feeler-clearance", 45], ["tree-culling", 25], ["climb-trunk-spacing", 23], ["climb-controls", 23],
+  ["feeler-clock", 18], ["swing-search", 15], ["climb-floor-spacing", 12], ["autopilot-walk", 12],
+  ["tree-contact-fixtures", 7], ["near-rocks", 7], ["wrap", 5], ["camera-bark", 1],
 ] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
 const walkTests = [...walkCosts.keys()];
+// Longest-first estimates for the node and browser coverage stages from fleet runs 5202c53f and
+// 8b604cc5 so slow s*/t* suites start first instead of trailing at the end of a 7-worker pass.
+const fileCosts = new Map<string, number>([
+  ...walkCosts,
+  ...([
+    ["butterfly", 56], ["polish", 44], ["steps", 42], ["loop", 36], ["tempo", 33],
+    ["measure", 24], ["feeler-rates", 20], ["scenarios", 19], ["camera-frame", 17],
+    ["tree-views", 16], ["root-slope", 16], ["rock-turn", 16], ["core-tube", 15],
+    ["collection", 13], ["legs", 12], ["footholds", 12], ["leg-drawing", 12],
+    ["antenna-sensing", 11], ["feeler-flex", 10], ["leg-pose", 10], ["climb-crease", 9],
+    ["skeleton", 9], ["wing-patterns", 8], ["antenna-actions", 8], ["butterfly-pace", 7],
+    ["game-trees", 7], ["feeler-aim", 7], ["grass-motion", 7], ["body-texture", 7],
+    ["bark-fault", 6], ["surface-detail", 5], ["tree-shadow", 5], ["tree-scale", 5], ["swing-fold", 5],
+  ] as const).map(([name, seconds]): readonly [string, number] => [`tests/browser/${name}.test.ts`, seconds]),
+  ...([
+    ["tree-trunks", 17], ["tree-layout", 16], ["bark-cast", 14], ["stones", 10],
+    ["surface-nearest", 9], ["climb/spacing-selector", 9], ["surface-cast", 9],
+    ["steering-walls", 7], ["tree-membership", 6], ["climb/circle-oracle", 5],
+    ["tree-shape.scan-grid", 4], ["climb/mesh-solid", 3], ["tree-shape", 3],
+    ["climb/capsule-oracle", 3], ["tree-shape.wood", 3], ["scripts/trunk-repair", 3],
+    ["scripts/coverage-merge", 3],
+  ] as const).map(([name, seconds]): readonly [string, number] => [`tests/${name}.test.ts`, seconds]),
+]);
 
 // Only the browser collection command sets this, after the Node command succeeds.
 // Merge and all other invocations include every source file with no exclusions.
@@ -41,8 +61,8 @@ const coverageExclude = nodeCoverage === undefined ? [] : coveredSources(JSON.pa
 class SimulationSequencer extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const ordered = await super.sort(files);
-    return ordered.sort((a, b) => (walkCosts.get(relative(process.cwd(), b.moduleId)) ?? 0)
-      - (walkCosts.get(relative(process.cwd(), a.moduleId)) ?? 0));
+    return ordered.sort((a, b) => (fileCosts.get(relative(process.cwd(), b.moduleId)) ?? 0)
+      - (fileCosts.get(relative(process.cwd(), a.moduleId)) ?? 0));
   }
 }
 
