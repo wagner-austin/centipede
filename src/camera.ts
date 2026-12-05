@@ -143,6 +143,13 @@ export class OrbitCam {
     if (!this.follow || Number.isNaN(this.armReach) || clear <= this.armReach) this.armReach = clear;
     else this.armReach += (clear - this.armReach) * Math.min(1, dt * REACH_EASE_RATE);
     this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
+    if (this.follow) {
+      // On a curved sapling trunk the lagged target or first arm step can sit in bark; lift out along
+      // the live surface normal until clear so the camera never enters wood.
+      for (let lift = ARM_STEP; lift <= distance && this.bark.barkClearance(this.camera.position) < BARK_MARGIN; lift += ARM_STEP) {
+        this.camera.position.addScaledVector(goalUp, ARM_STEP);
+      }
+    }
     this.camera.up.copy(this.up);
     this.camera.lookAt(this.target);
   }

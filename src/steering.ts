@@ -526,22 +526,23 @@ export class Steering {
   }
 
   /**
-   * Keep the head SELF_CLEAR off its own body's spine, in plan, sliding along it.
+   * Keep the head SELF_CLEAR off its own body's spine in 3D, pushing out in plan and sliding along it:
+   * a tail still vertical up a trunk above a head back on the soil is far away in y and never pushes it.
    *
    * Args:
-   *   pos (Point2): the head's wanted position, moved out.
+   *   pos (Point3): the head's wanted position, moved out in x and z.
    *   heading (number): its heading.
-   *   body (readonly Point2[]): the segment centres.
+   *   body (readonly Point3[]): the segment centres.
    *
    * Returns:
    *   number: the heading, turned to run along the body where it met it.
    */
-  private offBody(pos: Point2, heading: number, body: readonly Point2[]): number {
+  private offBody(pos: Point3, heading: number, body: readonly Point3[]): number {
     let h = heading;
     for (const p of body.slice(5)) {
       const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz);
-      // a head exactly on a spine has no direction to be pushed out along
-      if (d >= SELF_CLEAR || d === 0) continue;
+      // a head far in 3D (such as under a tail still up a trunk) or exactly on a spine is left alone
+      if (Math.hypot(dx, pos.y - p.y, dz) >= SELF_CLEAR || d === 0) continue;
       this.selfContacts++;
       const nx = dx / d, nz = dz / d;
       pos.x = p.x + nx * SELF_CLEAR; pos.z = p.z + nz * SELF_CLEAR;
@@ -551,9 +552,9 @@ export class Steering {
   }
 
   /**
-   * Keep the head off its own body on bark: offBody in the bark's plane under the head, laid out with
-   * the head's forward as its +z and the way a turn goes (the way out x forward) as its +x, so the head
-   * heads 0 there and the heading offBody gives back is the turn.
+   * Keep the head off its own body on bark: offBody in the bark's frame under the head, laid out with
+   * the head's forward as +z, the way a turn goes (the way out x forward) as +x and the way out as +y,
+   * so segments on another face of a sapling or back on the soil stay clear in y.
    *
    * Args:
    *   pos (Point3): the head's wanted position, moved out along the bark.
@@ -565,9 +566,13 @@ export class Steering {
    */
   private offBodyOnBark(pos: Point3, b: Footing, body: readonly Point3[]): number {
     const n = _n.set(b.head.nx, b.head.ny, b.head.nz), across = _c.crossVectors(n, b.fwd), o = b.head;
-    const plane = (p: Point3): Point2 => {
+    const plane = (p: Point3): Point3 => {
       const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
-      return { x: dx * across.x + dy * across.y + dz * across.z, z: dx * b.fwd.x + dy * b.fwd.y + dz * b.fwd.z };
+      return {
+        x: dx * across.x + dy * across.y + dz * across.z,
+        y: dx * n.x + dy * n.y + dz * n.z,
+        z: dx * b.fwd.x + dy * b.fwd.y + dz * b.fwd.z,
+      };
     };
     const flat = plane(pos), was = { ...flat };
     const turn = this.offBody(flat, 0, body.map(plane));
