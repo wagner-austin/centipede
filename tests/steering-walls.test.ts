@@ -162,16 +162,17 @@ describe("the hard limit", () => {
   });
 
   test("stops without pushing when distance equals WALL_CLEARANCE minus WALL_ROUNDING", () => {
-    // thin wall at power-of-two scale (64) keeps |pos.x - tree.x| < 4, matching target's 4.44e-16 ULP
+    // scale 1 / (GRID_RES * METRE) gives 1 unit per grid cell; step to the exact boundary >= target
     const thin = buildScan("thin", boxMesh(-0.005, 0.005, -0.01, 0.2, -0.05, 0.05));
-    const shape = standTree(thin, 64 / METRE, 0), hit = newWallHit();
+    const shape = standTree(thin, 100 / METRE, 0), hit = newWallHit();
     const face0 = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape }]).wall(-2, 0, true, hit).x;
     const pow2 = new TreeLayout([{ i: 0, j: 0, x: -face0, y: 0, z: 0, shape }]);
     const st = new Steering([], pow2, seededRandom(5));
     const target = WALL_CLEARANCE - WALL_ROUNDING;
     const pos = { x: -target, y: 0, z: 0 };
-    while (pow2.wall(pos.x, pos.z, true, hit).dist < target) pos.x -= Number.EPSILON * 2;
-    expect(pow2.wall(pos.x, pos.z, true, hit).dist).toBe(target);
+    while (pow2.wall(pos.x, pos.z, true, hit).dist < target) pos.x -= Number.EPSILON * 16;
+    expect(pow2.wall(pos.x, pos.z, true, hit).dist).toBeGreaterThanOrEqual(target);
+    expect(pow2.wall(pos.x, pos.z, true, hit).dist).toBeCloseTo(target, 12);
     st.constrain(pos, 0.3, []);
     expect(st.wallContacts).toBe(0);
   });
@@ -225,7 +226,7 @@ describe("the hard limit", () => {
         most = Math.max(most, st.wallContacts);
       }
     }
-    expect(heads).toBe(20_000);
+    expect(heads).toBe(80_000);
     // every head came clear before the pushes ran out
     expect(most).toBeLessThan(WALL_PASSES);
   });

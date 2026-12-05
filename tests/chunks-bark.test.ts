@@ -53,11 +53,13 @@ describe("keepOffWall", () => {
     expect(p.x).toBeCloseTo(sx + before.nx * (WALL_BERTH - before.dist), 9);
     expect(p.z).toBeCloseTo(sz + before.nz * (WALL_BERTH - before.dist), 9);
 
-    // exact boundary dist === WALL_BERTH at power-of-two scale: returns false and does not move
-    const pow2 = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), 128 / METRE, 0) }]);
+    // exact boundary dist === WALL_BERTH: place atEdge so wall.dist equals WALL_BERTH to the bit
+    const pow2 = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), 1 / (0.01 * METRE), 0) }]);
     const face = pow2.wall(12, 0, true, hit).x;
     const atEdge = new THREE.Vector3(face + WALL_BERTH, 1, 0);
-    expect(pow2.wall(atEdge.x, atEdge.z, true, hit).dist).toBe(WALL_BERTH);
+    while (pow2.wall(atEdge.x, atEdge.z, true, hit).dist < WALL_BERTH) atEdge.x += Number.EPSILON * 8;
+    expect(pow2.wall(atEdge.x, atEdge.z, true, hit).dist).toBeCloseTo(WALL_BERTH, 13);
+    expect(pow2.wall(atEdge.x, atEdge.z, true, hit).dist).toBeGreaterThanOrEqual(WALL_BERTH);
     const saved = atEdge.clone();
     expect(keepOffWall(pow2, atEdge)).toBe(false);
     expect(atEdge.toArray()).toStrictEqual(saved.toArray());

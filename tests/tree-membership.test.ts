@@ -5,18 +5,14 @@
  * edge's line; a box's crossings worked by hand where its column lines lie on its edges and corners;
  * and the shipped scans against a brute-force winding number over every triangle.
  */
-import { beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { barkGap, barkNearest, deepInWood, newBarkHit } from "../src/bark-nearest.js";
 import { tableSlot } from "../src/int-table.js";
 import { SCANS, TreeLayout } from "../src/tree-layout.js";
 import { HASH_CELL, METRE, buildScan, columnKey, edgeSide, fromScan, standTree, type ScanModel } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
-import { SCALE, box, f32Step, mushroom, tree, triangles } from "./tree-fixtures.js";
-
-// the box's scan, built afresh for each case (tests/tree-fixtures.ts says why)
-let BOX: ScanModel;
-beforeEach(() => { BOX = box(); });
+import { SCALE, boxMesh, f32Step, tree, triangles } from "./tree-fixtures.js";
 
 /** A column's crossing heights, ascending; none for a column the table does not hold. */
 function heightsOf(m: ScanModel, i: number, k: number): number[] {
@@ -97,35 +93,37 @@ describe("a layout's wood gap", () => {
   test("reads a point deep in a raised tree's wood by its height over that tree's foot", () => {
     // the mushroom at SCALE (560 units to its scan metre) stood 100 up: its post, scan y -0.01 to 0.15,
     // runs world y 94.4 to 184, and 28 from each side at its axis, past the 11.2 searched. 40 over the
-    // foot is deep in the post; 40 over the world's zero is 54 under the post's floor
-    const t = { ...tree(standTree(mushroom(), SCALE, 0)), y: 100 }, layout = new TreeLayout([t]);
+    // foot is deep in the post (0.2 m half-width, > HASH_CELL = 0.1 m); 180 is 80 over the foot (0.143 m,
+    // > HASH_CELL from every face), and 20 is 80 under it, outside
+    const wide = buildScan("wide", boxMesh(-0.2, 0.2, -0.01, 0.4, -0.2, 0.2));
+    const t = { ...tree(standTree(wide, SCALE, 0)), y: 100 }, layout = new TreeLayout([t]);
     expect(t.shape.k).toBeCloseTo(560, 9);
-    expect([layout.woodGap(0, 140, 0), layout.woodGap(0, 40, 0)]).toStrictEqual([-Infinity, Infinity]);
+    expect([layout.woodGap(0, 180, 0), layout.woodGap(0, 20, 0)]).toStrictEqual([-Infinity, Infinity]);
   });
 });
 
 describe("a scan's crossings", () => {
   test("of the box are its floor and top in each column whose line, moved by (e, e^2), passes through it, its edges' and corners' too", () => {
-    // the box is [-0.05, 0.05] across in float32: its columns run -3 to 2 (cubes of 0.02), whose float32
+    // a box [-2.5 HASH_CELL, 2.5 HASH_CELL] across in float32: its columns run -3 to 2, whose float32
     // middles at -3 and 2 are its sides exactly, and its faces' diagonals run along u = v, through the
     // middles of the columns (c, c). A line moved by (e, e^2) goes in at -3 and out at 2, so the 5 x 5
     // columns -3 to 1 cross the floor (-0.01) and the top (0.2), once each, and the rest nothing
-    expect([...new Set(Array.from({ length: BOX.columns.length / 2 }, (_, c) => held(BOX.columns[2 * c], 2 * c, BOX.columns.length)))].sort((a, b) => a - b))
+    const half = 2.5 * HASH_CELL, spanBox = buildScan("span", boxMesh(-half, half, -0.01, 0.2, -half, half));
+    expect([...new Set(Array.from({ length: spanBox.columns.length / 2 }, (_, c) => held(spanBox.columns[2 * c], 2 * c, spanBox.columns.length)))].sort((a, b) => a - b))
       .toStrictEqual([-3, -2, -1, 0, 1, 2].map(i => Math.fround((i + 0.5) * HASH_CELL)));
-    expect(Math.fround(2.5 * HASH_CELL)).toBe(Math.fround(0.05));
+    expect(Math.fround(2.5 * HASH_CELL)).toBe(Math.fround(half));
     for (let i = -3; i <= 2; i++) for (let k = -3; k <= 2; k++) {
-      expect(heightsOf(BOX, i, k)).toStrictEqual(i < 2 && k < 2 ? [Math.fround(-0.01), Math.fround(0.2)] : []);
+      expect(heightsOf(spanBox, i, k)).toStrictEqual(i < 2 && k < 2 ? [Math.fround(-0.01), Math.fround(0.2)] : []);
     }
     // the table holds only those 25 columns, each two heights
-    expect(BOX.heights.length).toBe(50);
-    expect(BOX.crossings.keys.filter(key => key !== -1).length).toBe(25);
+    expect(spanBox.heights.length).toBe(50);
+    expect(spanBox.crossings.keys.filter(key => key !== -1).length).toBe(25);
   });
 
   test("of a sloping triangle are its plane's height on the line", () => {
-    // the plane y = 2.5 u + 5 v through (0, 0, 0), (0.08, 0.2, 0) and (0, 0.4, 0.08), u + v up to 0.08 in
-    // plan: over the middles (0.01, 0.01), (0.05, 0.01), (0.01, 0.05) and (0.03, 0.03) of columns (0, 0),
-    // (2, 0), (0, 2) and (1, 1) it stands 0.075, 0.175, 0.275 and 0.225; (0.05, 0.05) is past it
-    const m = buildScan("slope", triangles([[0, 0, 0], [0.08, 0.2, 0], [0, 0.4, 0.08]]));
+    // the plane through (0, 0, 0), (4 HASH_CELL, 0.2, 0) and (0, 0.4, 4 HASH_CELL): over the middles of
+    // columns (0, 0), (2, 0), (0, 2) and (1, 1) it stands 0.075, 0.175, 0.275 and 0.225; (2, 2) is past it
+    const s = 4 * HASH_CELL, m = buildScan("slope", triangles([[0, 0, 0], [s, 0.2, 0], [0, 0.4, s]]));
     const one = (i: number, k: number): number => { const h = heightsOf(m, i, k); expect(h.length).toBe(1); return held(h[0], 0, h.length); };
     expect(one(0, 0)).toBeCloseTo(0.075, 7);
     expect(one(2, 0)).toBeCloseTo(0.175, 7);
@@ -140,21 +138,30 @@ describe("a scan's crossings", () => {
   });
 
   test("leave a point at a crossing's own height on the bark, the crossing not above it", () => {
-    // at a scale of one unit to the scan metre a height is read as given: the box's column (0, 0) at
+    // at a scale of one unit to the scan metre a height is read as given: a box covering column (0, 0) at
     // its top's own float32 height has only the floor under it, and a float32 below that, the top over it
-    const s = standTree(BOX, 1 / METRE, 0), u = Math.fround(0.5 * HASH_CELL), top = Math.fround(0.2);
+    const half = 2.5 * HASH_CELL, spanBox = buildScan("span", boxMesh(-half, half, -0.01, 0.2, -half, half));
+    const s = standTree(spanBox, 1 / METRE, 0), u = Math.fround(0.5 * HASH_CELL), top = Math.fround(0.2);
     expect(s.k).toBe(1);
     expect([deepInWood(s, u, top, u), deepInWood(s, u, f32Step(top, -1), u)]).toStrictEqual([false, true]);
   });
 
   test("of each shipped scan read deep points as a brute-force winding number over every triangle does, at any scale and turn", () => {
     const rng = seededRandom(43), hit = newBarkHit();
+    const cores: Readonly<Record<string, readonly [number, number, number, number, number, number]>> = {
+      island_tree_01: [-0.15, 0.20, 0.10, 0.85, -0.40, 0.00],
+      island_tree_02: [-0.08, 0.00, 0.10, 0.32, 0.06, 0.16],
+    };
     for (const m of SCANS) {
+      const box = cores[m.id] ?? [-0.2, 0.2, 0.1, 0.5, -0.2, 0.2];
       let deep = 0, inside = 0;
-      for (let c = 0; c < 400; c++) {
-        // a point within half a metre of the foot in plan and in the soil and the trunk's low 0.6 m,
-        // where most of its wood is: one in six to ten of them deep in it
-        const u = rng() - 0.5, h = m.lo[1] + rng() * 0.64, v = rng() - 0.5;
+      for (let c = 0; c < 2000 && !(inside > 35 && deep - inside > 35); c++) {
+        // draw from the core until >35 deep-inside points are checked, then from the wider box
+        // until >35 deep-outside points are checked too
+        const core = inside <= 35;
+        const u = core ? box[0] + rng() * (box[1] - box[0]) : rng() - 0.5;
+        const h = core ? box[2] + rng() * (box[3] - box[2]) : m.lo[1] + rng() * 0.64;
+        const v = core ? box[4] + rng() * (box[5] - box[4]) : rng() - 0.5;
         const s = standTree(m, 1 + rng() * 4, rng() * 2 * Math.PI), w = fromScan(s, u, h, v, { x: 0, y: 0, z: 0 });
         if (barkNearest(s, w.x, w.y, w.z, Infinity, null, hit).gap !== Infinity) continue;
         deep++;
@@ -165,7 +172,7 @@ describe("a scan's crossings", () => {
         expect(barkGap(s, w.x, w.y, w.z)).toBe(within === 1 ? -Infinity : Infinity);
         if (within === 1) inside++;
       }
-      // both sides read, many times each, of the 400
+      // both sides read, many times each
       expect(inside).toBeGreaterThan(30);
       expect(deep - inside).toBeGreaterThan(30);
     }

@@ -9,7 +9,7 @@ import { NONE } from "../src/grid.js";
 import { box, boxMesh, cellOf, isBark, isWall, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import {
-  CONTACT_CAP, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
+  CONTACT_CAP, GRID_MARGIN, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
   newWallHit, standOff, standTree, type ScanModel, type TreeShape,
 } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
@@ -20,16 +20,16 @@ let BOX: ScanModel, RAMP: ScanModel;
 beforeEach(() => { BOX = box(); RAMP = ramp(); });
 
 describe("the shape's sizes", () => {
-  test("are the plan's: a unit is 0.75 cm, the start keeps every tree's bark 25 units off, and the wood's gap is read within 2 cm of scan", () => {
+  test("are the plan's: a unit is 0.75 cm, the start keeps every tree's bark 25 units off, and the wood's gap is read within HASH_CELL of scan", () => {
     // docs/plans/trees.md, Scale: the centipede sets 1 unit at 0.75 cm, so 400/3 units to the metre
     expect(METRE).toBe(400 / 3);
-    // docs/plans/trees.md, Placement (revision 4): "every cell of its bark 25 units from the starting body"
+    // docs/plans/trees.md, Placement (revision 5): "every cell of its bark 25 units from the starting body"
     expect(START_CLEAR).toBe(25);
-    // HASH_CELL is chosen: 2 cm of scan (some 11 units drawn), past which no query needs the wood's gap.
-    // Beside the box's +u face at 1.95 cm the gap is read; at 2.05 cm it is past the hash
-    const s = standTree(BOX, 1, 0);
-    expect(barkGap(s, 0.0695 * METRE, 0.1 * METRE, 0)).toBeCloseTo(0.0195 * METRE, 6);
-    expect(barkGap(s, 0.0705 * METRE, 0.1 * METRE, 0)).toBe(Infinity);
+    // HASH_CELL is chosen: 10 cm of scan (6 to 7.3 units drawn), past which no query needs the wood's gap.
+    // Beside the box's +u face (0.05 m) just inside HASH_CELL the gap is read; just past it, Infinity
+    const s = standTree(BOX, 1, 0), near = HASH_CELL - 0.0005, far = HASH_CELL + 0.0005;
+    expect(barkGap(s, (0.05 + near) * METRE, 0.1 * METRE, 0)).toBeCloseTo(near * METRE, 6);
+    expect(barkGap(s, (0.05 + far) * METRE, 0.1 * METRE, 0)).toBe(Infinity);
   });
 });
 
@@ -119,10 +119,11 @@ describe("enclosing", () => {
 
 describe("a scan's contact grids", () => {
   test("of a tall box: wall over its whole outline and hollow, soil a cell outside it, the grid round it by its margin", () => {
-    // the grid's corner is the low bark's least x or z less the 6 cm margin
-    expect(BOX.ox).toBeCloseTo(-0.11, 6);
-    expect(BOX.oz).toBeCloseTo(-0.11, 6);
-    expect(BOX.ox + BOX.n * GRID_RES).toBeGreaterThanOrEqual(0.11 - 1e-6);
+    // the grid's corner is the low bark's least x or z less GRID_MARGIN
+    const span = 0.05 + GRID_MARGIN;
+    expect(BOX.ox).toBeCloseTo(-span, 6);
+    expect(BOX.oz).toBeCloseTo(-span, 6);
+    expect(BOX.ox + BOX.n * GRID_RES).toBeGreaterThanOrEqual(span - 1e-6);
     // wall over the outline and hollow: no floor, each cell a wall
     for (const [u, v] of [[0, 0], [0.045, 0.045], [-0.045, 0.01], [0.049, -0.049]] as const) {
       const k = cellOf(BOX, u, v);
@@ -130,31 +131,31 @@ describe("a scan's contact grids", () => {
       expect(isWall(BOX, k)).toBe(true);
     }
     // soil a cell outside: no floor either (the soil is the ground's), no wall and no bark
-    for (const [u, v] of [[0.054, 0], [0, -0.054], [0.1, 0.1], [-0.054, 0.054]] as const) {
+    for (const [u, v] of [[0.065, 0], [0, -0.065], [0.1, 0.1], [-0.065, 0.065]] as const) {
       const k = cellOf(BOX, u, v);
       expect(held(BOX.floor[k], k, BOX.floor.length)).toBe(NONE);
       expect(isWall(BOX, k)).toBe(false);
       expect(isBark(BOX, k)).toBe(false);
     }
     // its footprint is its corner's distance from the foot, within a cell's half-diagonal
-    expect(BOX.footprint).toBeCloseTo(Math.hypot(0.05, 0.05), 2);
+    expect(BOX.footprint).toBeCloseTo(Math.hypot(0.05, 0.05), 1);
     expect(Math.abs(BOX.footprint - Math.hypot(0.05, 0.05))).toBeLessThan(GRID_RES);
-    // its grid's reach is the corner of the square 6 cm out from the box's own, (0.11, 0.11), within a cell
-    expect(Math.abs(BOX.ground - Math.hypot(0.11, 0.11))).toBeLessThan(GRID_RES * Math.SQRT2);
+    // its grid's reach is the corner of the square GRID_MARGIN out from the box's own, within a cell
+    expect(Math.abs(BOX.ground - Math.hypot(span, span))).toBeLessThan(GRID_RES * Math.SQRT2);
     expect([...BOX.lo]).toStrictEqual([-0.05, -0.01, -0.05].map(Math.fround));
     expect([...BOX.hi]).toStrictEqual([0.05, 0.2, 0.05].map(Math.fround));
   });
 
   test("of a box off its foot: the footprint is the centre of its farthest bark cell from the foot, along x and z alike", () => {
-    // the box [-0.03, 0.0515] x [-0.03, 0.0515] in plan: the grid starts at -0.03 - 0.06 = -0.09, so its
-    // +x and +z sides lie three quarters into cell 70, [0.05, 0.052), whose centre 0.051 is inside the
-    // box, and no edge reaches cell 71. Its other corners are nearer the foot: the farthest bark is the
-    // cell centred on (0.051, 0.051)
-    const s = buildScan("offset", boxMesh(-0.03, 0.0515, -0.01, 0.2, -0.03, 0.0515));
-    expect(s.footprint).toBeCloseTo(Math.hypot(0.051, 0.051), 7);
-    // the grid runs 6 cm past the box: ceil((0.0515 + 0.06 + 0.09) / 0.002) = ceil(100.75) = 101 cells,
-    // so its far corner is (0.112, 0.112), the farthest of its four from the foot
-    expect(s.ground).toBeCloseTo(Math.hypot(0.112, 0.112), 7);
+    // the box [-0.03, 0.055] x [-0.03, 0.055] in plan: the grid starts at -0.03 - GRID_MARGIN = -0.53,
+    // so its +x and +z sides fall mid-way into cell 58, [0.05, 0.06), centred on 0.055, and no edge
+    // reaches cell 59. Its farthest bark cell is centred on (0.055, 0.055)
+    const s = buildScan("offset", boxMesh(-0.03, 0.055, -0.01, 0.2, -0.03, 0.055));
+    expect(s.footprint).toBeCloseTo(Math.hypot(0.055, 0.055), 7);
+    // the grid runs GRID_MARGIN past the box: ceil((0.055 + 0.5 + 0.53) / 0.01) = ceil(108.5) = 109 cells,
+    // so its far corner is (-0.53 + 1.09, -0.53 + 1.09) = (0.56, 0.56), the farthest of its four from the foot
+    const far = Math.fround(-0.03) - GRID_MARGIN + Math.ceil((Math.fround(0.055) + GRID_MARGIN - (Math.fround(-0.03) - GRID_MARGIN)) / GRID_RES) * GRID_RES;
+    expect(s.ground).toBeCloseTo(Math.hypot(far, far), 7);
   });
 
   test("give each triangle its unit face normal, pointing out of the solid", () => {
@@ -319,12 +320,12 @@ describe("the nearest wall", () => {
   });
 
   test("leaves the hit alone off the grid, and where what it holds is nearer", () => {
-    const off = newWallHit();
-    nearestWall(s, 0.5 * k, 0, true, off);
+    const off = newWallHit(), past = (0.05 + GRID_MARGIN + 0.1) * k;
+    nearestWall(s, past, 0, true, off);
     expect(off).toStrictEqual(newWallHit());
-    nearestWall(s, -0.5 * k, 0, true, off);
-    nearestWall(s, 0, 0.5 * k, true, off);
-    nearestWall(s, 0, -0.5 * k, true, off);
+    nearestWall(s, -past, 0, true, off);
+    nearestWall(s, 0, past, true, off);
+    nearestWall(s, 0, -past, true, off);
     expect(off.dist).toBe(Infinity);
     const near = { x: 1, z: 2, nx: 0, nz: 1, dist: 0.1 };
     nearestWall(s, 0.1 * k, 0, true, near);

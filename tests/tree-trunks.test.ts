@@ -65,7 +65,7 @@ describe("the closed cuts of the world's trees", () => {
   test("stand wholly under the lowest the drawn soil can be, so nothing of them is ever seen", () => {
     // a skirt or floor triangle is no higher than its highest corner, and the soil never under SOIL_LOW
     const layout = new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
-    expect(layout.trees).toHaveLength(4);
+    expect(layout.trees).toHaveLength(16);
     for (const t of layout.trees) {
       const scan = t.shape.scan, scanIndex = SCANS.indexOf(scan);
       const s = held(SHIPPED[scanIndex], scanIndex, SHIPPED.length);

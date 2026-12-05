@@ -289,16 +289,19 @@ describe("rays refused", () => {
   });
 
   test("from deep in the post, past where its bark is searched for, along +x toward its side: inside", () => {
-    // Codex's case (board task 389b1076, 21:02): (0, 40, 0) is 28 from every side of the post, past the
-    // 11.2 a search reaches (HASH_CELL at SCALE), and is read deep in the wood by its column's crossings
-    expect(ground.trees.woodGap(0, 40, 0)).toBe(-Infinity);
-    expect(() => surface.cast(ray(0, 40, 0, 1, 0, 0), 40, newCastHit())).toThrow("SURFACE_CAST_INSIDE: the ray from (0, 40, 0) starts inside the ground");
+    // Codex's case (board task 389b1076, 21:02): (0, 40, 0) is > 84 from every face of the wide post,
+    // past the 56 a search reaches (HASH_CELL at SCALE), and is read deep in the wood by its column's crossings
+    const wide = new Ground(new TreeLayout([tree(standTree(buildScan("wide", boxMesh(-0.2, 0.2, -0.2, 0.4, -0.2, 0.2)), SCALE, 0))]));
+    const wideSurface = new Surface(wide);
+    expect(wide.trees.woodGap(0, 40, 0)).toBe(-Infinity);
+    expect(() => wideSurface.cast(ray(0, 40, 0, 1, 0, 0), 40, newCastHit())).toThrow("SURFACE_CAST_INSIDE: the ray from (0, 40, 0) starts inside the ground");
   });
 
   test("from deep in the post straight down, meeting the soil under it and never its bark: still inside", () => {
-    // Codex's case (board task 389b1076, 21:13): down from (0, 40, 0) the ray stays 28 from every side
-    // of the post until it meets the soil inside it, so no trace along it ever comes near the bark
-    expect(() => surface.cast(ray(0, 40, 0, 0, -1, 0), 60, newCastHit())).toThrow("SURFACE_CAST_INSIDE: the ray from (0, 40, 0) starts inside the ground");
+    // Codex's case (board task 389b1076, 21:13): down from (0, 40, 0) the ray stays deep inside the
+    // wide post until it meets the soil inside it, so no trace along it ever comes near the bark
+    const wide = new Ground(new TreeLayout([tree(standTree(buildScan("wide", boxMesh(-0.2, 0.2, -0.2, 0.4, -0.2, 0.2)), SCALE, 0))]));
+    expect(() => new Surface(wide).cast(ray(0, 40, 0, 0, -1, 0), 60, newCastHit())).toThrow("SURFACE_CAST_INSIDE: the ray from (0, 40, 0) starts inside the ground");
   });
 
   test("reaching past half the world in plan, though a stone or the bark it starts on is entered first", () => {

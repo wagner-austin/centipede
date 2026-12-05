@@ -14,7 +14,7 @@ import { Ground } from "../src/ground.js";
 import { ORIGIN_START, startGap, type StartPose } from "../src/start.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import {
-  BURIED, SCALE, SCANS, SOIL_LINE, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
+  BURIED, SCALE, SCANS, SOIL_LINE, START_CELL, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
 } from "../src/tree-layout.js";
 import { dataUrlBytes, decodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
@@ -45,10 +45,11 @@ function barkCells(t: PlacedTree): { x: number; z: number }[] {
 
 describe("placing the world's trees", () => {
   test("puts one in each cell, the two scans alternating, each at a drawn scale and turn on the soil", () => {
-    expect(TREE_CELL).toBe(1000);
+    expect(TREE_CELL).toBe(500);
     expect(TREE_JITTER).toBe(70);
-    expect(WORLD.map(t => [t.i, t.j])).toStrictEqual([[0, 0], [1, 0], [0, 1], [1, 1]]);
-    expect(WORLD.map(t => t.shape.scan.id)).toStrictEqual(["island_tree_01", "island_tree_02", "island_tree_02", "island_tree_01"]);
+    const cells = Array.from({ length: 16 }, (_, k) => [k % 4, Math.floor(k / 4)]);
+    expect(WORLD.map(t => [t.i, t.j])).toStrictEqual(cells);
+    expect(WORLD.map(t => t.shape.scan.id)).toStrictEqual(cells.map(([i = 0, j = 0]) => (i + j) % 2 === 0 ? "island_tree_01" : "island_tree_02"));
     for (const t of WORLD) {
       const which = (t.i + t.j) % 2;
       expect(t.shape.scan).toBe(held(SCANS[which], which, SCANS.length));
@@ -63,15 +64,15 @@ describe("placing the world's trees", () => {
   test.each([0, 1, 77, 123456])("in world %i keeps every other tree within its jitter of its cell's middle, in the world's own coordinates", seed => {
     for (const t of placeTrees(seed, ORIGIN_START)) {
       for (const c of [t.x, t.z]) { expect(c).toBeGreaterThanOrEqual(-WORLD_SIZE / 2); expect(c).toBeLessThan(WORLD_SIZE / 2); }
-      if (t.i === 1 && t.j === 1) continue;
-      expect(Math.abs(wrapCoord(t.x - (t.i - 1) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
-      expect(Math.abs(wrapCoord(t.z - (t.j - 1) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
+      if (t.i === START_CELL && t.j === START_CELL) continue;
+      expect(Math.abs(wrapCoord(t.x - (t.i - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
+      expect(Math.abs(wrapCoord(t.z - (t.j - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
     }
   });
 
   test.each([0, 1, 77])("in world %i stands the start tree straight ahead, its nearest bark START_CLEAR off the starting body", seed => {
     for (const start of STARTS) {
-      const own = placeTrees(seed, start).find(t => t.i === 1 && t.j === 1);
+      const own = placeTrees(seed, start).find(t => t.i === START_CELL && t.j === START_CELL);
       if (own === undefined) throw new Error("no start tree");
       // straight ahead of the head
       const ax = wrapCoord(own.x - start.x), az = wrapCoord(own.z - start.z), ahead = Math.hypot(ax, az);
@@ -89,7 +90,7 @@ describe("placing the world's trees", () => {
 
   test.each([0, 1, 77, 123456])("in world %i keeps every other tree's whole footprint START_CLEAR off the starting body", seed => {
     for (const start of STARTS) for (const t of placeTrees(seed, start)) {
-      if (t.i === 1 && t.j === 1) continue;
+      if (t.i === START_CELL && t.j === START_CELL) continue;
       // each bark cell's square, every point of it within half its diagonal of its middle
       const gap = startGap(start), half = GRID_RES * Math.SQRT1_2 * t.shape.k;
       for (const c of barkCells(t)) expect(gap(c.x, c.z) - half).toBeGreaterThanOrEqual(START_CLEAR);
@@ -119,9 +120,9 @@ describe("placing the world's trees", () => {
         const rng = seededRandom(fnv1a32(`tree:${t.i}:${t.j}`) ^ seed);
         expect(t.shape.scale).toBe(SCALE.lo + rng() * (SCALE.hi - SCALE.lo));
         expect(t.shape.turn).toBe(rng() * 2 * Math.PI);
-        if (t.i === 1 && t.j === 1) continue;
-        expect(t.x).toBe(wrapCoord((t.i - 1) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
-        expect(t.z).toBe(wrapCoord((t.j - 1) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
+        if (t.i === START_CELL && t.j === START_CELL) continue;
+        expect(t.x).toBe(wrapCoord((t.i - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
+        expect(t.z).toBe(wrapCoord((t.j - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
       }
     }
   });

@@ -6,13 +6,15 @@
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { LOAD_MARGIN } from "../src/tree-field.js";
 import { BARK_FOG_DENSITY, barkShader } from "../src/bark-shader.js";
 
-test("hazes bark so a tree is 98% hidden 360 units off, where it is built (docs/plans/trees.md, the bark haze row)", () => {
+test("hazes bark so a tree is 98% hidden at LOAD_MARGIN, where it is built (docs/plans/trees.md, the bark haze row)", () => {
   // three.js's exponential-squared fog: the share hidden at distance d is 1 - exp(-(density d)^2)
-  expect(1 - Math.exp(-((BARK_FOG_DENSITY * 360) ** 2))).toBeCloseTo(0.98, 12);
-  // the plan's density, rounded: sqrt(ln 50) / 360 = 1.97788 / 360
-  expect(BARK_FOG_DENSITY).toBeCloseTo(0.0054941, 7);
+  expect(LOAD_MARGIN).toBe(280);
+  expect(1 - Math.exp(-((BARK_FOG_DENSITY * LOAD_MARGIN) ** 2))).toBeCloseTo(0.98, 12);
+  // the plan's density, rounded: sqrt(ln 50) / 280 = 1.97788 / 280
+  expect(BARK_FOG_DENSITY).toBeCloseTo(0.0070639, 7);
 });
 
 const maps = { detail: new THREE.Texture(), detailNormal: new THREE.Texture(), soil: new THREE.Texture() };

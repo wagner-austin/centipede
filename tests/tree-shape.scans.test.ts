@@ -25,8 +25,10 @@ describe("the nearest wall beside island_tree_02 where board task 389b1076 saw i
     const s = standTree(scan, 4.0528649717802185, 0.28115765804214066), a = newWallHit(), b = newWallHit();
     nearestWall(s, A[0], A[1], true, a);
     nearestWall(s, B[0], B[1], true, b);
-    expect(a.dist).toBeCloseTo(nearestOf(s, A[0], A[1], q => isWall(scan, q)), 9);
-    expect(b.dist).toBeCloseTo(nearestOf(s, B[0], B[1], q => isWall(scan, q)), 9);
+    const signedRef = (pt: readonly [number, number], dist: number): number =>
+      dist < 0 ? -nearestOf(s, pt[0], pt[1], q => !isWall(scan, q)) : nearestOf(s, pt[0], pt[1], q => isWall(scan, q));
+    expect(a.dist).toBeCloseTo(signedRef(A, a.dist), 9);
+    expect(b.dist).toBeCloseTo(signedRef(B, b.dist), 9);
     expect(Math.abs(a.dist - b.dist)).toBeLessThanOrEqual(Math.hypot(B[0] - A[0], B[1] - A[1]) + SLACK);
   });
 });

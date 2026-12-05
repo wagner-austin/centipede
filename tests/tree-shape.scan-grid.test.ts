@@ -8,34 +8,33 @@
 import { describe, expect, test } from "vitest";
 import { NONE } from "../src/grid.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
-import { CONTACT_CAP, GRID_RES, HASH_BIAS, HASH_REACH, ROOT_SLOPE_MAX, buildScan, hashKey, type ScanModel } from "../src/tree-shape.js";
+import { CONTACT_CAP, GRID_MARGIN, GRID_RES, HASH_BIAS, HASH_CELL, HASH_REACH, ROOT_SLOPE_MAX, buildScan, hashKey, type ScanModel } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { ANCHOR, box, boxMesh, cellOf, f32Step, isBark, isWall, mergeMeshes, ridgeMesh, triangles } from "./tree-fixtures.js";
 
 describe("a scan's grid", () => {
-  test("is a square round the low bark and its 6 cm margin, in 2 mm cells, its reach its farthest corner, and its bounds and hash columns its triangle's, over generated triangles", () => {
-    // corners within 5 cm of the foot in plan: a triangle spans up to six hash columns along each axis,
-    // and its grid stays some 110 cells a side, so the 200 scans build in 2.5 s, not the 12 s that corners
-    // 20 cm out took, and every mutant of buildScan runs them
+  test("is a square round the low bark and its GRID_MARGIN margin, in GRID_RES cells, its reach its farthest corner, and its bounds and hash columns its triangle's, over generated triangles", () => {
+    // corners within 25 cm of the foot in plan: a triangle spans up to six hash columns along each axis,
+    // and its grid stays some 150 cells a side
     const rng = seededRandom(17);
     for (let c = 0; c < 200; c++) {
-      const corner = (): [number, number, number] => [rng() * 0.1 - 0.05, rng() * 0.06 - 0.01, rng() * 0.1 - 0.05];
+      const corner = (): [number, number, number] => [rng() * 0.5 - 0.25, rng() * 0.06 - 0.01, rng() * 0.5 - 0.25];
       const tri = [corner(), corner(), corner()], m = buildScan("one", triangles(tri));
       // the corners as the mesh holds them, float32
       const f = tri.map(p => p.map(v => Math.fround(v))), axis = (a: number): number[] => f.map(p => held(p[a], a, p.length));
-      const xz = [...axis(0), ...axis(2)], ox = Math.min(...xz) - 0.06;
+      const xz = [...axis(0), ...axis(2)], ox = Math.min(...xz) - GRID_MARGIN;
       expect([m.ox, m.oz]).toStrictEqual([ox, ox]);
-      const n = Math.ceil((Math.max(...xz) + 0.06 - ox) / 0.002), side = ox + n * 0.002;
+      const n = Math.ceil((Math.max(...xz) + GRID_MARGIN - ox) / GRID_RES), side = ox + n * GRID_RES;
       expect(m.n).toBe(n);
       // the grid's corners are (ox, ox), (side, ox), (ox, side) and (side, side)
       expect(m.ground).toBe(Math.max(Math.hypot(ox, ox), Math.hypot(side, ox), Math.hypot(side, side)));
       expect(m.lo).toStrictEqual([0, 1, 2].map(a => Math.min(...axis(a))));
       expect(m.hi).toStrictEqual([0, 1, 2].map(a => Math.max(...axis(a))));
-      // one column of 2 cm hash cubes for each pair of cubes along x and z that the triangle's box spans,
+      // one column of HASH_CELL hash cubes for each pair of cubes along x and z that the triangle's box spans,
       // at its middle
-      const cube = (a: number, f: (...q: number[]) => number): number => Math.floor(f(...axis(a)) / 0.02), want: number[] = [];
-      for (let i = cube(0, Math.min); i <= cube(0, Math.max); i++) for (let k = cube(2, Math.min); k <= cube(2, Math.max); k++) want.push(Math.fround((i + 0.5) * 0.02), Math.fround((k + 0.5) * 0.02));
+      const cube = (a: number, f: (...q: number[]) => number): number => Math.floor(f(...axis(a)) / HASH_CELL), want: number[] = [];
+      for (let i = cube(0, Math.min); i <= cube(0, Math.max); i++) for (let k = cube(2, Math.min); k <= cube(2, Math.max); k++) want.push(Math.fround((i + 0.5) * HASH_CELL), Math.fround((k + 0.5) * HASH_CELL));
       expect([...m.columns]).toStrictEqual(want);
     }
   });
@@ -73,7 +72,7 @@ describe("a scan's grid", () => {
     // the anchor sets the grid's corner, so the boxes' sides lie inside cells, not on the lines between
     // them (where the low bark's least corner stands when it sets the grid, and an edge ending on a line
     // touches the cell beyond it too)
-    for (const [x0, x1, z0, z1] of [[-0.0503, 0.0497, -0.0499, 0.0511], [0.0131, 0.0713, -0.0325, 0.0071]] as const) {
+    for (const [x0, x1, z0, z1] of [[-0.1503, 0.1497, -0.1499, 0.1511], [0.0131, 0.2113, -0.1325, 0.0671]] as const) {
       const m = buildScan("box", mergeMeshes(triangles(ANCHOR), boxMesh(x0, x1, -0.01, 0.2, z0, z1)));
       const cell = (v: number, o: number): number => Math.floor((Math.fround(v) - o) / GRID_RES);
       let inside = 0;
@@ -162,22 +161,19 @@ describe("a scan's triangle hash", () => {
     expect(hashKey(0, 0, 1) - hashKey(0, 0, 0)).toBe(1);
   });
 
-  test("takes a mesh reaching to just under 10.22 m of its foot either way, a cube inside the keys' range, and refuses one reaching a float32 past it", () => {
-    expect(HASH_REACH).toBe(10.22);
+  test("takes a mesh reaching to just under HASH_REACH of its foot either way, a cube inside the keys' range, and refuses one reaching a float32 past it", () => {
+    expect(HASH_REACH).toBeCloseTo(51.1, 10);
     // a small triangle high above the soil, its first corner at x (or z) = edge, beside the anchor that
     // gives the grid its low bark
     const far = (x: number, z: number): TrunkMesh => triangles(ANCHOR, [[x, 1, z], [x * 0.9999, 1, z * 0.9999], [x, 1.001, z]]);
-    // 10.22 as a float32 lies just past it (10.2200003), so the float32 before that is the edge, and the
-    // next one out lies past it, either way of the foot
-    expect(Math.fround(10.22)).toBeGreaterThan(10.22);
-    const edge = f32Step(10.22, -1), refused = /^TREE_SCAN_TOO_LARGE: far reaches past 10\.22 m of its foot$/;
-    expect(edge).toBeLessThan(10.22);
+    const edge = f32Step(Math.fround(HASH_REACH), -1), refused = new RegExp(`^TREE_SCAN_TOO_LARGE: far reaches past ${HASH_REACH} m of its foot$`);
+    expect(edge).toBeLessThan(Math.fround(HASH_REACH));
     // how far a built scan reaches from its foot along x (0) or z (2): its farthest corner that way
     const reach = (m: ScanModel, axis: 0 | 2): number => Math.max(-m.lo[axis], m.hi[axis]);
     for (const e of [edge, -edge]) {
       expect(reach(buildScan("far", far(e, 0)), 0)).toBe(edge);
       expect(reach(buildScan("far", far(0, e)), 2)).toBe(edge);
-      expect(Math.abs(f32Step(e, 1))).toBeGreaterThanOrEqual(10.22);
+      expect(Math.abs(f32Step(e, 1))).toBeGreaterThanOrEqual(Math.fround(HASH_REACH));
       expect(() => buildScan("far", far(f32Step(e, 1), 0))).toThrow(refused);
       expect(() => buildScan("far", far(0, f32Step(e, 1)))).toThrow(refused);
     }

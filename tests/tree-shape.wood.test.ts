@@ -90,8 +90,8 @@ function holdWood(corners: readonly (readonly [number, number, number])[], tally
 
 describe("a scan's wood cells", () => {
   test("take in every cell a low triangle meets in plan, and none whose square it misses, over triangles, slivers and zero-area ones", () => {
-    const rng = seededRandom(29);
-    const corner = (): [number, number, number] => [rng() * 0.04 - 0.02, rng() * 0.06 - 0.01, rng() * 0.04 - 0.02];
+    const rng = seededRandom(29), span = 20 * GRID_RES;
+    const corner = (): [number, number, number] => [rng() * span - span / 2, rng() * 0.06 - 0.01, rng() * span - span / 2];
     const tally = { inside: 0, edge: 0 };
     for (let c = 0; c < 150; c++) {
       const a = corner(), b = corner(), t = rng(), kind = c % 3;
@@ -109,11 +109,11 @@ describe("a scan's wood cells", () => {
     // an edge along x = z: the grid's origin is the same along x and z (the lowest of the corners' x and
     // z less the margin), so the edge's walk reads the same numbers along both and crosses every cell line
     // at a grid corner, stepping from cell (i, i) to (i + 1, i + 1)
-    const rng = seededRandom(31);
+    const rng = seededRandom(31), span = 20 * GRID_RES;
     const tally = { inside: 0, edge: 0 };
     for (let c = 0; c < 60; c++) {
-      const p = rng() * 0.04 - 0.02, q = rng() * 0.04 - 0.02, y = rng() * 0.06 - 0.01;
-      holdWood([[p, y, p], [q, y, q], [rng() * 0.04 - 0.02, y, rng() * 0.04 - 0.02]], tally);
+      const p = rng() * span - span / 2, q = rng() * span - span / 2, y = rng() * 0.06 - 0.01;
+      holdWood([[p, y, p], [q, y, q], [rng() * span - span / 2, y, rng() * span - span / 2]], tally);
     }
     expect(tally.inside).toBeGreaterThan(400);
   });
@@ -124,10 +124,10 @@ describe("a scan's wood cells", () => {
     // oracle that read the whole line as covered, is met cell by cell
     const tally = { inside: 0, edge: 0 }, y = 0.01;
     // one point, its three corners the same
-    holdWood([[0.003, y, 0.003], [0.003, y, 0.003], [0.003, y, 0.003]], tally);
+    holdWood([[1.5 * GRID_RES, y, 1.5 * GRID_RES], [1.5 * GRID_RES, y, 1.5 * GRID_RES], [1.5 * GRID_RES, y, 1.5 * GRID_RES]], tally);
     // two corners the same and the third along the diagonal from them; and three distinct in a row
-    holdWood([[-0.004, y, -0.004], [0.006, y, 0.006], [-0.004, y, -0.004]], tally);
-    holdWood([[-0.004, y, -0.004], [0.001, y, 0.001], [0.006, y, 0.006]], tally);
+    holdWood([[-2 * GRID_RES, y, -2 * GRID_RES], [3 * GRID_RES, y, 3 * GRID_RES], [-2 * GRID_RES, y, -2 * GRID_RES]], tally);
+    holdWood([[-2 * GRID_RES, y, -2 * GRID_RES], [0.5 * GRID_RES, y, 0.5 * GRID_RES], [3 * GRID_RES, y, 3 * GRID_RES]], tally);
     expect(tally.inside).toBe(0);
     // a single cell for the point, and the diagonal's cells and the two beside each corner it crosses for each run
     expect(tally.edge).toBeGreaterThan(2 * 5);

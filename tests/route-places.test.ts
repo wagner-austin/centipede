@@ -53,8 +53,8 @@ describe("the routes among the trees", () => {
   test("stand where the plan's rules put them among the seeded trees: open farthest from every footprint, between on the two nearest's bisector", () => {
     const trees = placeTrees(0, ORIGIN_START);
     const clear = (x: number, z: number): number => Math.min(...trees.map(t => Math.hypot(wrapCoord(x - t.x), wrapCoord(z - t.z)) - t.shape.footprint));
-    // open: the point of a 10-unit grid over the world farthest outside every trunk's footprint, "528
-    // units clear" in the plan's route table (whole units: it is 528.0)
+    // open: the point of a 10-unit grid over the world farthest outside every trunk's footprint, "356
+    // units clear" in the plan's route table (whole units: it is 356.3)
     let best = { x: NaN, z: NaN, clear: -Infinity };
     for (let x = -1000; x < 1000; x += 10) for (let z = -1000; z < 1000; z += 10) {
       const c = clear(x, z);
@@ -62,13 +62,13 @@ describe("the routes among the trees", () => {
     }
     const open = ROUTES.get("open"), between = ROUTES.get("between");
     if (open === undefined || between === undefined) throw new Error("no open or between route");
-    expect([best.x, best.z, Math.floor(best.clear)]).toStrictEqual([open.x, open.z, 528]);
-    // between: the two trees nearest it, "854 units apart" (whole units: 854.5), it on their
+    expect([best.x, best.z, Math.floor(best.clear)]).toStrictEqual([open.x, open.z, 356]);
+    // between: the two trees nearest it, "380 units apart" (whole units: 380.3), it on their
     // perpendicular bisector 60 off their line, heading straight for that line
     const [a, b] = [...trees].sort((p, q) => Math.hypot(wrapCoord(p.x - between.x), wrapCoord(p.z - between.z)) - Math.hypot(wrapCoord(q.x - between.x), wrapCoord(q.z - between.z)));
     if (a === undefined || b === undefined) throw new Error("fewer than two trees");
     const ax = wrapCoord(a.x - between.x), az = wrapCoord(a.z - between.z), bx = wrapCoord(b.x - between.x), bz = wrapCoord(b.z - between.z);
-    expect(Math.floor(Math.hypot(bx - ax, bz - az))).toBe(854);
+    expect(Math.floor(Math.hypot(bx - ax, bz - az))).toBe(380);
     // the route's place is given to a tenth, so it lies within 0.071 (half a tenth's diagonal) of the
     // bisector's point, and its distances to the two feet differ by at most twice that
     expect(Math.abs(Math.hypot(ax, az) - Math.hypot(bx, bz))).toBeLessThan(0.142);
@@ -83,11 +83,11 @@ describe("the routes among the trees", () => {
     const layout = new TreeLayout(placeTrees(0, ORIGIN_START)), hit = newWallHit(), crossing = ROUTES.get("crossing");
     if (crossing === undefined) throw new Error("no crossing route");
     const gap = (x: number, z: number): number => layout.wall(x, z, false, hit).dist;
-    expect(crossing.z).toBe(150);
+    expect(crossing.z).toBe(50);
     expect(crossing.z % CHUNK).toBe(0);
-    // the tenth between x 230 and 260 on that edge whose gap is nearest 20
+    // the tenth between x 20 and 60 on that edge whose gap is nearest 20
     let best = { x: NaN, off: Infinity };
-    for (let t = 2300; t <= 2600; t++) {
+    for (let t = 200; t <= 600; t++) {
       const off = Math.abs(gap(t / 10, crossing.z) - 20);
       if (off < best.off) best = { x: t / 10, off };
     }
