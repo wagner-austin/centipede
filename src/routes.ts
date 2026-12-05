@@ -19,7 +19,7 @@ import { ORIGIN_START, type StartPose } from "./start.js";
  */
 export const ROUTES: ReadonlyMap<string, StartPose> = new Map([
   ["open", { x: 240, z: -250, heading: 0 }],
-  ["foot", { x: -23, z: 27.3, heading: 0.886 }],
+  ["foot", { x: 5.7, z: 71.6, heading: -2.952 }],
   ["between", { x: 740.6, z: 911.2, heading: 0.085 }],
   ["crossing", { x: 36.2, z: 50, heading: 3.22 }],
 ]);
