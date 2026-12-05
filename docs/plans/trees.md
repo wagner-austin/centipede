@@ -10,6 +10,24 @@ little if the centipede is on the leaf?"
 
 Before a Claude worker builds any part, a Codex session reviews and audits it.
 
+**Revision 5** sets the trees to a young tree / sapling's size. On 2026-12-05 the operator said the
+ancient-oak trees of revision 4 were far too big ("oh the trees are wayyy too big btw.", board
+ruling e3539820), and after being offered an ordinary mature tree (about a quarter), a young tree /
+sapling (about a tenth, 25 to 40 units across), a twig (about a thirtieth) or a slider, chose the
+sapling size ("also the sapling size is the best size for the trees", board ruling 79f93c16). The
+scans are real trees in their own metres (Island Tree 01's narrowest girth at or below 1.5 m is
+1.56 m, Island Tree 02's 1.42 m, read off the shipped trunk meshes over their soil lines), so the
+scale over a scan's own size is now 0.45 to 0.55, giving trunks 27.2 to 36.5 units (20 to 27 cm)
+across, inside the 25 to 40 unit sapling range. The tape is read as the Ancient Tree Inventory
+reads it, the narrowest girth at or below 1.5 m, because at this size the scans fork below 1.5 m.
+Every scale-derived parameter is re-derived from one source: 16 trees on a 500-unit grid (jitter
+70), LOAD_MARGIN 280 and far plane 400 (bark haze re-derived from LOAD_MARGIN), scan-metre contact
+grid cell GRID_RES 0.01 (0.60 to 0.73 units), GRID_MARGIN 0.50 (30 to 37 units), and HASH_CELL 0.10
+(woodReach 6.0 to 7.3 units, covering full feeler and leg span), while SOIL_LINE, BURIED (0.60 to
+0.73 units below the soil line against a worst terrain delta of 0.42 units), CONTACT_CAP (4.5 to
+5.5 units), START_CLEAR (25 units), and DETAIL_TILE (1 m) stay set from their owning sources. Board
+task 0703982f.
+
 **Revision 4** replaces the procedural trunk and roots with scanned real trees. The operator opened
 the procedural build on the S23 on 2026-11-28 and said: "this looks lnothing like a tree? its like
 got random ridges that look terrible, its white? why cant we get a good quality tree moxel nad blow
@@ -146,12 +164,13 @@ a restricted view of the shape, never the shape itself.
    - The game decodes the trunk binary when it builds, so contact exists from the first frame.
      Textures load as images and only change how the bark looks.
    - The two trees alternate through the world, each at its own seeded turn and scale.
-   - The branch and leaf meshes are not shipped in stage one. From the floor, at this scale, they
-     sit above the far plane. They come with climbing, which also has to face that a crown at this
-     scale is wider than the 2000-unit world.
+   - The branch and leaf meshes are not shipped in stage one. From the floor, at revision 4's scale,
+     they sat above the far plane. They come with climbing. Since revision 5 each sapling trunk
+     with its main limbs stands 156 to 249 units tall, inside the 400-unit far plane, so its limbs'
+     tops are in view from the floor until the crown ships.
    - These trees are not oaks or maples (Poly Haven has neither). The operator chose them, so A1's
-     species and the RHS height ranges no longer describe the trees. The ancient-oak girth range
-     stays as the scale target.
+     species and the RHS height ranges no longer describe the trees. Since revision 5 the scale
+     target is the sapling size he chose (25 to 40 units across), not the ancient-oak girth range.
 3. **Traversal before climbing.**
    - The scanned trunks are steep from the soil up (Traversal (revision 4)): the centipede walks
      the soil round them. The route rules are stated numerically: the steepest slope the gait
@@ -200,10 +219,13 @@ The pass mark is set before building:
 ### Sourced dimensions, tested against these ranges
 
 Converted at 1 unit = 0.75 cm. Girth is read from the delivered trunk mesh as a tape reads it: the
-perimeter of the convex hull of its cross-section 1.5 m (200 units) above the ground at the trunk's
-foot, where the Ancient Tree Inventory records "narrowest girth at or below 1.5m". Since revision 4
-only the ancient-oak girth row is a test value (the scale target); the height rows and the sycamore
-rows described the procedural species and are kept for the record.
+perimeter of the convex hull of its cross-section up to 1.5 m (200 units) above the ground at the
+trunk's foot, where the Ancient Tree Inventory records "narrowest girth at or below 1.5m". Since
+revision 4 only the ancient-oak girth row was a test value (the scale target); the height rows and
+the sycamore rows described the procedural species and are kept for the record. Since revision 5
+none of these rows is a test value: the test reads the narrowest girth at or below 1.5 m, every
+unit of height from 1 unit over the foot, and checks its across (girth over pi) against the
+operator's 25 to 40 unit sapling range.
 
 | Thing | Published | Units | Source, captured 2026-11-28 |
 |---|---|---|---|
@@ -221,19 +243,20 @@ back from it. What stays chosen:
 | Parameter | Value | Why |
 |---|---|---|
 | Units | the mesh's metres at 1 unit = 0.75 cm | the game's scale |
-| Scale over the scan's own size | 3.9 to 4.4, drawn per tree | ancient-oak girth, as the operator chose ("ya true size") |
-| Turn | any, drawn per tree | two scans, four trees |
+| Scale over the scan's own size | 0.45 to 0.55, drawn per tree (revision 5; 3.9 to 4.4 before it) | sapling trunk 25 to 40 units across, as the operator chose ("also the sapling size is the best size for the trees") |
+| Turn | any, drawn per tree | two scans, sixteen trees |
 | Which scan | alternating by cell | "mized" |
 | Soil line | 0.05 m (Island Tree 01), 0.06 m (02) above the scan's cut | measured below |
-| Contact cap | 0.075 m above the soil line, 40 to 44 units | mesh above it is never floor; its cells are walls |
-| Grid | 1000 units, four trees, jitter 70 | a scan's footprint is 330 to 480 units across at this scale |
+| Contact cap | 0.075 m above the soil line, 4.5 to 5.5 units | mesh above it is never floor; its cells are walls |
+| Contact grid, margin, triangle hash | GRID_RES 0.01 m (0.60 to 0.73 units), GRID_MARGIN 0.50 m (30 to 37 units), HASH_CELL 0.10 m (6.0 to 7.3 units) | keeps wall queries past crossing (20) and start clearance (25), and woodReach past feeler reach (4.93) |
+| Grid | 500 units, sixteen trees, jitter 70 | sapling footprints are 19 to 30 units; keeps one or two trees in view and open floor beyond LOAD_MARGIN |
 | Start tree | its foot on the start's heading, as near as keeps every bark cell 25 units from the starting body | in view from the first frame |
-| Bark haze | exp2, density 0.0055: a tree 98% hidden at 360 units | measured below |
-| Close-up bark | Poly Haven Bark Brown 02 (CC0, Rob Tuytel), 2k, its 1 m patch drawn as 1 m (133 units), triplanar | the scan's texture alone is about a unit a texel at 4x |
+| Bark haze | exp2, density 0.00706 (derived from LOAD_MARGIN): a tree 98% hidden at 280 units | measured below |
+| Close-up bark | Poly Haven Bark Brown 02 (CC0, Rob Tuytel), 2k, its 1 m patch drawn as 1 m (133 units), triplanar | adds close-up bark grain at centipede scale |
 | Close-up bark's mean linear luminance | 0.10872 | measured over its 2048 by 2048 colour map |
 | Soil creep up the bark | 4 units where the close-up bark is at its mean, 2 to 6 with its grain | "cleanly blenx sith rhe dirt" |
-| Bark kept under the soil line | 0.01 m, 5.6 units | the soil under a trunk rises and falls at most 0.31 units |
-| Tree load margin, far plane | 360 units from the footprint; far plane 480 (load margin plus the 120 unload slack) | measured below |
+| Bark kept under the soil line | 0.01 m, 0.60 to 0.73 units (cut floor twice that) | the soil under all sixteen trunks rises and falls at most 0.42 units |
+| Tree load margin, far plane | 280 units from the footprint; far plane 400 (load margin plus the 120 unload slack) | measured below |
 
 **The haze.** The scene's haze (FOG_DENSITY 0.012, exponential squared) hides the edge of the ground
 drawn round the centipede, and under it a trunk 120 units away was 87% haze colour: the pale wall
@@ -300,13 +323,14 @@ Each is a choice, named as one in its test, never botanical truth.
 | Furrow twist | 0.15 to 0.3 turns per 1000 units | 0.05 to 0.15 |
 | Major limbs, forking at a share of height | 4 to 6, at 0.14 to 0.2 | 3 to 5, at 0.2 to 0.28 |
 
-### Placement (revision 4)
+### Placement (revision 5)
 
-Trees stand on a 1000-unit grid, one in every cell (four in the world), each jittered up to 70 units
-from its cell's middle. The cell round the start holds its tree straight ahead of the start, as near
-as keeps every cell of its bark 25 units from the starting body, which runs from 1 unit ahead of the
-head back to 12 behind it (start.ts): so its trunk stands in view from the first frame. Every other
-tree's whole footprint keeps that far off, or the world is refused (TREE_START_BLOCKED).
+Trees stand on a 500-unit grid, one in every cell (sixteen in the world), each jittered up to 70
+units from its cell's middle. The cell round the start holds its tree straight ahead of the start,
+as near as keeps every cell of its bark 25 units from the starting body, which runs from 1 unit
+ahead of the head back to 12 behind it (start.ts): so its trunk stands in view from the first
+frame. Every other tree's whole footprint keeps that far off, or the world is refused
+(TREE_START_BLOCKED).
 
 ### Traversal (revision 4: the scanned trunks)
 
@@ -383,10 +407,10 @@ view:
 
 | Route | Head (x, z), heading | Why there |
 |---|---|---|
-| open | (490, -420), 0 | the point of a 10-unit grid farthest outside every trunk's footprint, 528 units clear (527.8 before the start tree stood 0.23 farther off its start on the exact wall field, board task d393dcda) |
-| foot | (-102.6, 223), 2.093 | facing the start tree's bark from 5 units off it |
-| between | (87.7, 587.5), 4.778 | on the perpendicular bisector of the two nearest trees (854 units apart), 60 off their line, heading for it, both inside the load margin ((87.7, 587.4), 4.777 before the start tree, one of the two, stood 0.23 farther off its start on the exact wall field) |
-| crossing | (239.4, 150), 3.647 | on the chunk edge z = 150, the tenth between x 230 and 260 nearest 20 off the start tree's bark, heading along the bark toward -z, so it walks beside it across chunk edges (revision 4 named (245, 164), 3.142, which no rule pinned and which turned 21 degrees off the bark; the rule gave (239.3, 150), 3.633 before the exact wall field moved the bark's distance there by 0.1) |
+| open | (240, -250), 0 | the point of a 10-unit grid farthest outside every trunk's footprint, 356 units clear (beyond LOAD_MARGIN 280) |
+| foot | (-23, 27.3), 0.886 | facing the start tree's bark from 5 units off it |
+| between | (740.6, 911.2), 0.085 | on the perpendicular bisector of the two nearest trees (380 units apart), 60 off their line, heading for it, both inside the load margin |
+| crossing | (36.2, 50), 3.22 | on the chunk edge z = 50, the tenth between x 20 and 60 nearest 20 off the start tree's bark, heading along the bark toward -z, so it walks beside it across chunk edges |
 
 ## Stage two: climbing, upside down included (board task 389b1076, refiled from 85ccf7b7)
 
@@ -448,7 +472,8 @@ operator's December 2 ruling, complete required validation must finish within fi
 targeted mutation is an optional diagnostic, outside the required check.
 
 **Stage one:**
-- The delivered girth is tested against the cited ancient-oak range. Chosen parameters are tested
+- The delivered girth is tested against the operator's sapling range (revision 5, 25 to 40 units
+  across; the cited ancient-oak range before it). Chosen parameters are tested
   against their stated values and named as chosen.
 - **The scan (revision 4):** the committed asset is the conversion of the download, byte for byte,
   the script rerun on the download giving the same digests. Each contact grid is checked against
