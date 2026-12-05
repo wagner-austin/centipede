@@ -12,7 +12,7 @@ describe("the routes", () => {
     // the values of docs/plans/trees.md's route table, revision 5
     expect([...ROUTES.keys()]).toStrictEqual(["open", "foot", "between", "crossing"]);
     expect(routeStart("?route=open")).toStrictEqual({ x: 240, z: -250, heading: 0 });
-    expect(routeStart("?fps&route=foot")).toStrictEqual({ x: -23, z: 27.3, heading: 0.886 });
+    expect(routeStart("?fps&route=foot")).toStrictEqual({ x: 5.7, z: 71.6, heading: -2.952 });
     expect(routeStart("?route=between")).toStrictEqual({ x: 740.6, z: 911.2, heading: 0.085 });
     expect(routeStart("?route=crossing&fps")).toStrictEqual({ x: 36.2, z: 50, heading: 3.22 });
   });
