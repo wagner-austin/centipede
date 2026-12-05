@@ -68,3 +68,42 @@ test("turns tubes clear of side and underside without changing their unit direct
   expect(() => turnFromBark(wood, inside, d, 0.13, 0.005, v => barkClear(wood, inside, v, 0.13, 0.005))).toThrow("FEELER_BARK_BASE_NOT_CLEAR");
   expect(() => turnFromBark(wood, new THREE.Vector3(0, 25, 0), d, 0.13, 0.005, () => false)).toThrow("FEELER_DEEP_IN_WOOD");
 });
+
+test("certifies nearby clear articles from the Lipschitz lower bound, rejects oblique hits immediately, and bounds turnFromBark work", () => {
+  const wood = box();
+  const find = wood.woodNearest.bind(wood);
+  let calls = 0;
+  wood.woodNearest = (x, y, z, reach, field, out): ReturnType<typeof find> => { calls++; return find(x, y, z, reach, field, out); };
+
+  // Low beside the box under CONTACT_CAP, mayHoldWood certifies clear tubes and endpoints with zero woodNearest queries.
+  expect(barkClear(wood, new THREE.Vector3(14, 1, 0), new THREE.Vector3(0, 0, 1), 0.13, 0.005)).toBe(true);
+  expect(restOnBark(wood, new THREE.Vector3(14, 1, 0), 0.005)).toBe(false);
+  expect(calls).toBe(0);
+
+  // First clear query past the reach seeds lastSigned via insideWood; the adjacent article reuses it with 0 searches.
+  expect(barkClear(wood, new THREE.Vector3(13.5, 25, 0), new THREE.Vector3(0, 0, 1), 0.13, 0.005)).toBe(true);
+  const afterFirst = calls;
+  expect(barkClear(wood, new THREE.Vector3(13.5, 25, 0.13), new THREE.Vector3(0, 0, 1), 0.13, 0.005)).toBe(true);
+  expect(calls).toBe(afterFirst);
+
+  // An oblique article aimed straight into the x = 12.5 face whose midpoint is still clear fails in 1 query via the bark witness.
+  calls = 0;
+  expect(barkClear(wood, new THREE.Vector3(12.56, 25, 0), new THREE.Vector3(-1, 0, 0), 0.1, 0.005)).toBe(false);
+  expect(calls).toBe(1);
+
+  // A short sub-tolerance interval whose midpoint is in [gap - TOLERANCE, gap - TOLERANCE + half) is rejected at the leaf,
+  // and a longer interval passing that same corner rejects in its left recursive child before checking its right child.
+  expect(barkClear(wood, new THREE.Vector3(12.5042, 25, 0), new THREE.Vector3(0, 0, 1), 0.001, 0.005)).toBe(false);
+  expect(barkClear(wood, new THREE.Vector3(12.5042, 25, 12.49), new THREE.Vector3(0, 0, 1), 0.02, 0.005)).toBe(false);
+
+  // A tube angling away from the face recurses into a far sub-interval that returns Infinity without re-querying insideWood.
+  const angled = new THREE.Vector3(1, 0, 1).normalize();
+  expect(barkClear(wood, new THREE.Vector3(12.506, 25, 0), angled, 0.2, 0.005)).toBe(true);
+
+  // Branch-and-bound pruning in turnFromBark avoids searching all 5 x 16 = 80 candidates when an early direction already gives a small turn.
+  const p = new THREE.Vector3(12.51, 25, 0), dir = new THREE.Vector3(-0.3, 0, 1).normalize();
+  let clearCalls = 0;
+  turnFromBark(wood, p, dir, 0.13, 0.005, v => { clearCalls++; return barkClear(wood, p, v, 0.13, 0.005); });
+  expect(barkClear(wood, p, dir, 0.13, 0.005)).toBe(true);
+  expect(clearCalls).toBeLessThan(40);
+});

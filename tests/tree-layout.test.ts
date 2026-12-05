@@ -376,4 +376,12 @@ describe("the ground", () => {
     expect(ground.barkClearance(v(300, box.y + 0.2 * METRE + 0.5, 300))).toBeCloseTo(0.5, 4);
     expect(ground.barkClearance(v(-800, 1, -800))).toBe(Infinity);
   });
+
+  test("reports NaN signed lower bound before any bark query and a valid 1-Lipschitz bound after", () => {
+    const fresh = new TreeLayout([box]);
+    const face = 300 - 0.05 * METRE;
+    expect(Number.isNaN(fresh.woodSignedLower(face - 1, box.y + 10, 300))).toBe(true);
+    expect(fresh.woodGap(face - 1, box.y + 10, 300)).toBeCloseTo(1, 6);
+    expect(fresh.woodSignedLower(face - 1, box.y + 10.3, 300)).toBeCloseTo(0.7, 6);
+  });
 });
