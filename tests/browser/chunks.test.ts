@@ -125,8 +125,18 @@ describe("the chunks round the start", () => {
     const hit = newWallHit();
     const sum = { part: { free: 0, rocks: 0, stems: 0, stones: 0 }, open: { free: 0, rocks: 0, stems: 0, stones: 0 } };
     let identical = 0;
-    // every chunk over the start tree's whole footprint (its foot at (0, 165), 235 across) and round it
-    for (let i = -12; i <= 12; i++) for (let j = -4; j <= 18; j++) {
+    // chunks round every tree's footprint (each sapling footprint is 19 to 30 units, covering several
+    // chunks each) and open chunks between them
+    const seen = new Set<string>();
+    const chunks: [number, number][] = [];
+    for (const t of ground.trees.trees) {
+      const ci = Math.floor(t.x / CHUNK), cj = Math.floor(t.z / CHUNK);
+      for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
+        const key = `${i},${j}`;
+        if (!seen.has(key)) { seen.add(key); chunks.push([i, j]); }
+      }
+    }
+    for (const [i, j] of chunks) {
       const plan = field.plan(i, j);
       // its free share, read finer: a 50 by 50 grid of points outside every tree's bark
       let clear = 0;

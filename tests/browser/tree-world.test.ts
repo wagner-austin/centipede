@@ -15,6 +15,7 @@ import { MAX_DIST } from "../../src/camera.js";
 import { ROUTES } from "../../src/routes.js";
 import { ORIGIN_START, fromStart, type StartPose } from "../../src/start.js";
 import { WORLD_HALF, WORLD_SIZE, terrainHeight } from "../../src/terrain.js";
+import { START_CELL } from "../../src/tree-layout.js";
 import { TRUNK_LOW_SECTORS, treeParts } from "../../src/tree-mesh.js";
 import { CONTACT_CAP, GRID_RES, START_CLEAR, newWallHit } from "../../src/tree-shape.js";
 import { held } from "../../src/util.js";
@@ -24,10 +25,11 @@ import { disposeGames, makeGame } from "./page.js";
 
 const DT = 1 / 60;
 /**
- * A head 4 short of the world's +x edge facing over it, beside tree 0,1, whose trunk straddles the edge
- * (its foot at x -934, its footprint 166): 27.9 off its bark, and at least 22.4 off it walking on to 1040.
+ * A head 4 short of the world's +x edge facing over it, beside tree 0,2, whose trunk stands 33 from
+ * the edge (its foot at x 967, its footprint 27, its contact grid reaching past the edge): 20.4 off
+ * its bark, staying at least 20.4 off it walking on to 1040.
  */
-const WRAP_START: StartPose = { x: 996, z: 115, heading: Math.PI / 2 };
+const WRAP_START: StartPose = { x: 996, z: 87, heading: Math.PI / 2 };
 
 interface Readers { readonly oracle: BarkOracle; readonly sections: BarkSections }
 
@@ -79,8 +81,8 @@ describe("a tree across the world's wrap edge", () => {
     const g = makeGame(undefined, WRAP_START);
     g.idle = 10;
     const field = g.world.trees, ground = g.world.ground;
-    const edgeTree = [...field.instances.values()].find(i => i.tree.i === 0 && i.tree.j === 1);
-    if (edgeTree === undefined) throw new Error("tree 0,1 not built at the wrap start");
+    const edgeTree = [...field.instances.values()].find(i => i.tree.i === 0 && i.tree.j === START_CELL);
+    if (edgeTree === undefined) throw new Error(`tree 0,${START_CELL} not built at the wrap start`);
     const before = new Map([...field.instances.values()].map(i => [i, { a: i.a, x: i.group.position.x, meshes: [...i.meshes] }]));
     // contact round the head before, at points a world width over after
     const probes = Array.from({ length: 81 }, (_, k) => [WRAP_START.x - 40 + (k % 9) * 10, WRAP_START.z - 40 + Math.floor(k / 9) * 10] as const);
@@ -129,7 +131,7 @@ describe("chunk reloads beside a tree", () => {
     const g = makeGame(undefined, start);
     g.idle = 10;
     const field = g.world.trees;
-    const trunkTree = [...field.instances.values()].find(i => i.tree.i === 1 && i.tree.j === 1);
+    const trunkTree = [...field.instances.values()].find(i => i.tree.i === START_CELL && i.tree.j === START_CELL);
     if (trunkTree === undefined) throw new Error("the start tree is not built");
     const meshes = new Map(trunkTree.meshes.map(m => [m.name, digest(m)]));
     const chunks = new Map([...g.world.chunks.chunks].map(([key, c]) => [key, c.obstacles.map(o => [o.x, o.z, o.r])]));
@@ -190,10 +192,10 @@ describe("the start", () => {
     // shows it where the soil lies lower than at the tree's foot: so none above the soil within 25 less
     // one cell at the start tree's scale (1.12)
     expect(START_CLEAR).toBe(25);
-    const own = g.world.ground.trees.trees.find(t => t.i === 1 && t.j === 1);
+    const own = g.world.ground.trees.trees.find(t => t.i === START_CELL && t.j === START_CELL);
     if (own === undefined) throw new Error("no start tree");
     const clear = START_CLEAR - GRID_RES * own.shape.k;
-    // bark up to the contact cap over the soil (some 40 units): the limbs high over the start are not
+    // bark up to the contact cap over the soil (some 5 units): the limbs high over the start are not
     // what it keeps clear of
     const band = CONTACT_CAP * own.shape.k;
     let probed = 0, near = Infinity;
@@ -208,7 +210,7 @@ describe("the start", () => {
     expect(near).toBeGreaterThan(clear);
     // and the start tree stands in view ahead, built (how near its bark cells stand is held to within a
     // cell of START_CLEAR by tests/tree-layout.test.ts; soil higher than its foot hides some of them)
-    expect(g.world.trees.meshes().filter(m => m.name.startsWith("tree:1,1:trunk-low:")).length).toBe(TRUNK_LOW_SECTORS);
+    expect(g.world.trees.meshes().filter(m => m.name.startsWith(`tree:${START_CELL},${START_CELL}:trunk-low:`)).length).toBe(TRUNK_LOW_SECTORS);
     for (const leg of g.bug.gait.legs) expect(leg.foot.y - terrainHeight(leg.foot.x, leg.foot.z)).toBeLessThan(0.5);
   });
 });
@@ -220,7 +222,7 @@ describe("the camera", () => {
     // MAX_DIST (26), and its arm was measured never to reach the bark in two turns, so it tests no rule.
     const foot = ROUTES.get("foot");
     if (foot === undefined) throw new Error("no foot route");
-    const starts = new Map<string, StartPose>([["foot", foot], ["tree 0,0", { x: -999.7, z: -834.7, heading: 2.033 }]]);
+    const starts = new Map<string, StartPose>([["foot", foot], ["tree 0,0", { x: 944.4, z: 984.5, heading: 1.935 }]]);
     const wouldBe = new Set<string>();
     for (const [name, start] of starts) {
       const g = makeGame(undefined, start);

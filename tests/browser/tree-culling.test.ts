@@ -89,7 +89,8 @@ describe("a tree's parts", () => {
       expect(inst.meshes.length).toBeLessThanOrEqual(30);
       expect(triangles).toBe(inst.tree.shape.scan.mesh.indices.length / 3);
     }
-    expect(seen.size).toBe(4);
+    expect(seen.size).toBe(field.layout.trees.length);
+    expect(seen.size).toBe(16);
   });
 });
 

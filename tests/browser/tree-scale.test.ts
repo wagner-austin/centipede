@@ -1,15 +1,16 @@
 /**
  * The trees as delivered, measured off their built meshes in a real game in Chromium against
- * docs/plans/trees.md revision 4:
- * - each tree's girth against the sourced ancient-oak range the plan keeps as the scale target (the
- *   scans are not oaks or maples, so the species' height ranges no longer describe them);
+ * docs/plans/trees.md revision 5:
+ * - each tree's trunk across against the young tree / sapling the operator chose on 2026-12-05;
  * - each tree's scale against the plan's chosen range;
  * - each trunk's cut, where the scan's own ground was removed, closed by a skirt and floor and under
  *   the soil all round, so no gap shows at its foot.
  *
- * Girth is read as a tape reads it (the Ancient Tree Inventory's "narrowest girth at or below 1.5m"):
- * the perimeter of the convex hull of the trunk's cross-section 200 units (1.5 m) above the soil at its
- * foot, cut from the delivered triangles (bark-section.ts).
+ * Girth is read as a tape reads it, by the Ancient Tree Inventory's rule, "narrowest girth at or below
+ * 1.5m": the least perimeter of the convex hull of the trunk's cross-section at any height from just
+ * over the soil at its foot up to 200 units (1.5 m), cut from the delivered triangles
+ * (bark-section.ts). At sapling scale the scans fork well below 1.5 m, so a section there takes in
+ * the limbs and is no tape's reading. The trunk's across is that girth over pi.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
@@ -21,13 +22,27 @@ import { BarkSections, hullPerimeter, solidOf } from "./bark-section.js";
 import { makeGame } from "./page.js";
 
 /**
- * The published range (docs/plans/trees.md, "Sourced dimensions"), in metres: Ancient Tree Inventory,
- * species guide Oak, "Most chronologically ancient oak are greater than 6m in girth"; "Up to 10m plus
- * in girth".
+ * The operator's choice of 2026-12-05 (board ruling 79f93c16, docs/plans/trees.md revision 5), after
+ * calling the ancient-oak trees far too big: a young tree / sapling, its trunk 25 to 40 units
+ * (19 to 30 cm) across.
  */
-const ANCIENT_GIRTH = { lo: 6, hi: 10 } as const;
+const SAPLING_ACROSS = { lo: 25, hi: 40 } as const;
 /** Chest height, where a tape is read: 1.5 m. */
 const CHEST = 1.5 * METRE;
+/** The step between the heights a tape is tried at (units), from TAPE_STEP over the soil up to CHEST. */
+const TAPE_STEP = 1;
+
+/** The least hull perimeter of a tree's trunk sections from TAPE_STEP up to scaled CHEST (units). */
+function narrowestGirth(sections: BarkSections, foot: number, scale: number): number {
+  let least = Infinity;
+  const top = Math.min(CHEST, scale * CHEST);
+  for (let h = TAPE_STEP; h <= top; h += TAPE_STEP) {
+    const cuts = sections.section(foot + h);
+    expect(cuts.length, `section ${h} over the foot`).toBeGreaterThan(100);
+    least = Math.min(least, hullPerimeter(cuts.flatMap(c => [[c.x0, c.z0], [c.x1, c.z1]] as const)));
+  }
+  return least;
+}
 
 /** A mesh as the tree field makes one, for the reader's own checks. */
 function part(geo: THREE.BufferGeometry, component: string): THREE.Mesh {
@@ -100,9 +115,9 @@ describe("the cross-section reader", () => {
 });
 
 describe("every tree of the world", () => {
-  test("stands at an ancient oak's girth, at its chosen scale, its trunk's cut under the soil all round", () => {
+  test("stands a sapling's trunk across, at its chosen scale, its trunk's cut under the soil all round", () => {
     const g = makeGame(), field = g.world.trees;
-    expect(field.layout.trees.length).toBe(4);
+    expect(field.layout.trees.length).toBe(16);
     for (const t of field.layout.trees) {
       field.fill(t.x, t.z);
       const inst = field.instances.get(`${t.i},${t.j},0,0`);
@@ -110,12 +125,10 @@ describe("every tree of the world", () => {
       const name = `tree ${t.i},${t.j} (${t.shape.scan.id})`, sections = new BarkSections();
       sections.index(inst.meshes);
 
-      // girth: the hull of the section 1.5 m over the soil at its foot
-      const cuts = sections.section(t.y + CHEST);
-      expect(cuts.length).toBeGreaterThan(100);
-      const girth = hullPerimeter(cuts.flatMap(c => [[c.x0, c.z0], [c.x1, c.z1]] as const)) / METRE;
-      expect(girth, `${name} girth`).toBeGreaterThanOrEqual(ANCIENT_GIRTH.lo);
-      expect(girth, `${name} girth`).toBeLessThanOrEqual(ANCIENT_GIRTH.hi);
+      // its trunk across: the narrowest girth at or below 1.5 m over the soil at its foot, over pi
+      const across = narrowestGirth(sections, t.y, t.shape.scale) / Math.PI;
+      expect(across, `${name} across`).toBeGreaterThanOrEqual(SAPLING_ACROSS.lo);
+      expect(across, `${name} across`).toBeLessThanOrEqual(SAPLING_ACROSS.hi);
       // its scale, drawn for it from the plan's range
       expect(t.shape.scale).toBeGreaterThanOrEqual(SCALE.lo);
       expect(t.shape.scale).toBeLessThan(SCALE.hi);

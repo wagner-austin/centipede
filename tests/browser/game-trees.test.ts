@@ -40,21 +40,21 @@ describe("game start pose and tree streaming", () => {
     expect(atOrigin.world.trees.stats.shifts).toBe(shiftsBefore + 1);
     releaseGame(atOrigin);
 
-    // open-floor start right across the x = 500 (ci = 20) and z = -425 (cj = -17) chunk edges so
-    // mid = start - (sin h, cos h) * 4 lands in chunk (19, -18), whereas + or /4 shifts ci or cj
-    const start: StartPose = { x: 500.5, z: -424.5, heading: 0.7 };
+    // open-floor start right across the x = 250 (ci = 10) and z = -250 (cj = -10) chunk edges so
+    // mid = start - (sin h, cos h) * 4 lands in chunk (9, -11), whereas + or /4 shifts ci or cj
+    const start: StartPose = { x: 250.5, z: -249.5, heading: 0.7 };
     const midX = start.x - Math.sin(start.heading) * 4;
     const midZ = start.z - Math.cos(start.heading) * 4;
     const ci = Math.floor(midX / CHUNK), cj = Math.floor(midZ / CHUNK);
-    expect([ci, cj]).toStrictEqual([19, -18]);
+    expect([ci, cj]).toStrictEqual([9, -11]);
 
     const g = makeGame(undefined, start);
     expect(g.cam.az).toBeCloseTo(START.az + start.heading, 12);
-    // VIEW = 2 => chunks [ci-2..ci+2] x [cj-2..cj+2] exist; (17, -20) exists only when centred on (19, -18)
+    // VIEW = 2 => chunks [ci-2..ci+2] x [cj-2..cj+2] exist; (7, -13) exists only when centred on (9, -11)
     expect(g.world.chunks.chunks.has(`${ci - 2},${cj - 2}`)).toBe(true);
     expect(g.world.chunks.chunks.has(`${ci + 3},${cj}`)).toBe(false);
     expect(g.world.chunks.chunks.has(`${ci},${cj + 3}`)).toBe(false);
-    // open floor is > 500 units from every tree: no tree built at start
+    // open floor is > 330 units from every tree (beyond LOAD_MARGIN): no tree built at start
     expect(g.world.trees.stats.built).toBe(0);
     expect(g.world.trees.stats.parts).toBe(0);
 

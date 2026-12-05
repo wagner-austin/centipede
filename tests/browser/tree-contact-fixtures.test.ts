@@ -13,6 +13,7 @@ import type { StartPose } from "../../src/start.js";
 import { WALL_CLEARANCE } from "../../src/steering.js";
 import type { SurfaceKind } from "../../src/surface.js";
 import { terrainHeight } from "../../src/terrain.js";
+import { START_CELL } from "../../src/tree-layout.js";
 import { newWallHit } from "../../src/tree-shape.js";
 import { held } from "../../src/util.js";
 import { BARK_TOLERANCE, BarkOracle, bugPoints } from "./bark-oracle.js";
@@ -106,7 +107,7 @@ describe("the bark oracle", () => {
     const g = makeGame(undefined, start), oracle = new BarkOracle(), meshes = g.world.trees.meshes();
     oracle.index(meshes);
     // the largest triangle of the start tree's low trunk whose middle is 50 to 70 above its foot, and its face
-    const own = [...g.world.trees.instances.values()].find(i => i.tree.i === 1 && i.tree.j === 1);
+    const own = [...g.world.trees.instances.values()].find(i => i.tree.i === START_CELL && i.tree.j === START_CELL);
     if (own === undefined) throw new Error("the start tree is not built");
     let mid = new THREE.Vector3(), face = new THREE.Vector3(), best = 0;
     for (const m of own.meshes.filter(q => q.name.includes(":trunk-low:"))) {
@@ -133,7 +134,7 @@ describe("the bark oracle", () => {
     const inBark = (points: THREE.Vector3[]): number => points.filter(p => oracle.inside(p, BARK_TOLERANCE) !== null).length;
     expect(inBark(pose)).toBe(0);
     expect(inBark(placed(-0.1))).toBeGreaterThanOrEqual(1);
-    expect(oracle.inside(mid.clone().addScaledVector(face, -0.1), BARK_TOLERANCE)).toBe("tree:1,1:trunk");
+    expect(oracle.inside(mid.clone().addScaledVector(face, -0.1), BARK_TOLERANCE)).toBe(`tree:${START_CELL},${START_CELL}:trunk`);
     expect(oracle.inside(mid.clone().addScaledVector(face, 0.1), BARK_TOLERANCE)).toBeNull();
   });
 });
