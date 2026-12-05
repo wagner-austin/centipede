@@ -21,6 +21,17 @@ import { seededRandom } from "./world/random.js";
 
 export const FOG_DENSITY = 0.012;      // light haze: about 6% at 20 m and 30% at 50 m
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
+/**
+ * Daylight forest-clearing sky palette shared by the visible sky dome, atmospheric distance haze
+ * and baked reflection environment so specular highlights match the visible sky.
+ */
+export const SKY = {
+  zenith: 0x4f7fb4,
+  horizon: 0xc9c4b6,
+  ground: 0x4a3a2a,
+  sun: 0xfff1d0,
+  sunDirection: new THREE.Vector3(4.5, 7, 3.5).normalize(),
+} as const;
 
 // Every world reads the same fixed-seed pixels; renderer textures remain owned by each world.
 let paintedSoil: HTMLCanvasElement | null = null;
@@ -121,22 +132,34 @@ export interface World {
 export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string): World {
   // The reflection map is only needed when a frame is drawn, not while simulating a walk.
   scene.environment = null;
-  const fogColor = new THREE.Color(0x3a3024);
+  const fogColor = new THREE.Color(SKY.horizon);
   scene.background = fogColor;
   // exponential haze: almost clear around the centipede, a soft fade over tens of metres
   scene.fog = new THREE.FogExp2(fogColor, FOG_DENSITY);
-  // sky: the haze colour at the horizon, deepening to canopy shade overhead; a dome that travels with
-  // the camera, drawn at the far plane
+  // sky: sunlit horizon haze rising to a daylight blue zenith with a warm solar glow, drawn behind
+  // everything without depth clipping so the skybox stays visible when looking out or up a trunk
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { horizon: { value: fogColor.clone() }, zenith: { value: new THREE.Color(0x1d2016) } },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+    uniforms: {
+      zenith: { value: new THREE.Color(SKY.zenith) },
+      horizon: { value: fogColor.clone() },
+      ground: { value: new THREE.Color(SKY.ground) },
+      sunColor: { value: new THREE.Color(SKY.sun) },
+      sunDir: { value: SKY.sunDirection.clone() },
+    },
     vertexShader: "varying vec3 vDir; void main() {"
-      + " vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition);"
+      + " vDir = normalize(position);"
       + " vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }",
-    fragmentShader: "uniform vec3 horizon; uniform vec3 zenith; varying vec3 vDir;"
-      + " void main() { float t = smoothstep(0.0, 0.55, vDir.y); gl_FragColor = vec4(mix(horizon, zenith, t), 1.0);\n"
+    fragmentShader: "uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir; varying vec3 vDir;"
+      + " void main() { vec3 d = normalize(vDir); float h = d.y;"
+      + " vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.55)) : mix(horizon, ground, pow(-h, 0.45));"
+      + " float sunDot = max(dot(d, sunDir), 0.0);"
+      + " sky += sunColor * (0.28 * pow(sunDot, 12.0) + 0.95 * smoothstep(0.9965, 0.9992, sunDot));"
+      + " gl_FragColor = vec4(sky, 1.0);\n"
+      + " #include <tonemapping_fragment>\n"
       + " #include <colorspace_fragment>\n }",
   }));
+  skyDome.name = "skyDome";
   skyDome.frustumCulled = false;
   skyDome.renderOrder = -1;
   scene.add(skyDome);
@@ -194,7 +217,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
     place(camera, focus): void {
       if (scene.environment === null) {
         // Bake the same sky gradient once, immediately before the first rendered frame.
-        const skyTop = new THREE.Color(0x9fb7cf), skyHorizon = new THREE.Color(0xd9c7a6), skyLow = new THREE.Color(0x4a3a2a);
+        const skyTop = new THREE.Color(SKY.zenith), skyHorizon = new THREE.Color(SKY.horizon), skyLow = new THREE.Color(SKY.ground);
         const envScene = new THREE.Scene();
         envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
           side: THREE.BackSide,
@@ -204,8 +227,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
             "void main(){ float h = normalize(vP).y; vec3 c = h > 0.0 ? mix(hor, top, pow(h, 0.6)) : mix(hor, low, pow(-h, 0.4));" +
             "gl_FragColor = vec4(c, 1.0); }",
         })));
-        const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 8), new THREE.MeshBasicMaterial({ color: 0xfff1d0 }));
-        sunDisc.position.set(5, 6, 4);
+        const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 8), new THREE.MeshBasicMaterial({ color: SKY.sun }));
+        sunDisc.position.copy(SKY.sunDirection).multiplyScalar(9);
         envScene.add(sunDisc);
         scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.03).texture;
       }

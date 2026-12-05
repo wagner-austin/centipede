@@ -268,12 +268,18 @@ export class Centipede {
   }
 
   /**
-   * The way out of what the body's middle rides, unit, as Steering reads what the head rides: the
-   * bark's, averaged as the pose's ground is, while it climbs, and up on the floor, whose steering is
-   * in plan. The camera's frame turns toward it.
+   * The way out of what the body rides, unit: each segment contributes its pose's ground normal while
+   * climbing and world up on the floor, averaged across the whole trunk and normalised. On the floor
+   * every segment contributes world up so the result is exact (0, 1, 0); transitioning onto a trunk
+   * or crossing bumpy bark ridges tilts the camera frame smoothly across the full body length instead
+   * of snapping at one segment.
    */
   groundUp(out: THREE.Vector3): THREE.Vector3 {
-    const mid = Math.floor(SEGMENTS / 2);
-    return climbing(this.body.trail.under(segS(mid), _mid)) ? out.copy(this.body.seg(mid).ground) : out.set(0, 1, 0);
+    out.set(0, 0, 0);
+    for (let i = 0; i < SEGMENTS; i++) {
+      if (climbing(this.body.trail.under(segS(i), _mid))) out.add(this.body.seg(i).ground);
+      else out.y += 1;
+    }
+    return out.normalize();
   }
 }

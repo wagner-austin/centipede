@@ -97,6 +97,8 @@ const _n = new THREE.Vector3(), _rise = new THREE.Vector3(), _along = new THREE.
 const _stack: number[] = [];
 /** The piece in hand's points: its corners 0 to 2, its sides' midpoints 3 to 5 and its centre 6; and their heights over the field. */
 const _c = new Float64Array(21), _g = new Float64Array(7);
+/** Child pieces kept from a split, sorted farthest-first so the nearest child is popped next. */
+const _childDist = [0, 0, 0, 0], _childOrder = [0, 1, 2, 3];
 
 /** (x, y, z)'s height over the field: negative under it. */
 const over = <P>(f: PartReader<P>, x: number, y: number, z: number): number => y - f.read(x, z, 0).y;
@@ -210,7 +212,25 @@ export function seamNearest<P>(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vect
       for (let k = 0; k < 3; k++) _c[m * 3 + k] = (held(_c[i * 3 + k], i * 3 + k, _c.length) + held(_c[j * 3 + k], j * 3 + k, _c.length)) / 2;
       _g[m] = over(f, held(_c[m * 3], m * 3, _c.length), held(_c[m * 3 + 1], m * 3 + 1, _c.length), held(_c[m * 3 + 2], m * 3 + 2, _c.length));
     }
-    for (const piece of PIECES) {
+    let kept = 0;
+    for (let p = 0; p < PIECES.length; p++) {
+      const piece = held(PIECES[p], p, PIECES.length);
+      _tri.set(point(piece[0], _tri.a), point(piece[1], _tri.b), point(piece[2], _tri.c));
+      const d = _tri.closestPointToPoint(_p, _q).distanceTo(_p);
+      if (d >= best - SEAM_GAP) continue;
+      // insert descending so the nearest piece sits on top of the stack and tightens best first
+      let slot = kept++;
+      for (; slot > 0; slot--) {
+        const prev = slot - 1, far = held(_childDist[prev], prev, _childDist.length);
+        if (d <= far) break;
+        _childDist[slot] = far;
+        _childOrder[slot] = held(_childOrder[prev], prev, _childOrder.length);
+      }
+      _childDist[slot] = d;
+      _childOrder[slot] = p;
+    }
+    for (let q = 0; q < kept; q++) {
+      const idx = held(_childOrder[q], q, _childOrder.length), piece = held(PIECES[idx], idx, PIECES.length);
       for (const k of piece) _stack.push(held(_c[k * 3], k * 3, _c.length), held(_c[k * 3 + 1], k * 3 + 1, _c.length), held(_c[k * 3 + 2], k * 3 + 2, _c.length));
       for (const k of piece) _stack.push(held(_g[k], k, _g.length));
     }

@@ -168,6 +168,11 @@ export class Body {
    */
   over(p: THREE.Vector3, up: THREE.Vector3, rise: number): number {
     const ray = this.ray, ground = this.ground;
+    // on the level floor with no wood within reach along up, the vertical ray meets only soil or stones
+    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise)) {
+      const h = p.y - ground.stones.surface(p.x, p.z);
+      return h > rise ? Infinity : h;
+    }
     // how far over p the line down starts: at p out of the ground, a reach over it in the ground
     let back = 0;
     ray.origin.copy(p);

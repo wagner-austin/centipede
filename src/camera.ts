@@ -19,11 +19,15 @@ const MIN_EL = 0.06, MAX_EL = 1.45;
 export const BARK_MARGIN = 0.25;
 /** The arm is tested for bark from this far out (the followed body's own footing nearer in), in steps of this. */
 const ARM_START = 1, ARM_STEP = 0.2;
+/** Wall-time rate (per second) at which the camera frame's up eases toward the climbed surface normal (1/32 per 60 Hz frame). */
+export const FRAME_EASE_RATE = 1.875;
 /**
- * The most of the gap to the surface's way out that the frame's up closes in one update: a third,
- * which the loop's longest step (loop.ts MAX_STEP, 1/20 s, easing 0.33) never reaches.
+ * The most of the gap to the surface's way out that the frame's up closes in one update: a sixth,
+ * keeping 1 - 2 FRAME_EASE_MOST = 2/3 of the old up so a large step never whips or inverts the frame.
  */
-export const FRAME_EASE_MOST = 1 / 3;
+export const FRAME_EASE_MOST = 1 / 6;
+/** Wall-time rate (per second) at which a bark-shortened camera arm eases back out once bark clears. */
+export const REACH_EASE_RATE = 3;
 const _arm = new THREE.Vector3(), _probe = new THREE.Vector3(), _eased = new THREE.Vector3(), _across = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 
@@ -48,6 +52,8 @@ export class OrbitCam {
   dist: number = START.dist;
   /** Whether the target eases toward the followed point each frame. */
   follow = true;
+  /** Current distance along the arm: pulls in at once to stay out of bark, eases back out when clear. */
+  private armReach = NaN;
   /** Told of every touch on the view. */
   private readonly onTouch: () => void;
   private readonly bark: Bark;
@@ -122,10 +128,10 @@ export class OrbitCam {
     if (this.follow) {
       const k = Math.min(1, dt * 2.2 * TEMPO);
       this.target.lerp(goal, k);
-      // the frame's up closes the same share of its gap, at most FRAME_EASE_MOST: the eased sum keeps
-      // 1 - 2 FRAME_EASE_MOST = 1/3 of the old up along it whatever goalUp is, so it is never nothing and
-      // the least rotation to it turns the frame by under a right angle, an opposite goalUp by none
-      const eased = _eased.copy(this.up).lerp(goalUp, Math.min(k, FRAME_EASE_MOST)).normalize();
+      // the frame's up eases smoothly in wall time, capped at FRAME_EASE_MOST so bumpy bark and large
+      // steps never whip the horizon; the eased sum keeps at least 1 - 2 FRAME_EASE_MOST = 2/3 of the
+      // old up whatever goalUp is, so it is never zero and turns by under a right angle
+      const eased = _eased.copy(this.up).lerp(goalUp, Math.min(dt * FRAME_EASE_RATE, FRAME_EASE_MOST)).normalize();
       this.ref.applyQuaternion(_turn.setFromUnitVectors(this.up, eased));
       this.ref.addScaledVector(eased, -this.ref.dot(eased)).normalize();
       this.up.copy(eased);
@@ -133,7 +139,10 @@ export class OrbitCam {
     // Keep the body legible in a short landscape viewport; the user's zoom remains unchanged.
     const distance = this.dist * clamp(1 / Math.sqrt(this.camera.aspect), 0.65, 1);
     this.arm(_arm);
-    this.camera.position.copy(this.target).addScaledVector(_arm, this.reach(distance));
+    const clear = this.reach(distance);
+    if (!this.follow || Number.isNaN(this.armReach) || clear <= this.armReach) this.armReach = clear;
+    else this.armReach += (clear - this.armReach) * Math.min(1, dt * REACH_EASE_RATE);
+    this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
     this.camera.up.copy(this.up);
     this.camera.lookAt(this.target);
   }

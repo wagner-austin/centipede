@@ -9,25 +9,34 @@ const TOLERANCE = 0.001;
 
 /**
  * Whether a whole tube stands outside wood. A midpoint's signed distance bounds every point of its
- * interval below by distance minus half its length (distance to a solid is 1-Lipschitz). Unresolved
- * intervals are bisected to 0.001, and accepted only within that stated clearance tolerance.
- * Distant tubes take one spatially bounded query; there is no height field filling space under roots.
+ * interval below by distance minus half its length (distance to a solid is 1-Lipschitz), and any
+ * nearest bark point found bounds every point above by its Euclidean distance to that bark point.
+ * Certified sub-intervals around each midpoint are trimmed before recursing, and recursive
+ * sub-intervals bordering a verified-outside point never repeat an unbounded inside-wood query.
  */
 export function barkClear(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
-  const interval = (lo: number, hi: number): boolean => {
+  const minGap = gap - TOLERANCE;
+  const interval = (lo: number, hi: number, knownOutside: boolean): boolean => {
     const half = (hi - lo) / 2, mid = (hi + lo) / 2;
-    const b = trees.woodNearest(p.x + d.x * mid, p.y + d.y * mid, p.z + d.z * mid, gap + half, null, hit);
-    if (b.gap === Infinity) return !trees.insideWood(p.x + d.x * mid, p.y + d.y * mid, p.z + d.z * mid, 0);
+    const mx = p.x + d.x * mid, my = p.y + d.y * mid, mz = p.z + d.z * mid;
+    if (trees.woodSignedLower(mx, my, mz) >= gap + half || !trees.mayHoldWood(mx, my, mz, gap + half)) return true;
+    const b = trees.woodNearest(mx, my, mz, gap + half, null, hit);
+    if (b.gap === Infinity) return knownOutside || !trees.insideWood(mx, my, mz, 0);
     if (b.gap >= gap + half) return true;
-    if (b.gap < gap - TOLERANCE) return false;
-    if (half <= TOLERANCE) return b.gap - half >= gap - TOLERANCE;
-    return interval(lo, mid) && interval(mid, hi);
+    if (b.gap < minGap) return false;
+    const proj = Math.max(lo, Math.min(hi, (b.x - p.x) * d.x + (b.y - p.y) * d.y + (b.z - p.z) * d.z));
+    if (Math.hypot(p.x + d.x * proj - b.x, p.y + d.y * proj - b.y, p.z + d.z * proj - b.z) < minGap) return false;
+    const cover = b.gap - minGap;
+    if (half <= cover) return true;
+    if (half <= TOLERANCE) return false;
+    return interval(lo, mid - cover, true) && interval(mid + cover, hi, true);
   };
-  return interval(0, len);
+  return interval(0, len, false);
 }
 
 /** Put a point gap outside the wood along its nearest exposed face's normal. */
 export function restOnBark(trees: TreeLayout, p: THREE.Vector3, gap: number): boolean {
+  if (!trees.mayHoldWood(p.x, p.y, p.z, gap)) return false;
   const b = trees.woodNearest(p.x, p.y, p.z, Infinity, null, hit);
   if (b.gap === Infinity && trees.insideWood(p.x, p.y, p.z, 0)) throw new RangeError("FEELER_DEEP_IN_WOOD: no nearby face can release this endpoint");
   if (b.gap >= gap) return false;
@@ -55,11 +64,14 @@ export function turnFromBark(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vecto
     out.clone().add(along).normalize(), out.clone().sub(along).normalize()];
   let best = Infinity;
   const chosen = new THREE.Vector3(), candidate = new THREE.Vector3(), rotation = new THREE.Quaternion(), part = new THREE.Quaternion();
+  const tipStop = TOLERANCE / 4;
   for (const toward of directions) {
-    if (!clear(toward)) continue;
+    const span = d.angleTo(toward);
+    let lo = 0, hi = best < span ? best / span : 1;
     rotation.setFromUnitVectors(d, toward);
-    let lo = 0, hi = 1;
-    for (let step = 0; step < 16; step++) {
+    candidate.copy(d).applyQuaternion(part.identity().slerp(rotation, hi));
+    if (!clear(candidate)) continue;
+    while ((hi - lo) * span * len > tipStop) {
       const mid = (lo + hi) / 2;
       candidate.copy(d).applyQuaternion(part.identity().slerp(rotation, mid));
       if (clear(candidate)) hi = mid; else lo = mid;

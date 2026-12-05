@@ -162,6 +162,11 @@ export class TreeLayout {
   private readonly lastBark = { x: Infinity, y: Infinity, z: Infinity };
   private readonly lastExposed = { x: Infinity, y: Infinity, z: Infinity };
   /**
+   * The last finite all-bark signed distance and where it was read: distance to a solid is
+   * 1-Lipschitz, so nearby queries within |gap| stay on its side without another triangle search.
+   */
+  private readonly lastSigned = { x: 0, y: 0, z: 0, gap: NaN };
+  /**
    * The farthest woodNearest answers for, in units: each tree's triangle hash is searched no farther
    * than HASH_CELL of its scan from the point (TreeShape's barkNearest), so a search that finds no
    * bark within this has found that none is so near. Infinity where there are no trees.
@@ -249,19 +254,35 @@ export class TreeLayout {
   }
 
   /**
+   * A 1-Lipschitz lower bound on woodGap(x, y, z) from the last all-bark search, or NaN before any
+   * bark is found.
+   */
+  woodSignedLower(x: number, y: number, z: number): number {
+    const ls = this.lastSigned;
+    return ls.gap - Math.hypot(x - ls.x, y - ls.y, z - ls.z) - LAST_BARK_SLACK;
+  }
+
+  /**
+   * Whether any near tree's wood could lie within |whisker| units of (x, y, z) (TreeShape's
+   * mayHoldWood): false certifies the entire ball of radius |whisker| outside wood without a search.
+   */
+  mayHoldWood(x: number, y: number, z: number, whisker: number): boolean {
+    for (const t of this.nearWood(x, z)) {
+      const p = this.toLocal(t, x, z);
+      if (mayHoldWood(t.shape, p.x, y - t.y, p.z, whisker)) return true;
+    }
+    return false;
+  }
+
+  /**
    * Whether (x, y, z) is inside a trunk's wood (woodGap: by its nearest bark within HASH_CELL, some 11
    * units at the trees' scale, and deeper in by its column's crossings, deepInWood). Within whisker
    * outside the bark counts as inside too, and a negative whisker asks for that much wood round the
-   * point. A point no near tree's wood comes within
-   * |whisker| of (TreeShape's mayHoldWood: most of a body's points, on the soil beside a trunk) is
-   * answered with no search.
+   * point. A point no near tree's wood comes within |whisker| of (mayHoldWood: most of a body's
+   * points, on the soil beside a trunk) is answered with no search.
    */
   insideWood(x: number, y: number, z: number, whisker: number): boolean {
-    for (const t of this.nearWood(x, z)) {
-      const p = this.toLocal(t, x, z);
-      if (mayHoldWood(t.shape, p.x, y - t.y, p.z, whisker)) return this.woodGap(x, y, z) < whisker;
-    }
-    return false;
+    return this.mayHoldWood(x, y, z, whisker) && this.woodGap(x, y, z) < whisker;
   }
 
   /**
@@ -342,6 +363,9 @@ export class TreeLayout {
       hit.nx = one.nx; hit.ny = one.ny; hit.nz = one.nz;
       hit.tri = one.tri; hit.fx = one.fx; hit.fy = one.fy; hit.fz = one.fz; hit.tree = t;
       last.x = hit.x; last.y = hit.y; last.z = hit.z;
+    }
+    if (field === null && hit.gap !== Infinity) {
+      this.lastSigned.x = x; this.lastSigned.y = y; this.lastSigned.z = z; this.lastSigned.gap = hit.gap;
     }
     return hit;
   }

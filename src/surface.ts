@@ -223,7 +223,7 @@ export class Surface {
     const up = y - this.field(x, z), near = Math.abs(up) <= reach * FIELD_CONE;
     const s = near ? this.fieldNearest(x, y, z, this.soil) : this.soil;
     const soil = near && this.ground.trees.woodGap(s.x, s.y, s.z) >= 0 ? Math.abs(s.gap) : Infinity;
-    const b = this.ground.trees.woodNearest(x, y, z, reach, this.under, this.bark), bark = Math.abs(b.gap);
+    const b = this.ground.trees.woodNearest(x, y, z, Math.min(reach, soil), this.under, this.bark), bark = Math.abs(b.gap);
     const inside = up < 0 || this.ground.trees.woodGap(x, y, z) < 0;
     if (soil <= bark && soil !== Infinity) {
       out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = SurfaceKind.Soil;
@@ -300,9 +300,9 @@ export class Surface {
     if (this.ground.inside(o, 0)) throw inside(ray);
     withinHalfWorld(d, far);
     const stone = this.ground.stones.castTop(ray, far, this.stoneHit), wood = this.wood;
-    const touch = trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark);
-    if (touch.gap <= CAST_TOLERANCE) {
-      wood.t = 0; wood.tree = touch.tree; wood.tri = touch.tri; wood.fx = touch.fx; wood.fy = touch.fy; wood.fz = touch.fz;
+    const touchGap = trees.mayHoldWood(o.x, o.y, o.z, CAST_TOLERANCE) ? trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark).gap : Infinity;
+    if (touchGap <= CAST_TOLERANCE) {
+      wood.t = 0; wood.tree = this.bark.tree; wood.tri = this.bark.tri; wood.fx = this.bark.fx; wood.fy = this.bark.fy; wood.fz = this.bark.fz;
       wood.cubes = 0; wood.tested = 0;
     } else woodEntry(trees, ray, Math.min(stone.t, far), wood);
     // the fastest the ray can close on the soil, for each unit of t: rising or level clear of it, never
