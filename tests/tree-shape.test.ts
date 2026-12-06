@@ -9,7 +9,7 @@ import { NONE } from "../src/grid.js";
 import { box, boxMesh, cellOf, isBark, isWall, ramp, ridgeMesh, wedgeMesh } from "./tree-fixtures.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import {
-  CONTACT_CAP, GRID_MARGIN, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
+  CONTACT_CAP, GRID_MARGIN, GRID_RES, HASH_CELL, METRE, ROOT_SLOPE_MAX, START_CLEAR, WOOD_REACH, barkTop, buildScan, columnMarks, enclose, fromScan, nearestWall,
   newWallHit, standOff, standTree, type ScanModel, type TreeShape,
 } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
@@ -20,14 +20,16 @@ let BOX: ScanModel, RAMP: ScanModel;
 beforeEach(() => { BOX = box(); RAMP = ramp(); });
 
 describe("the shape's sizes", () => {
-  test("are the plan's: a unit is 0.75 cm, the start keeps every tree's bark 25 units off, and the wood's gap is read within HASH_CELL of scan", () => {
+  test("are the plan's: a unit is 0.75 cm, the start keeps every tree's bark 25 units off, and the wood's gap is read within WOOD_REACH of scan", () => {
     // docs/plans/trees.md, Scale: the centipede sets 1 unit at 0.75 cm, so 400/3 units to the metre
     expect(METRE).toBe(400 / 3);
     // docs/plans/trees.md, Placement (revision 5): "every cell of its bark 25 units from the starting body"
     expect(START_CLEAR).toBe(25);
-    // HASH_CELL is chosen: 10 cm of scan (6 to 7.3 units drawn), past which no query needs the wood's gap.
-    // Beside the box's +u face (0.05 m) just inside HASH_CELL the gap is read; just past it, Infinity
-    const s = standTree(BOX, 1, 0), near = HASH_CELL - 0.0005, far = HASH_CELL + 0.0005;
+    // WOOD_REACH is chosen: 10 cm of scan (6 to 7.3 units drawn), past which no query needs the wood's gap,
+    // while HASH_CELL (2 cm) sets the finer triangle-hash cell size.
+    expect(HASH_CELL).toBe(0.02);
+    expect(WOOD_REACH).toBe(0.1);
+    const s = standTree(BOX, 1, 0), near = WOOD_REACH - 0.0005, far = WOOD_REACH + 0.0005;
     expect(barkGap(s, (0.05 + near) * METRE, 0.1 * METRE, 0)).toBeCloseTo(near * METRE, 6);
     expect(barkGap(s, (0.05 + far) * METRE, 0.1 * METRE, 0)).toBe(Infinity);
   });
@@ -416,9 +418,9 @@ describe("the bark gap", () => {
         ? Math.min(0.05 - Math.abs(u), 0.05 - Math.abs(v), y + 0.01, 0.2 - y)
         : Math.hypot(Math.max(Math.abs(u) - 0.05, 0), Math.max(-0.01 - y, 0, y - 0.2), Math.max(Math.abs(v) - 0.05, 0));
       expect(Math.abs(bruteDistance(BOX, u, y, v) - exact)).toBeLessThan(0.0018);
-      if (Math.abs(exact - HASH_CELL) < 1e-4) continue;
+      if (Math.abs(exact - WOOD_REACH) < 1e-4) continue;
       const gap = barkGap(s, u * METRE, y * METRE, v * METRE);
-      if (exact > HASH_CELL) expect(gap).toBe(inside ? -Infinity : Infinity);
+      if (exact > WOOD_REACH) expect(gap).toBe(inside ? -Infinity : Infinity);
       else expect(gap).toBeCloseTo((inside ? -exact : exact) * METRE, 6);
     }
   });
@@ -491,8 +493,8 @@ describe("the bark gap", () => {
     expect(rounded()).toStrictEqual([Math.round(-0.02 * METRE * 1e6) / 1e6, 0, 0, -1]);
   });
 
-  test("is Infinity beyond the mesh's bounds by a hash cell on every side", () => {
-    const s = standTree(BOX, 1, 0), past = (HASH_CELL + 0.001) * METRE;
+  test("is Infinity beyond the mesh's bounds by WOOD_REACH on every side", () => {
+    const s = standTree(BOX, 1, 0), past = (WOOD_REACH + 0.001) * METRE;
     for (const [x, y, z] of [[0.05, 0.1, 0], [-0.05, 0.1, 0], [0, 0.2, 0], [0, -0.01, 0], [0, 0.1, 0.05], [0, 0.1, -0.05]] as const) {
       const out = [x, y, z].map((q, a) => q * METRE + Math.sign(q === 0 ? 0 : q - (a === 1 ? 0.095 : 0)) * past);
       expect(barkGap(s, held(out[0], 0, out.length), held(out[1], 1, out.length), held(out[2], 2, out.length))).toBe(Infinity);

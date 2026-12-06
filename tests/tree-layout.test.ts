@@ -384,5 +384,15 @@ describe("the ground", () => {
     expect(Number.isNaN(fresh.woodSignedLower(face - 1, box.y + 10, 300))).toBe(true);
     expect(fresh.woodGap(face - 1, box.y + 10, 300)).toBeCloseTo(1, 6);
     expect(fresh.woodSignedLower(face - 1, box.y + 10.3, 300)).toBeCloseTo(0.7, 6);
+    // Fill past the 32-slot signedBalls ring so wrap-around and certified empty balls are exercised
+    for (let k = 0; k < 36; k++) {
+      expect(fresh.woodGap(face - 0.5 - k * 0.02, box.y + 1 + k * 0.4, 300)).toBeGreaterThan(0.4);
+    }
+    // Certified empty ball from a short-reach woodGapWithin outside bark still certifies insideWood false
+    expect(fresh.woodGapWithin(face - 2.5, box.y + 10, 300, 0.5)).toBe(Infinity);
+    expect(fresh.insideWood(face - 2.5, box.y + 10.1, 300, 0.01)).toBe(false);
+    // Exact inside hit certifies a neighbouring interior point without re-searching
+    expect(fresh.woodGap(face + 0.5, box.y + 10, 300)).toBeCloseTo(-0.5, 6);
+    expect(fresh.insideWood(face + 0.5, box.y + 10.1, 300, 0)).toBe(true);
   });
 });

@@ -11,7 +11,7 @@ import { ORIGIN_START } from "../src/start.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import { REACH_CELL, TreeLayout, WOOD_SPAN, placeTrees, type PlacedTree } from "../src/tree-layout.js";
 import { barkNearest, newBarkHit, type BarkHit } from "../src/bark-nearest.js";
-import { HASH_CELL, barkTop, newWallHit, nearestWall, standTree, type ScanModel, type WallHit } from "../src/tree-shape.js";
+import { HASH_CELL, WOOD_REACH, barkTop, newWallHit, nearestWall, standTree, type ScanModel, type WallHit } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { box } from "./tree-fixtures.js";
@@ -105,7 +105,7 @@ describe("the layout's grids", () => {
     expect(woodOnly).toBeGreaterThan(50);
   });
 
-  test("bound each search by the bark found last: the answers of a search from cold, looking up under a third of its cubes along walks beside the bark", () => {
+  test("bound each search by the bark found last: the answers of a search from cold, looking up strictly fewer cubes along walks beside the bark", () => {
     const layout = new TreeLayout(WORLD), rng = seededRandom(71);
     let warm = 0, cold = 0, found = 0;
     const ask = (x: number, y: number, z: number): void => {
@@ -133,7 +133,8 @@ describe("the layout's grids", () => {
       ask(x + WORLD_SIZE, y, z - WORLD_SIZE);
     }
     expect(found).toBeGreaterThan(300);
-    expect(3 * warm).toBeLessThan(cold);
+    // expanding shells already prune far shells from cold; lastBark narrows the bounding box further
+    expect(warm).toBeLessThan(cold);
   });
 
   test("count as each query's work the sum of its trees' searches, each reaching no farther than the bark found last, from nothing at every query", () => {
@@ -159,8 +160,8 @@ describe("the layout's grids", () => {
     expect(worked).toBeGreaterThan(200);
   });
 
-  test("span 1.5 hash cubes of a column's middle along both scan axes, turned any way: 1.5 sqrt 2 = 2.1213 cubes along either world axis", () => {
-    expect(WOOD_SPAN).toBeCloseTo(2.1213, 4);
+  test("span WOOD_REACH plus half a hash cube of a column's middle along both scan axes, turned any way", () => {
+    expect(WOOD_SPAN).toBeCloseTo((WOOD_REACH + 0.5 * HASH_CELL) * Math.SQRT2, 6);
   });
 
   test("list no tree for a point that is not a number", () => {
@@ -187,7 +188,7 @@ describe("the layout's grids", () => {
     const layout = new TreeLayout(boxes);
     const tally = { ground: { listed: 0, unlisted: 0 }, wood: { listed: 0, unlisted: 0 } };
     for (const t of boxes) {
-      const s = t.shape, c = s.scan.columns, r = WOOD_SPAN * HASH_CELL * s.k;
+      const s = t.shape, c = s.scan.columns, r = WOOD_SPAN * s.k;
       // each column's middle in the world, turned counter-clockwise by the tree's turn and scaled
       const middles = Array.from({ length: c.length / 2 }, (_, q) => {
         const iu = 2 * q, iw = iu + 1, u = held(c[iu], iu, c.length), w = held(c[iw], iw, c.length);

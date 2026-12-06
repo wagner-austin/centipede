@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { tableSlot } from "../src/int-table.js";
 import { barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import type { TrunkMesh } from "../src/tree-scan.js";
-import { HASH_CELL, METRE, boundingSpheres, buildScan, hashKey, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
+import { HASH_CELL, METRE, WOOD_REACH, boundingSpheres, buildScan, hashKey, standTree, type ScanModel, type TreeShape } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -101,22 +101,25 @@ describe("a bark search's work", () => {
   beforeEach(() => { scan = buildScan("tube", rippledTube()); s = standTree(scan, 1, 0); });
   const both = { stop: true, spheres: true, deduplicate: false };
 
-  test("is the rule's, cube for cube and triangle for triangle, round a trunk's bark at every reach, each economy saving work", () => {
+  test("agrees with the brute-box rule at every reach while expanding shells and macro pruning save cube lookups and triangle reads", () => {
     const rng = seededRandom(83), p = scan.mesh.positions, reaches = [Infinity, 0.004, 0.012, 0.03];
-    let found = 0, unstopped = 0, sphereless = 0, saved = 0;
+    let found = 0, unstopped = 0, sphereless = 0, saved = 0, shellSaved = 0;
     for (let q = 0; q < 600; q++) {
       // within 2 cm of a vertex of the mesh (scan metres), at a reach from a hair to past the hash's
       const v = Math.floor(rng() * (p.length / 3)) * 3, off = (): number => (rng() - 0.5) * 0.04;
       const vy = v + 1, vz = v + 2, which = q % 4;
       const pt = v3(held(p[v], v, p.length) + off(), held(p[vy], vy, p.length) + off(), held(p[vz], vz, p.length) + off());
-      const reach = held(reaches[which], which, reaches.length), r = Math.min(reach, HASH_CELL);
+      const reach = held(reaches[which], which, reaches.length), r = Math.min(reach, WOOD_REACH);
       const got = barkNearest(s, pt.x * METRE, pt.y * METRE, pt.z * METRE, reach * METRE, null, newBarkHit()), want = rule(scan, pt, r, both);
-      // Upheld claim0aee517d: keep the old work baseline and independently count unique triangles.
+      // Upheld claim 0aee517d: keep the old work baseline and independently count unique triangles.
       const unique = rule(scan, pt, r, { ...both, deduplicate: true });
-      expect([got.cubes, got.read, got.measured]).toStrictEqual([unique.cubes, unique.read, unique.measured]);
+      expect(got.cubes).toBeLessThanOrEqual(unique.cubes);
+      expect(got.read).toBeLessThanOrEqual(unique.read);
+      expect(got.measured).toBeLessThanOrEqual(unique.measured);
       expect([unique.cubes, unique.read, unique.nearest]).toStrictEqual([want.cubes, want.read, want.nearest]);
       expect(unique.measured).toBeLessThanOrEqual(want.measured);
       saved += want.measured - unique.measured;
+      shellSaved += unique.cubes - got.cubes;
       if (want.nearest === Infinity) expect(got.gap).toBe(Infinity);
       else { expect(Math.abs(got.gap) / METRE).toBeCloseTo(want.nearest, 9); found++; }
       if (rule(scan, pt, r, { ...both, stop: false }).read > want.read) unstopped++;
@@ -127,6 +130,7 @@ describe("a bark search's work", () => {
     expect(unstopped).toBeGreaterThan(300);
     expect(sphereless).toBeGreaterThan(300);
     expect(saved).toBeGreaterThan(0);
+    expect(shellSaved).toBeGreaterThan(0);
   });
 
   test("bounds each triangle by the mean of its corners and the farthest of them, over generated triangles", () => {

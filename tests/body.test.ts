@@ -28,9 +28,17 @@ test("is under a point in a trunk's wood high over the soil, and not under one j
   // a point under the soil is under it, tree or no tree
   expect([over(AT + SIDE + 1, -0.5), over(0, -0.5)].map(p => body.under(p))).toStrictEqual([true, true]);
 
-  // on the level floor clear of wood, Body.over reads soil height directly for above, below and beyond rise
+  // on the level floor clear of wood, Body.over and Body.liftOver read soil height directly
   const up = new THREE.Vector3(0, 1, 0);
   expect(body.over(over(0, 0.25), up, 1)).toBeCloseTo(0.25, 12);
   expect(body.over(over(0, -0.25), up, 1)).toBeCloseTo(-0.25, 12);
   expect(body.over(over(0, 1.5), up, 1)).toBe(Infinity);
+  expect(body.liftOver(over(0, 0.02), up, 1, 0.05)).toBeCloseTo(0.03, 12);
+  expect(body.liftOver(over(0, 0.25), up, 1, 0.05)).toBe(0);
+  expect(body.liftOver(over(0, 1.5), up, 1, 0.05)).toBe(0);
+  // tilted stance beside bark: inside ground delegates to over(), outside clear returns 0, outside close returns exact lift
+  const sideUp = new THREE.Vector3(1, 0, 0);
+  expect(body.liftOver(over(AT + SIDE - 0.1, 50), sideUp, 1, 0.05)).toBeCloseTo(0.15, 6);
+  expect(body.liftOver(over(AT + SIDE + 0.02, 50), sideUp, 1, 0.05)).toBeCloseTo(0.03, 6);
+  expect(body.liftOver(over(AT + SIDE + 0.5, 50), sideUp, 1, 0.05)).toBe(0);
 });

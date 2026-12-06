@@ -86,10 +86,10 @@ test("certifies nearby clear articles from the Lipschitz lower bound, rejects ob
   expect(barkClear(wood, new THREE.Vector3(13.5, 25, 0.13), new THREE.Vector3(0, 0, 1), 0.13, 0.005)).toBe(true);
   expect(calls).toBe(afterFirst);
 
-  // An oblique article aimed straight into the x = 12.5 face whose midpoint is still clear fails in 1 query via the bark witness.
+  // An oblique article aimed straight into the x = 12.5 face is rejected directly against the triangle hash with zero woodNearest queries.
   calls = 0;
   expect(barkClear(wood, new THREE.Vector3(12.56, 25, 0), new THREE.Vector3(-1, 0, 0), 0.1, 0.005)).toBe(false);
-  expect(calls).toBe(1);
+  expect(calls).toBe(0);
 
   // A short sub-tolerance interval whose midpoint is in [gap - TOLERANCE, gap - TOLERANCE + half) is rejected at the leaf,
   // and a longer interval passing that same corner rejects in its left recursive child before checking its right child.
@@ -106,4 +106,26 @@ test("certifies nearby clear articles from the Lipschitz lower bound, rejects ob
   turnFromBark(wood, p, dir, 0.13, 0.005, v => { clearCalls++; return barkClear(wood, p, v, 0.13, 0.005); });
   expect(barkClear(wood, p, dir, 0.13, 0.005)).toBe(true);
   expect(clearCalls).toBeLessThan(40);
+});
+
+test("handles zero-length segments, out-of-bounds segments, edge grazes, and deeper-than-gap bark release", () => {
+  const wood = box();
+  // Zero-length segment near face (blocked) and clear outside (accepted)
+  expect(barkClear(wood, new THREE.Vector3(12.502, 25, 0), new THREE.Vector3(0, 0, 1), 0, 0.005)).toBe(false);
+  expect(barkClear(wood, new THREE.Vector3(12.6, 25, 0), new THREE.Vector3(0, 0, 1), 0, 0.005)).toBe(true);
+  // Segment past the box's vertical bounds
+  expect(barkClear(wood, new THREE.Vector3(0, 55, 0), new THREE.Vector3(1, 0, 0), 1, 0.005)).toBe(true);
+  // Segment running diagonally past the vertical corner edge (12.5, y, 12.5) with both endpoints clear
+  const cornerStart = new THREE.Vector3(12.52, 25, 12.48), cornerDir = new THREE.Vector3(-1, 0, 1).normalize();
+  expect(barkClear(wood, cornerStart, cornerDir, 0.06, 0.015)).toBe(false);
+  // Segment parallel to a box edge, slightly outside gap (exercises parallel edge branch)
+  expect(barkClear(wood, new THREE.Vector3(12.508, 25, 12.508), new THREE.Vector3(0, 1, 0), 0.2, 0.005)).toBe(true);
+  // Point buried deeper than gap (0.05 inside wood, gap=0.005): restOnBark expands reach to release it cleanly
+  const buried = new THREE.Vector3(12.45, 25, 0);
+  expect(restOnBark(wood, buried, 0.005)).toBe(true);
+  expect(buried.x).toBeCloseTo(12.505, 6);
+  // Point just outside gap (0.02 away, gap=0.005): restOnBark returns false without moving
+  const clearPt = new THREE.Vector3(12.52, 25, 0);
+  expect(restOnBark(wood, clearPt, 0.005)).toBe(false);
+  expect(clearPt.x).toBe(12.52);
 });
