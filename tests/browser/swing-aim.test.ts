@@ -13,7 +13,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { segS } from "../../src/dimensions.js";
+import { BUG_SCALE, segS } from "../../src/dimensions.js";
 import { duty, stride, type Gait, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
 import { hipOn } from "../../src/leg-pose.js";
@@ -67,7 +67,7 @@ function stemAcross(g: Game, leg: Leg, remaining: number, S: number, D: number):
   const pose = g.bug.body.trail.pose(segS(leg.i) - S * remaining, newPose());
   const hip = hipOn(poseMatrix(pose, new THREE.Matrix4(), new THREE.Quaternion()), leg.i, leg.side, new THREE.Vector3());
   const m = hip.lerp(spot(g, leg, remaining, 0, S, D), 0.5);
-  const stem: Obstacle = { kind: "rock", x: m.x, z: m.z, y: g.world.ground.surface(m.x, m.z), r: 0.2, env: new Float32Array(8).fill(2) };
+  const stem: Obstacle = { kind: "rock", x: m.x, z: m.z, y: g.world.ground.surface(m.x, m.z), r: 0.2 * BUG_SCALE, env: new Float32Array(8).fill(2 * BUG_SCALE) };
   g.world.rocks.push(stem);
   g.bug.body.findNearRocks();
   return stem;
@@ -128,7 +128,7 @@ describe("a swinging foot", () => {
     expect(leg.step.kind).toBe("swinging");
     const foot = leg.foot.clone();
     // the step aimed at a foothold; now a boulder so wide none is left along the body
-    boulderBeside(g, leg, open, 0.02, 6, 1.2);
+    boulderBeside(g, leg, open, 0, 6 * BUG_SCALE, 1.2 * BUG_SCALE);
     expect(gait.landingSpot(leg, 0, S, D, new THREE.Vector3())).toBe(false);
     const stats = stepStill(gait, S, D);
     expect(leg.p).toBe(end);
@@ -143,7 +143,7 @@ describe("a swinging foot", () => {
     leg.lift.copy(lift);
     // a boulder so wide no spot along the body is a foothold; the search still writes a spot to head
     // for, within the landing reach, over whatever the vector held
-    const rock = boulderBeside(g, leg, open, 0.02, 6, 1.2), none = new THREE.Vector3(99, 99, 99);
+    const rock = boulderBeside(g, leg, open, 0, 6 * BUG_SCALE, 1.2 * BUG_SCALE), none = new THREE.Vector3(99, 99, 99);
     expect(gait.landingSpot(leg, end - (start + adv), S, D, none)).toBe(false);
     expect(gait.reach(leg, none)).toBeLessThanOrEqual(LAND + 1e-9);
     leg.step = { kind: "swinging", start, end };

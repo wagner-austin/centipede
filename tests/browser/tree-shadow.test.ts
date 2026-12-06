@@ -41,10 +41,10 @@ test("beside a trunk with the sun's shadow camera inside its wood, no tree is dr
   // the case the operator saw: the sun's shadow camera is inside the trunk's wood
   expect(g.world.trees.layout.woodGap(sp.x, sp.y, sp.z)).toBeLessThan(0);
   // the trees filled 42% of it (measured before the fix); the centipede and stones in the 12 units
-  // round it fill about 0.7% to 3%, so the map is still drawn, and holds nothing as large as a tree
+  // round it fill about 0.4% to 3%, so the map is still drawn, and holds nothing as large as a tree
   const share = drawnShare(g.renderer, g.world.sun);
   expect(share).toBeLessThan(0.2);
-  expect(share).toBeGreaterThan(0.005);
+  expect(share).toBeGreaterThan(0.002);
   // every part of every tree takes the shadows of what is near the centipede, and casts none
   const parts: THREE.Mesh[] = [];
   g.scene.traverse(o => { if (o instanceof THREE.Mesh && typeof o.userData["kind"] === "string") parts.push(o); });
