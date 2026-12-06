@@ -245,7 +245,7 @@ export class Game {
     this.world.trees.update(c.x, c.z);
     this.world.trees.work();
     const head = this.bug.trail.head;
-    if (this.world.ground.trees.nearestWall(head.x, head.z, this.wallHit).dist >= BODY_BACK) {
+    if (this.world.ground.trees.wall(head.x, head.z, false, this.wallHit).dist >= BODY_BACK) {
       this.lastSafePose = { x: head.x, z: head.z, heading: this.bug.trail.heading };
     }
   }
