@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { cameraWish } from "../../src/input.js";
+import { ROUTES } from "../../src/routes.js";
 import { climbing, wishAlong } from "../../src/steering.js";
 import { angleDiff } from "../../src/util.js";
 import { makeGame } from "./page.js";
@@ -147,4 +148,49 @@ test("let go on the trunk, the walk passes to the autopilot there and stays whol
   const now = g.bug.trail.head;
   expect(was.distanceTo(new THREE.Vector3(now.x, now.y, now.z))).toBeGreaterThan(3);
   expectWhole(g);
+});
+
+test("long W-held climb on route=foot keeps footholds planted, bounds camera azimuth, never knots, and S descends cleanly", () => {
+  const footStart = ROUTES.get("foot");
+  if (footStart === undefined) throw new Error("TEST_ROUTE_MISSING");
+  const g = makeGame(undefined, footStart);
+  const stepDt = 1 / 50;
+  let minAz = g.cam.az, maxAz = g.cam.az, maxY = -Infinity, minPlanted = Infinity;
+  const runPhase = (keys: readonly string[], secs: number): void => {
+    for (const k of keys) key("keydown", k);
+    const steps = Math.round(secs / stepDt);
+    for (let i = 0; i < steps; i++) {
+      g.tick(stepDt);
+      if (i % 4 === 3) g.render(stepDt * 4);
+      if (g.cam.az < minAz) minAz = g.cam.az;
+      if (g.cam.az > maxAz) maxAz = g.cam.az;
+      if (g.bug.trail.head.y > maxY) maxY = g.bug.trail.head.y;
+      if (g.bug.plantedCount() < minPlanted) minPlanted = g.bug.plantedCount();
+    }
+    for (const k of keys) key("keyup", k);
+  };
+  runPhase(["w"], 40);
+  runPhase(["w", "d"], 15);
+  runPhase(["s"], 15);
+  expect(maxY).toBeGreaterThan(100);
+  expect(g.bug.trail.head.y).toBeLessThan(maxY - 10);
+  expect(minPlanted).toBeGreaterThan(0);
+  expect(maxAz - minAz).toBeLessThan(Math.PI);
+  expect(g.bug.steer.selfContacts).toBe(0);
+  expectWhole(g);
+}, 120_000);
+
+test("when a hard constraint pushes the head backward, Centipede.step holds position without writing backward trail points", () => {
+  const g = makeGame();
+  const h = g.bug.trail.head;
+  // Place a rock whose clearance ring overlaps ahead of the head so constrain pushes np behind h
+  g.world.rocks.push({ kind: "rock", x: h.x, z: h.z + 0.3, y: h.y, r: 0.5, env: new Float32Array(8).fill(1) });
+  g.bug.body.findNearRocks();
+  g.bug.steer.auto = false;
+  g.bug.steer.v = 3;
+  g.bug.steer.drive = { x: 0, y: -1, mag: 1, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
+  const beforeX = h.x, beforeZ = h.z;
+  g.bug.update(1 / 60);
+  expect(g.bug.trail.head.x).toBe(beforeX);
+  expect(g.bug.trail.head.z).toBe(beforeZ);
 });

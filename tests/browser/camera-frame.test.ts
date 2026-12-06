@@ -3,13 +3,14 @@
  * permanently level at (0, 1, 0) regardless of bark surface normals, screen-space pushes map through
  * the camera's view plane (arm and screenUp) onto whatever surface the head rides (floor, vertical
  * trunk, overhang), lagged targets on steep bark stay clear of wood before arm probing, and when
- * steep bark intrudes or drifts past ORBIT_OPEN_ANGLE the camera smoothly orbits toward the open
- * side unless the user is dragging.
+ * steep bark intrudes below ORBIT_CLEAR_SHARE the camera smoothly orbits toward the open side
+ * bounded within ORBIT_MAX_SWING of the player's azimuth, leaving unobstructed views untouched
+ * and pausing while dragging.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_OPEN_ANGLE, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, TARGET_CLEAR,
+  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_MAX_SWING, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, TARGET_CLEAR,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -65,37 +66,34 @@ test("keeps world up (0, 1, 0) permanently even as the surface normal rotates th
   cam.dispose();
 });
 
-test("orbits toward a steep trunk's open side when bark blocks or drifts past ORBIT_OPEN_ANGLE, and pauses while dragging", () => {
+test("orbits toward a steep trunk's open side within ORBIT_MAX_SWING when bark blocks, leaves unobstructed views untouched, and pauses while dragging", () => {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500), elNode = document.createElement("div");
   // Bark blocks any arm pointing into -z past distance 2; +z is open.
   let blocked = true;
   const cam = new OrbitCam(camera, elNode, () => undefined, {
     barkClearance: (p: THREE.Vector3): number => (blocked && p.z < -2 ? 0 : 10),
   });
-  cam.az = Math.PI - 0.1; cam.el = 0.4; cam.dist = 10;
+  cam.setView(Math.PI - 0.1, 0.4, 10);
   const origin = new THREE.Vector3(), trunkNormal = new THREE.Vector3(0, 0, 1);
-  // Blocked below ORBIT_CLEAR_SHARE: turns smoothly toward az = 0 with exponential damping at ORBIT_CLEAR_RATE
+  // Blocked below ORBIT_CLEAR_SHARE: eases smoothly toward anchorAz - ORBIT_MAX_SWING at ORBIT_CLEAR_RATE
   const azBefore = cam.az;
   cam.update(0.1, origin, trunkNormal);
-  expect(azBefore - cam.az).toBeCloseTo(azBefore * (1 - Math.exp(-0.1 * ORBIT_CLEAR_RATE)), 9);
-  expect(ORBIT_CLEAR_SHARE).toBe(0.75);
+  expect(azBefore - cam.az).toBeCloseTo(ORBIT_MAX_SWING * (1 - Math.exp(-0.1 * ORBIT_CLEAR_RATE)), 9);
+  expect(ORBIT_CLEAR_SHARE).toBe(0.55);
+  // Even after sustained obstruction, auto-orbit never winds past ORBIT_MAX_SWING from the player's anchor
+  for (let k = 0; k < 100; k++) cam.update(0.1, origin, trunkNormal);
+  expect(Math.abs(azBefore - cam.az)).toBeCloseTo(ORBIT_MAX_SWING, 4);
 
-  // Open arm past ORBIT_OPEN_ANGLE (60 deg): eases smoothly toward the cone edge at half ORBIT_CLEAR_RATE
+  // Unobstructed arm at any azimuth offset: leaves player azimuth completely untouched
   blocked = false;
-  cam.az = ORBIT_OPEN_ANGLE + 0.4;
-  const coneBefore = cam.az;
+  cam.setView(Math.PI - 0.2, 0.4, 10);
+  const openBefore = cam.az;
   cam.update(0.1, origin, trunkNormal);
-  expect(coneBefore - cam.az).toBeCloseTo(0.4 * (1 - Math.exp(-0.1 * ORBIT_CLEAR_RATE * 0.5)), 9);
+  expect(cam.az).toBe(openBefore);
 
-  // Inside the +/-ORBIT_OPEN_ANGLE cone and unobstructed: leaves user azimuth untouched
-  cam.az = ORBIT_OPEN_ANGLE - 0.1;
-  const insideBefore = cam.az;
-  cam.update(0.1, origin, trunkNormal);
-  expect(cam.az).toBe(insideBefore);
-
-  // While dragging, auto-orbit pauses even when bark blocks the arm
+  // While dragging, auto-orbit pauses even when bark blocks the arm, and dragging updates the anchor
   blocked = true;
-  cam.az = Math.PI - 0.1;
+  cam.setView(Math.PI - 0.1, 0.4, 10);
   const dragBefore = cam.az;
   elNode.setPointerCapture = (): void => undefined;
   elNode.releasePointerCapture = (): void => undefined;
