@@ -20,8 +20,8 @@ import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
 
-export const CLEARANCE = 0.66 * BUG_SCALE;   // head path keeps this far outside an obstacle's footprint
-export const LOOK = 2.2 * BUG_SCALE;         // how far ahead obstacles start to matter
+export const CLEARANCE = 0.66;               // head path keeps this far outside an obstacle's footprint
+export const LOOK = 2.2;                     // how far ahead obstacles start to matter
 export const BASE_SPEED = 2.3;   // a wandering walk; the player's full-stick walk is DRIVEN_WALK times it
 export const DRIVEN_WALK = 1.65;
 /**

@@ -57,7 +57,7 @@ const STANCE_STEP = 0.1;
 /** A foot finding no foothold at the end of its swing swings again over this share of a swing, held up. */
 const RESWING = 0.5;
 /** A foot stands this far out from the surface along its leg's up, so it is drawn on it, not in it. */
-const FOOT_LIFT = 0.004 * BUG_SCALE;
+const FOOT_LIFT = 0.004;
 /**
  * Swing: the foot is thrown forward fast, slightly past its foothold, and pulled back onto it
  * (protraction then a claw strike), rising early and coming down steeply.
