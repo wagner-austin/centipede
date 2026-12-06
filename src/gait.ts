@@ -48,6 +48,8 @@ const LANDING_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5] as const;
  * open, fewer than one planted leg in a thousand folds tighter than 0.12.
  */
 const FOLD_LAND = 0.1;
+/** A chosen landing spot stays at least this unfolded through its stance, leaving a margin above FOLD_LAND for body sway. */
+const FOLD_PICK = 0.15;
 /**
  * A landing spot is judged with the leg posed from where its hip will be at touchdown and at least
  * every this far along its path until the stance ends: under the 0.14 across of the thinnest
@@ -351,7 +353,7 @@ export class Gait {
    * soil, stone or a boulder.
    */
   standable(leg: Leg, foot: THREE.Vector3): boolean {
-    return this.standableFrom(leg, hipOf(this.body, leg.i, leg.side, _hip), this.body.stance(leg.i), foot, leg.contact);
+    return this.standableFrom(leg, hipOf(this.body, leg.i, leg.side, _hip), this.body.stance(leg.i), foot, leg.contact, FOLD_LAND);
   }
 
   /**
@@ -364,7 +366,7 @@ export class Gait {
     const start = S * remaining, stance = S * D;
     for (let a = 0; ; a += STANCE_STEP) {
       const at = Math.min(a, stance);
-      if (!this.standableFrom(leg, this.hipAhead(leg, start + at, _hip, _aheadUp), _aheadUp, foot, contact)) return false;
+      if (!this.standableFrom(leg, this.hipAhead(leg, start + at, _hip, _aheadUp), _aheadUp, foot, contact, FOLD_PICK)) return false;
       if (at === stance) return true;
     }
   }
@@ -373,12 +375,12 @@ export class Gait {
    * Whether the leg can stand with its foot here, on `contact`, from a hip where it lies or will lie,
    * standing by `up` with its tarsus standing by what the foot is on (standable, footUp).
    */
-  private standableFrom(leg: Leg, hip: THREE.Vector3, up: THREE.Vector3, foot: THREE.Vector3, contact: Contact): boolean {
+  private standableFrom(leg: Leg, hip: THREE.Vector3, up: THREE.Vector3, foot: THREE.Vector3, contact: Contact, minFold: number): boolean {
     const stand = footUp(contact, up, _stand);
     if (this.reachFrom(leg, hip, stand, foot) > STRAIN_REACH) return false;
     const ls = legScale(leg.i), a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
     const dist = poseLeg(this.body, leg.i, hip, foot, up, stand, _trial);
-    if ((dist - folded) / (a + b - folded) < FOLD_LAND) return false;
+    if ((dist - folded) / (a + b - folded) < minFold) return false;
     return !legInside(this.body, hip, _trial.knee, _trial.ankle);
   }
 
@@ -518,7 +520,7 @@ export class Gait {
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
     this.keepReachable(leg, _swingHip, up, leg.foot);
-    if (up.y < 1) {
+    if (up.y < 1 || this.body.nearRocks.length > 0) {
       const stand = footUp(leg.contact, up, _stand);
       for (let tries = 0; tries < 4; tries++) {
         poseLeg(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial);
