@@ -11,7 +11,7 @@ import { frameProbe } from "./frame-probe.js";
 import { Game } from "./game.js";
 import { routeStart } from "./routes.js";
 import { BrowserPoseStore, BrowserStore } from "./store.js";
-import { Telemetry, wireTelemetryErrors } from "./telemetry.js";
+import { Telemetry, wireTelemetryErrors, type TelemetrySnapshot } from "./telemetry.js";
 import { BrowserTelemetryStore, parseTelemetryEndpoint } from "./telemetry-store.js";
 
 /** The longest step one frame may take (seconds): caps sub-steps to 6 so slow frames do not spiral. */
@@ -73,8 +73,10 @@ export function start(win: Window, doc: Document): Loop {
     startedAtMs: startedAt,
     wallClock: (): string => new Date().toISOString(),
   });
-  win.__centipedeTelemetry = telemetry.handle(() => win.performance.now(), () => game.telemetrySnapshot());
-  game.onFault = (message: string): void => { telemetry.recordFault(win.performance.now(), message, game.telemetrySnapshot()); };
+  const nowMs = (): number => win.performance.now();
+  const snapshot = (): TelemetrySnapshot => game.telemetrySnapshot();
+  win.__centipedeTelemetry = telemetry.handle(nowMs, snapshot);
+  game.onFault = (message: string): void => { telemetry.recordFault(nowMs(), message, snapshot()); };
   const hint = win.setTimeout(() => game.hideHint(), HINT_MS);
   const readout = (top: number): HTMLElement => {
     const el = doc.body.appendChild(doc.createElement("div"));
@@ -86,6 +88,7 @@ export function start(win: Window, doc: Document): Loop {
   const frameTimes = probe === null ? null : readout(60);
   if (frameTimes) frameTimes.textContent = "measuring frame times";
   const telemetryHud = params.has("telemetry") ? readout(80) : null;
+  const paintHud = (): void => { if (telemetryHud) telemetryHud.textContent = telemetry.hudText(); };
   const clock = new THREE.Clock();
   const events = new AbortController();
   const signal = events.signal;
@@ -110,10 +113,9 @@ export function start(win: Window, doc: Document): Loop {
     const dt = Math.min(clock.getDelta(), MAX_STEP);
     game.tick(dt);
     game.render(dt);
-    const now = win.performance.now();
-    const snap = game.telemetrySnapshot();
-    telemetry.recordFrame(now, { frameMs: now - t0, ...game.lastTimings }, snap);
-    if (telemetryHud) telemetryHud.textContent = telemetry.hudText();
+    const now = nowMs();
+    telemetry.recordFrame(now, { frameMs: now - t0, ...game.lastTimings }, snapshot());
+    paintHud();
     drawn++;
     counted++;
     if (now - lastSaved >= POSE_SAVE_MS) {
@@ -131,12 +133,12 @@ export function start(win: Window, doc: Document): Loop {
     schedule();
   };
   find(doc, "#stuck", HTMLButtonElement).addEventListener("click", (): void => {
-    telemetry.reportStuck(win.performance.now(), game.telemetrySnapshot());
+    telemetry.reportStuck(nowMs(), snapshot());
     poseStore.clear();
     game.resetToSpawn();
-    if (telemetryHud) telemetryHud.textContent = telemetry.hudText();
+    paintHud();
   }, { signal });
-  wireTelemetryErrors(win, telemetry, () => win.performance.now(), () => game.telemetrySnapshot(), signal);
+  wireTelemetryErrors(win, telemetry, nowMs, snapshot, signal);
   doc.addEventListener("visibilitychange", (): void => {
     if (doc.hidden) { savePose(); pause(); }
     else resume();
