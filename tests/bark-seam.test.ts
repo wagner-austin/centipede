@@ -146,6 +146,14 @@ describe("a level triangle the soil's bowl grazes", () => {
     expect(parts.reads).toBeLessThanOrEqual(WORK);
     expect([out.x, out.y, out.z]).toStrictEqual([NaN, NaN, NaN]);
   });
+
+  test("prunes immediately when opposing field planes pass individually yet leave no exposed overlap", () => {
+    // Each plane (y = 2x and y = -2x) lies below one base corner of the triangle, so individual
+    // part checks pass while the combined V-ridge max(2x, -2x) >= 0 sits strictly above every point.
+    const out = unset(), parts = new Parts(plane(0.1, 2, 0), [plane(0.1, -2, 0)]);
+    expect(seamNearest(v(-1, 0, 0), v(1, 0, 0), v(0, -1, 0), 0, 0, 0.5, new PartReader(parts), Infinity, out)).toBe(Infinity);
+    expect([out.x, out.y, out.z]).toStrictEqual([NaN, NaN, NaN]);
+  });
 });
 
 describe("over a field curving both ways", () => {
