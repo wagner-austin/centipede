@@ -4,7 +4,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 import { find } from "../../src/dom.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
-import { MAX_DIST, MIN_DIST } from "../../src/camera.js";
+import { MAX_DIST, MIN_DIST, START } from "../../src/camera.js";
 import { refuseExternalAction } from "../../src/input.js";
 
 let game: Game;
@@ -161,18 +161,18 @@ test("a blur between capture release and its event leaves camera input at rest",
   expect(game.cam.az).toBe(az);
 });
 
-test("landscape framing brings the animal closer without changing user zoom", (): void => {
+test("landscape framing keeps the full resting camera distance without shrinking by aspect", (): void => {
   game.cam.update(1 / 60, game.cam.target, game.cam.up);
-  // 17 world units at portrait rest, shortened by sqrt(height / width) in landscape.
-  expect(game.camera.position.distanceTo(game.cam.target)).toBeCloseTo(17 * Math.sqrt(412 / 860), 6);
-  expect(game.cam.dist).toBe(17);
+  // Full START.dist resting distance in both portrait and landscape viewports.
+  expect(game.camera.position.distanceTo(game.cam.target)).toBeCloseTo(START.dist, 6);
+  expect(game.cam.dist).toBe(START.dist);
 });
 
 test("scrolling out and back preserves zoom", async (): Promise<void> => {
   await userEvent.wheel(game.renderer.domElement, { delta: { y: 200 } });
-  expect(game.cam.dist).not.toBe(17);
+  expect(game.cam.dist).not.toBe(START.dist);
   await userEvent.wheel(game.renderer.domElement, { delta: { y: -200 } });
-  expect(game.cam.dist).toBe(17);
+  expect(game.cam.dist).toBe(START.dist);
 });
 
 test("a second finger cannot release the finger holding DASH", async (): Promise<void> => {
@@ -206,7 +206,7 @@ test("camera pinch keeps working with an extra finger and never spins", async ()
   touching = true;
   await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second, third] });
   await cdp().send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first, { ...second, x: second.x + 100 }, third] });
-  expect(game.cam.dist).toBe(8.5);
+  expect(game.cam.dist).toBe(START.dist / 2);
   expect(game.cam.az).toBe(2.8);
 });
 
