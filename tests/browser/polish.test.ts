@@ -253,7 +253,7 @@ test("camera limits zoom and elevation and can hold a fixed follow target", asyn
   await mouse("mouseMoved", 430, 1000);
   expect(game.cam.el).toBe(1.45);
   await mouse("mouseMoved", 430, -1000);
-  expect(game.cam.el).toBe(0.06);
+  expect(game.cam.el).toBe(-0.75);
   await mouse("mouseReleased", 430, 200);
   game.cam.follow = false;
   const target = game.cam.target.clone();
