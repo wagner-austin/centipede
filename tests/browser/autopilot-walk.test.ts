@@ -7,17 +7,18 @@ const DT = 1 / 60;
 describe("the autopilot left alone", () => {
   test("walks two minutes keeping every invariant of the gait, the body and the butterflies", () => {
     const g = makeGame();
-    // two minutes of its own life from the real start, which at three of its seconds to each wall second
-    // is 40 s of frames at 60 a second, each measured once; the head's farthest reach from the start
-    // (the origin) is kept, since a tree may turn a healthy walk back towards where it began
+    // two minutes of its own life from the real start at TEMPO of its seconds per wall second,
+    // measured once per frame; the head's farthest reach from the start (the origin) is kept,
+    // since a tree may turn a healthy walk back towards where it began
+    const frames = Math.round(120 / TEMPO / DT);
     let farthest = 0;
-    for (let k = 0; k < Math.round(120 / TEMPO / DT); k++) {
+    for (let k = 0; k < frames; k++) {
       g.tick(DT);
       farthest = Math.max(farthest, Math.hypot(g.bug.trail.head.x, g.bug.trail.head.z));
     }
     const s = g.bug.stats;
     expect(g.bug.steer.auto).toBe(true);
-    expect(s.frames).toBe(2400);
+    expect(s.frames).toBe(frames);
     expect(s.nonFinite).toBe(0);
     expect(s.legInSurface).toBe(0);
     expect(s.stretchOver).toBe(0);
