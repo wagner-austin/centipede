@@ -192,6 +192,10 @@ describe("the frame loop", () => {
     expect(() => start(window, document)).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
     expect(canvases()).toBe(0);
 
+    history.replaceState(null, "", "?telemetryEndpoint=off");
+    const disabled = start(window, document);
+    disabled.stop();
+
     const endpoint = encodeURIComponent(`${window.location.origin}/telemetry-noop`);
     history.replaceState(null, "", `?telemetry&telemetryEndpoint=${endpoint}`);
     const loop = start(window, document);
