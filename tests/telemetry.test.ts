@@ -17,13 +17,20 @@ import {
   type TelemetrySnapshot,
 } from "../src/telemetry.js";
 import {
+  BEACON_MAX_BYTES,
   BrowserTelemetryStore,
+  DEFAULT_TELEMETRY_ENDPOINT,
+  PRODUCTION_ORIGIN,
+  TELEMETRY_EVENT_TYPE,
   TELEMETRY_STORE_KEY,
   TelemetryEventKind,
   TelemetryReason,
   decodeTelemetryReport,
+  encodeBeaconEnvelope,
   encodeTelemetryReport,
+  generateSessionId,
   parseTelemetryEndpoint,
+  resolveTelemetryEndpoint,
   type FrameTimings,
   type TelemetryReport,
 } from "../src/telemetry-store.js";
@@ -63,13 +70,69 @@ const timings = (frameMs: number, bugMs = 4, chunkMs = 1, treeMs = 1, renderMs =
   frameMs, bugMs, chunkMs, treeMs, renderMs,
 });
 
-describe("parseTelemetryEndpoint", () => {
+const TEST_SESSION_ID = "0123456789abcdef0123456789abcdef";
+
+function parseEnvelope(raw: string): Map<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("EXPECTED_ENVELOPE_OBJECT");
+  }
+  return new Map(Object.entries(parsed));
+}
+
+describe("parseTelemetryEndpoint, resolveTelemetryEndpoint, and beacon envelope", () => {
   test("accepts valid http and https URLs and rejects invalid or non-http schemes", () => {
     expect(parseTelemetryEndpoint("https://corvis.example.com/telemetry")).toBe("https://corvis.example.com/telemetry");
     expect(parseTelemetryEndpoint("http://localhost:8080/ingest")).toBe("http://localhost:8080/ingest");
     expect(() => parseTelemetryEndpoint("not a url")).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
     expect(() => parseTelemetryEndpoint("javascript:alert(1)")).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
     expect(() => parseTelemetryEndpoint("ftp://files.example.com/log")).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
+  });
+
+  test("resolves default endpoint only for production origin and honors query overrides and off", () => {
+    expect(resolveTelemetryEndpoint(PRODUCTION_ORIGIN, null)).toBe(DEFAULT_TELEMETRY_ENDPOINT);
+    expect(resolveTelemetryEndpoint("http://localhost:5173", null)).toBeNull();
+    expect(resolveTelemetryEndpoint(PRODUCTION_ORIGIN, "off")).toBeNull();
+    expect(resolveTelemetryEndpoint("http://localhost:5173", "https://corvis.example.com/t")).toBe("https://corvis.example.com/t");
+    expect(() => resolveTelemetryEndpoint(PRODUCTION_ORIGIN, "not-a-url")).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
+  });
+
+  test("generates 32-char lowercase hex session IDs and bounds beacon envelope bytes", () => {
+    const a = generateSessionId(globalThis.crypto);
+    const b = generateSessionId(globalThis.crypto);
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(b).toMatch(/^[0-9a-f]{32}$/);
+    expect(a).not.toBe(b);
+
+    const store = new BrowserTelemetryStore(new MemoryStorage());
+    const tel = new Telemetry({
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => true,
+      url: `${PRODUCTION_ORIGIN}/`, userAgent: "Test/1", startedAtMs: 0,
+      wallClock: (): string => "2026-12-06T13:00:00.000Z",
+    });
+    for (let i = 0; i < FRAME_RING_SIZE; i++) {
+      tel.recordFrame(i * 20, timings(35.123456, 12.987654), makeSnap({ x: i + 0.123456, auto: true, driveMag: 0 }));
+    }
+    for (let i = 0; i < 25; i++) {
+      tel.recordError(3000 + i * 20, "window.error", "x".repeat(250), makeSnap());
+    }
+    const full = tel.buildReport(TelemetryReason.StuckButton, 4000, makeSnap());
+    const envRaw = encodeBeaconEnvelope(TEST_SESSION_ID, full);
+    expect(new TextEncoder().encode(envRaw).length).toBeLessThanOrEqual(BEACON_MAX_BYTES);
+    const rec = parseEnvelope(envRaw);
+    expect(rec.get("event_type")).toBe(TELEMETRY_EVENT_TYPE);
+    expect(rec.get("session_id")).toBe(TEST_SESSION_ID);
+    const decoded = decodeTelemetryReport(JSON.stringify(rec.get("payload")));
+    expect(decoded.reason).toBe(TelemetryReason.StuckButton);
+    expect(decoded.recentFrames.length).toBeLessThanOrEqual(40);
+    expect(decoded.events.length).toBeLessThanOrEqual(20);
+    expect(decoded.events[decoded.events.length - 1]?.message.length).toBe(160);
+
+    // Tight byte cap trims frames first and then events down to fit cleanly
+    const tightEnv = parseEnvelope(encodeBeaconEnvelope(TEST_SESSION_ID, full, 600));
+    const tightDecoded = decodeTelemetryReport(JSON.stringify(tightEnv.get("payload")));
+    expect(tightDecoded.recentFrames.length).toBe(0);
+    expect(tightDecoded.events.length).toBe(0);
   });
 });
 
@@ -81,6 +144,7 @@ describe("telemetry codec and BrowserTelemetryStore", () => {
     const beacons: { url: string; payload: string }[] = [];
     const tel = new Telemetry({
       store,
+      sessionId: TEST_SESSION_ID,
       endpoint: "https://corvis.example.com/telemetry",
       beacon: (url, payload): boolean => { beacons.push({ url, payload }); return true; },
       url: "https://centipede.austinwagner.org/",
@@ -103,7 +167,7 @@ describe("telemetry codec and BrowserTelemetryStore", () => {
   test("rejects malformed, wrong-schema, invalid-enum, invalid-type, and unknown-key payloads", () => {
     const store = new BrowserTelemetryStore(new MemoryStorage());
     const tel = new Telemetry({
-      store, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
       userAgent: "Test/1", startedAtMs: 0, wallClock: (): string => "2026-12-06T13:00:00.000Z",
     });
     tel.recordFrame(16, timings(40), makeSnap());
@@ -130,7 +194,7 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
   test("wraps frame and event rings chronologically and updates hudText", () => {
     const store = new BrowserTelemetryStore(new MemoryStorage());
     const tel = new Telemetry({
-      store, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
       userAgent: "Test/1", startedAtMs: 0, wallClock: (): string => "2026-12-06T13:00:00.000Z",
     });
     expect(tel.hudText()).toContain("| ok");
@@ -159,7 +223,7 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
       clear: (): void => { saved.length = 0; },
     };
     const tel = new Telemetry({
-      store, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
       userAgent: "Test/1", startedAtMs: 0, wallClock: (): string => "2026-12-06T13:00:00.000Z",
     });
     // Old spike > 50 ms that ages out of the 5s burst window
@@ -189,7 +253,7 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
       clear: (): void => { saved.length = 0; },
     };
     const tel = new Telemetry({
-      store, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => true, url: "https://centipede.austinwagner.org/",
       userAgent: "Test/1", startedAtMs: 0, wallClock: (): string => "2026-12-06T13:00:00.000Z",
     });
     // Driven with healthy movement resets anchor cleanly without firing stuck
@@ -224,6 +288,7 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
     const sent: string[] = [];
     const tel = new Telemetry({
       store,
+      sessionId: TEST_SESSION_ID,
       endpoint: "https://corvis.example.com/telemetry",
       beacon: (_url, payload): boolean => { sent.push(payload); return true; },
       url: "https://centipede.austinwagner.org/",
@@ -244,7 +309,10 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
     tel.onPagehide(500, snap);
     expect(store.load()?.reason).toBe(TelemetryReason.WebglContextLost);
     expect(sent).toHaveLength(4);
-    expect(decodeTelemetryReport(sent[3] ?? "").reason).toBe(TelemetryReason.Pagehide);
+    const pagehideEnv = parseEnvelope(sent[3] ?? "{}");
+    expect(pagehideEnv.get("event_type")).toBe(TELEMETRY_EVENT_TYPE);
+    expect(pagehideEnv.get("session_id")).toBe(TEST_SESSION_ID);
+    expect(decodeTelemetryReport(JSON.stringify(pagehideEnv.get("payload"))).reason).toBe(TelemetryReason.Pagehide);
 
     // Inspection handle works with default and explicit reasons, latestSaved, and clear
     const h = tel.handle(() => 600, () => snap);
@@ -256,7 +324,7 @@ describe("Telemetry ring buffers and automatic anomaly detection", () => {
 
     // Collector without endpoint does not send beacon on pagehide
     const noEnd = new Telemetry({
-      store, endpoint: null, beacon: (): boolean => { sent.push("unexpected"); return true; },
+      store, sessionId: TEST_SESSION_ID, endpoint: null, beacon: (): boolean => { sent.push("unexpected"); return true; },
       url: "https://centipede.austinwagner.org/", userAgent: "Test/1", startedAtMs: 0, wallClock: (): string => "2026-12-06T13:00:00.000Z",
     });
     noEnd.onPagehide(700, snap);
