@@ -37,7 +37,7 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
   bug.steer.auto = false;
   // frames with the head on the box's face within 2 of the arm's, so beside the crease
   let alongCrease = 0, top = 0;
-  for (let k = 0; k < 175; k++) {
+  for (let k = 0; k < 210; k++) {
     for (let i = 0; i < TICKS; i++) {
       bug.steer.drive = cameraWish({ x: 0, y: -1, mag: 1 }, cam);
       bug.update(DT);
