@@ -11,7 +11,7 @@ import {
   across, ankleInboard, ankleRise, footUp, hipOf, hipOn, keepUnfolded, legInside, legReach, placeTarsus, poseLeg, stanceUp, type LegPose,
 } from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
-import { holdContact, newContact, type CastHit, type Contact } from "./surface.js";
+import { SurfaceKind, holdContact, newContact, type CastHit, type Contact } from "./surface.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { fract, lerp, wrapHalf } from "./util.js";
@@ -524,12 +524,12 @@ export class Gait {
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
     this.keepReachable(leg, _swingHip, up, leg.foot);
-    if (up.y < 1 || this.body.nearRocks.length > 0) {
+    if (up.y < 1 || this.body.nearRocks.length > 0 || leg.contact.kind === SurfaceKind.Bark) {
       const stand = footUp(leg.contact, up, _stand);
       for (let tries = 0; tries < 4; tries++) {
         poseLeg(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial);
         if (!legInside(this.body, _swingHip, _trial.knee, _trial.ankle)) break;
-        leg.foot.addScaledVector(up, 0.08);
+        leg.foot.addScaledVector(up, 0.08 * BUG_SCALE);
         this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
         this.keepReachable(leg, _swingHip, up, leg.foot);
       }
