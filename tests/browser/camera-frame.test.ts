@@ -148,16 +148,16 @@ test("allows negative elevation to look up into the sky and up trees while keepi
 });
 
 test("bisects following arm reach continuously and eases both pull-in and release smoothly without single-frame snaps", () => {
-  let limit = Infinity;
+  let limit = Infinity, solid = false;
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
   const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, {
-    barkClearance: (p: THREE.Vector3): number => (p.z >= limit && p.z <= limit + 0.5 ? 0 : 10),
+    barkClearance: (p: THREE.Vector3): number => (p.z >= limit && (solid || p.z <= limit + 0.5) ? 0 : 10),
   });
   cam.az = 0; cam.el = 0; cam.dist = 10;
   const origin = new THREE.Vector3();
   cam.update(1 / 60, origin, cam.up);
   expect(camera.position.distanceTo(origin)).toBeCloseTo(10, 9);
-  // Bark intrudes at z = 4.13 (midway inside an ARM_STEP): bisection resolves ~4.13 and eases in at PULL_IN_RATE
+  // Thin bulge intrudes at z = 4.13 while camera stays in open air: bisects ~4.13 and eases in at PULL_IN_RATE
   limit = 4.13;
   const dtIn = 0.05;
   cam.update(dtIn, origin, cam.up);
@@ -169,8 +169,12 @@ test("bisects following arm reach continuously and eases both pull-in and releas
   limit = 1.0;
   cam.update(1 / 60, origin, cam.up);
   expect(camera.position.z).toBeGreaterThan(4);
+  // Solid trunk containing the eased camera position clamps immediately to bisected clear (~4.13) so it never sits in wood
+  limit = 4.13; solid = true;
+  cam.update(1 / 60, origin, cam.up);
+  expect(camera.position.z).toBeCloseTo(4.13, 2);
   // Bark clears: eases back out exponentially at REACH_EASE_RATE
-  limit = Infinity;
+  limit = Infinity; solid = false;
   const beforeOut = camera.position.z;
   const dtOut = 0.1;
   cam.update(dtOut, origin, cam.up);
