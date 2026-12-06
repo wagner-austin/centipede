@@ -1,4 +1,4 @@
-.PHONY: lint test mutation check _check-unbudgeted build lift-refresh trees-import
+.PHONY: hooks lint test mutation check _check-unbudgeted build lift-refresh trees-import
 
 # Coverage reuse is supplied only by the browser recipe, never by the caller's environment.
 unexport CENTIPEDE_NODE_COVERAGE
@@ -53,7 +53,11 @@ check:
 	python3 $(MCPS)/packages/maketools/scripts/run.py check-budget
 	@echo "=== ALL CHECKS PASSED ==="
 
-_check-unbudgeted: lint test
+# Install the tracked hooks directory so every clone enforces the main-only push gate (MCPs board task a9bfa92f).
+hooks:
+	git config core.hooksPath .githooks
+
+_check-unbudgeted: hooks lint test
 
 # The page and its bundle into dist/, for the phone.
 build:

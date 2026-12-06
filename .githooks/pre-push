@@ -1,0 +1,36 @@
+#!/bin/sh
+# Main-only push gate for centipede (MCPs board task a9bfa92f).
+#
+# Refuses any push that creates or moves a branch other than main, naming every
+# refused branch. Pushes to main, branch deletions (zero local sha), and fleet
+# staging refs (refs/heads/pushed-tests/<local-sha>-*) pass.
+#
+# Installed per clone via `make hooks` (`git config core.hooksPath .githooks`),
+# which `make check` runs first.
+
+set -eu
+
+ZERO="0000000000000000000000000000000000000000"
+REFUSED=""
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+    [ -z "${local_sha:-}" ] && continue
+    [ "$local_sha" = "$ZERO" ] && continue
+    case "$remote_ref" in
+        refs/heads/main)
+            continue
+            ;;
+        refs/heads/pushed-tests/"$local_sha"-*)
+            continue
+            ;;
+        refs/heads/*)
+            branch="${remote_ref#refs/heads/}"
+            REFUSED="${REFUSED:+$REFUSED, }$branch"
+            ;;
+    esac
+done
+
+if [ -n "$REFUSED" ]; then
+    echo "CENTIPEDE_PUSH_BRANCH_REFUSED: pushes may update only main; refused branch(es): $REFUSED" >&2
+    exit 1
+fi
