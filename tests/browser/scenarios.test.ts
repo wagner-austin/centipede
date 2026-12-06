@@ -112,7 +112,7 @@ describe("catching butterflies", () => {
     for (let k = 0; k < COMPANIONS + 1; k++) {
       placeAhead(g, 4, 0);
       g.stick.updatePosition(0, -1);
-      onFloor(3 / TEMPO);
+      onFloor(2 / TEMPO);
     }
     // the walk's premise: on the soil throughout
     expect(climbed).toBe(0);

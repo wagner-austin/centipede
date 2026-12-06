@@ -309,8 +309,8 @@ test("disposing a game releases held input and lets a new game receive native ke
   game = makeGame();
   game.renderer.domElement.tabIndex = 0;
   game.renderer.domElement.focus();
-  await userEvent.keyboard("[ArrowUp>][Space>]");
-  expect([...game.held.held].sort()).toEqual([" ", "arrowup"]);
+  await userEvent.keyboard("[ArrowUp>][ShiftLeft>]");
+  expect([...game.held.held].sort()).toEqual(["arrowup", "shift"]);
   expect(old.held.held.size).toBe(0);
   await page.viewport(840, 420);
   await expect.poll(() => game.camera.aspect).toBe(2);
