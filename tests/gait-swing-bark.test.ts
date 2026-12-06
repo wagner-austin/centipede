@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { Body } from "../src/body.js";
+import { BUG_SCALE } from "../src/dimensions.js";
 import { Gait, duty, stride } from "../src/gait.js";
 import { Ground } from "../src/ground.js";
 import { hipOf, legInside, poseLeg, type LegPose } from "../src/leg-pose.js";
@@ -90,7 +91,7 @@ describe("Gait steep-bark swing lift", () => {
     poseLeg(ridged.body, leg.i, hip, leg.foot, seg.ground, seg.ground, pose);
     expect(leg.foot.y).toBeCloseTo(plainLeg.foot.y, 6);
     expect(leg.foot.z).toBeCloseTo(plainLeg.foot.z, 6);
-    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08, 6);
+    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08 * BUG_SCALE, 6);
     expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
 });
