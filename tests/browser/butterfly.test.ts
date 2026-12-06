@@ -150,7 +150,9 @@ describe("a companion", () => {
   test("aborts a plate landing back to flight when another companion claims the plate or the approach times out", () => {
     const g = makeGame();
     const b0 = held(g.flock.companions[0], 0, g.flock.companions.length);
-    const b1 = held(g.flock.companions[1], 1, g.flock.companions.length);
+    const b1 = held(g.flock.wild[0], 0, g.flock.wild.length);
+    b1.tame();
+    g.flock.companions.push(b1);
     b0.state = Flight.Land; b0.plate = 4; b0.pos.set(0, 10, 0);
     b1.state = Flight.Perch; b1.plate = 4;
     b0.update(DT);
