@@ -177,8 +177,9 @@ function nonmonotoneScene(): CurlScene {
   const targets = held(aimed.antennae[0], 0, aimed.antennae.length).targets, socket = antennaSocket(headMat, -1);
   // Lavender2ebd CURL_INPUTS, independently evaluated against the expanded cylinder: translating
   // the old rock by(.03,.005) gives clear280, blocked512 and clear548. Runtime judges every probe.
-  const rocks: Obstacle[] = [{ kind: "rock", x: 0.2922757332009076, z: 2.426527122318075,
-    y: 0.09524556433761455, r: 0.001, env: new Float32Array(8).fill(0.41179215908050537) }];
+  const y0 = terrainHeight(0, 0);
+  const rocks: Obstacle[] = [{ kind: "rock", x: 0.2922757332009076 * BUG_SCALE, z: 2.426527122318075 * BUG_SCALE,
+    y: y0, r: 0.001, env: new Float32Array(8).fill((0.09524556433761455 + 0.41179215908050537 - y0) * BUG_SCALE) }];
   const feelers = new Feelers(FEELER_RATE, ANTENNA_REACH);
   const left: Settled = { chain: held(feelers.antennae[0], 0, feelers.antennae.length), aimed: targets, socket, length: antennaLength, radius: antennaRadius };
   const placed = new Body(ground, rocks, ORIGIN_START);

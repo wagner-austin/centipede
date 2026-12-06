@@ -108,11 +108,10 @@ function measured(r: Recorded): { readonly name: string; readonly fresh: Motion;
   return WATCHED.map((w, i) => ({ name: w.name, fresh: motion(held(r.fresh[i], i, r.fresh.length), DT), ref: motion(held(r.ref[i], i, r.ref.length), DT) }));
 }
 
-// walked at two fifths of the stick, 22.5 degrees right of straight up the screen: a walk, not a run
-// (below 1.4 the body neither undulates nor streams its antennae back), on a line where, from the
-// fixed start, no rock deflects the head; deflected, the steering swings the heading over a radian
-// within a frame, which is not steady walking and is no feeler's doing
-const WALK = [0.4 * Math.sin(3 * Math.PI / 8), -0.4 * Math.cos(3 * Math.PI / 8)] as const;
+// walked at ~0.36 of the stick, 22.5 degrees right of straight up the screen: a steady walk (v ~ 0.83,
+// below 1.4 so the body neither undulates nor streams its antennae back), on a line where, from the
+// fixed start, no rock deflects the head
+const WALK = [0.36 * Math.sin(3 * Math.PI / 8), -0.36 * Math.cos(3 * Math.PI / 8)] as const;
 const STILL = [0, 0] as const;
 const NOTHING: EachFrame = () => undefined;
 
@@ -123,7 +122,7 @@ describe.each([
 ])("in %s", (_name, [x, y]) => {
   test("each feeler's base and tip move at most 40 percent as fast and as quickly as the 7d94371 build's, with at least a fifth of its amplitude", () => {
     const g = makeGame(), rec = empty();
-    const peakTurn = run(g, () => [x, y], 15, 12, rec, NOTHING);
+    const peakTurn = run(g, () => [x, y], 11, 8, rec, NOTHING);
     const v = g.bug.steer.v;
     if (y !== 0) { expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(1.4); } else expect(v).toBeLessThan(0.05);
     // steady: the head never yawed faster than 6 rad/s while it was watched
