@@ -89,4 +89,19 @@ describe("top-of-tree stability, speed, and spawn reset", () => {
     expect(g.cam.el).toBeCloseTo(START.el, 6);
     expect(g.cam.dist).toBeCloseTo(START.dist, 6);
   });
+
+  test("when a hard constraint pushes the head backward, Centipede.step holds position without writing backward trail points", () => {
+    const g = makeGame();
+    const h = g.bug.trail.head;
+    // Place a rock whose clearance ring overlaps ahead of the head so constrain pushes np behind h
+    g.world.rocks.push({ kind: "rock", x: h.x, z: h.z + 0.3, y: h.y, r: 0.5, env: new Float32Array(8).fill(1) });
+    g.bug.body.findNearRocks();
+    g.bug.steer.auto = false;
+    g.bug.steer.v = 3;
+    g.bug.steer.drive = { x: 0, y: -1, mag: 1, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
+    const beforeX = h.x, beforeZ = h.z;
+    g.bug.update(1 / 60);
+    expect(g.bug.trail.head.x).toBe(beforeX);
+    expect(g.bug.trail.head.z).toBe(beforeZ);
+  });
 });
