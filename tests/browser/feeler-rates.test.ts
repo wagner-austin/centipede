@@ -108,11 +108,11 @@ function measured(r: Recorded): { readonly name: string; readonly fresh: Motion;
   return WATCHED.map((w, i) => ({ name: w.name, fresh: motion(held(r.fresh[i], i, r.fresh.length), DT), ref: motion(held(r.ref[i], i, r.ref.length), DT) }));
 }
 
-// walked at 0.19 of the stick along world heading 124 deg (southeast, away from the start tree and
-// rocks across the recorded stretch): a steady walk (v ~ 0.72, in (0.6, 1.4) so the body neither
-// undulates nor streams its antennae back)
+// walked at 0.3358 of the stick (0.19 past the 0.18 dead zone) along world heading 124 deg
+// (southeast, away from the start tree and rocks across the recorded stretch): a steady walk
+// (v ~ 0.72, in (0.6, 1.4) so the body neither undulates nor streams its antennae back)
 const WALK_ANGLE = (124 * Math.PI) / 180 - 2.8;
-const WALK = [0.19 * Math.sin(WALK_ANGLE), 0.19 * Math.cos(WALK_ANGLE)] as const;
+const WALK = [0.3358 * Math.sin(WALK_ANGLE), 0.3358 * Math.cos(WALK_ANGLE)] as const;
 const STILL = [0, 0] as const;
 const NOTHING: EachFrame = () => undefined;
 
