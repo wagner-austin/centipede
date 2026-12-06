@@ -1,8 +1,8 @@
 /**
  * How a leg is drawn, read back from the real instance matrices writeLegs writes on a real game's
  * centipede in Chromium: coxa from the body's side to the hip, femur hip to knee, tibia knee to
- * ankle, the four-bone tarsus bowed out from the ankle to the claw and lying on along the ground with
- * its tip curled up, and a joint at knee and ankle, each at its stated thickness, the claw tip and the
+ * ankle, the tarsus bowed out from the ankle to the claw and lying on along the ground with its tip
+ * curled up, drawn as seven bones that cut each of its three corners, and a joint at knee and ankle, each at its stated thickness, the claw tip and the
  * tarsus held off the ground even with the foot pressed into it; and the stretch counted for every leg
  * drawn.
  */
@@ -20,12 +20,13 @@ import { makeGame } from "./page.js";
 const DT = 1 / 60;
 const UP = new THREE.Vector3(0, 1, 0);
 // the drawing's stated proportions, per unit of the leg's scale: coxa, femur, tibia and joint
-// thicknesses, the tarsus's taper from 0.0075 by 0.0012 a bone, its bow out of 0.05 halfway down,
+// thicknesses, the tarsus's even taper from 0.0072 at its first bone to 0.0026 at its seventh, each
+// corner cut 0.3 of the way along the two bones that meet there, its bow out of 0.05 halfway down,
 // the claw tip's length (LEG.tip) laid 0.55 of the way along the ground then curled 0.03 up, kept
 // 0.008 and 0.028 off the ground, the coxa rooted 0.42 of the segment's half-width out, and the
 // tarsus's lower end 0.02 above the claw's foothold and 0.006 out beyond it (leg-pose.ts)
-const COXA = 0.02 * BUG_SCALE, FEMUR = 0.0115 * BUG_SCALE, TIBIA = 0.0095 * BUG_SCALE, KNEE = 0.0125 * BUG_SCALE, ANKLE = 0.0095 * BUG_SCALE;
-const TAPER0 = 0.0075 * BUG_SCALE, TAPER = 0.0012 * BUG_SCALE, BOW = 0.05 * BUG_SCALE, LAY = 0.55, CURL = 0.03 * BUG_SCALE, LIFT3 = 0.008 * BUG_SCALE, LIFT4 = 0.028 * BUG_SCALE, ROOT = 0.42;
+const COXA = 0.016 * BUG_SCALE, FEMUR = 0.0115 * BUG_SCALE, TIBIA = 0.0095 * BUG_SCALE, KNEE = 0.0125 * BUG_SCALE, ANKLE = 0.0095 * BUG_SCALE;
+const TAPER0 = 0.0072 * BUG_SCALE, TAPER1 = 0.0026 * BUG_SCALE, CUT = 0.3, BOW = 0.05 * BUG_SCALE, LAY = 0.55, CURL = 0.03 * BUG_SCALE, LIFT3 = 0.008 * BUG_SCALE, LIFT4 = 0.028 * BUG_SCALE, ROOT = 0.42;
 const CLAW_LIFT = 0.02 * BUG_SCALE, CLAW_OUT = 0.006 * BUG_SCALE;
 
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
@@ -87,11 +88,17 @@ function expectDrawn(g: Game): void {
     t3.y = Math.max(t3.y, ground(t3) + LIFT3);
     const t4 = foot.clone().addScaledVector(t.out, tip).addScaledVector(UP, CURL * ls);
     t4.y = Math.max(t4.y, ground(t4) + LIFT4);
-    const pts = [leg.ankle, t1, t.tipEnd, t3, t4];
+    // the drawn points: the ankle, each of the three corners replaced by a point CUT of the way back
+    // toward the joint before it and one CUT of the way on toward the joint after it, then the tip
+    const cut = (corner: THREE.Vector3, toward: THREE.Vector3): THREE.Vector3 => corner.clone().lerp(toward, CUT);
+    const pts = [
+      leg.ankle, cut(t1, leg.ankle), cut(t1, t.tipEnd), cut(t.tipEnd, t1), cut(t.tipEnd, t3), cut(t3, t.tipEnd), cut(t3, t4), t4,
+    ];
+    expect(pts.length).toBe(TARSUS_BONES + 1);
     for (let k = 0; k < TARSUS_BONES; k++) {
       const a = pts[k], b = pts[k + 1];
-      if (a === undefined || b === undefined) throw new Error("five tarsus points");
-      expectBone(model.tarsus, idx * TARSUS_BONES + k, a, b, (TAPER0 - TAPER * k) * ls);
+      if (a === undefined || b === undefined) throw new Error("eight tarsus points");
+      expectBone(model.tarsus, idx * TARSUS_BONES + k, a, b, (TAPER0 + ((TAPER1 - TAPER0) * k) / 6) * ls);
     }
     expectPoint(model.joints, idx * 2, leg.knee, KNEE * ls);
     expectPoint(model.joints, idx * 2 + 1, leg.ankle, ANKLE * ls);
