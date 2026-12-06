@@ -99,12 +99,87 @@ const _stack: number[] = [];
 const _c = new Float64Array(21), _g = new Float64Array(7);
 /** Child pieces kept from a split, sorted farthest-first so the nearest child is popped next. */
 const _childDist = [0, 0, 0, 0], _childOrder = [0, 1, 2, 3];
+/** Clipped piece polygon buffers (grown on demand, flat xyz triples) for seam-slab pruning. */
+let _polyA = new Float64Array(9), _polyB = new Float64Array(9);
+const _clipTri = new THREE.Triangle(), _slideOut = new THREE.Vector3();
 
 /** (x, y, z)'s height over the field: negative under it. */
 const over = <P>(f: PartReader<P>, x: number, y: number, z: number): number => y - f.read(x, z, 0).y;
 
 /** Point i of the piece in hand into v. */
 const point = (i: number, v: THREE.Vector3): THREE.Vector3 => v.fromArray(_c, i * 3);
+
+/** Clip the n-vertex polygon in src to sign * (y - (py + sx*(x - mx) + sz*(z - mz))) >= bound, writing dst. */
+function clipHalfSpace(
+  src: Float64Array, n: number, dst: Float64Array,
+  mx: number, mz: number, py: number, sx: number, sz: number, sign: number, bound: number,
+): number {
+  let out = 0;
+  const evalAt = (idx: number): number => {
+    const o = idx * 3;
+    const x = held(src[o], o, src.length), y = held(src[o + 1], o + 1, src.length), z = held(src[o + 2], o + 2, src.length);
+    return sign * (y - (py + sx * (x - mx) + sz * (z - mz))) - bound;
+  };
+  let prev = n - 1, prevVal = evalAt(prev);
+  for (let cur = 0; cur < n; cur++) {
+    const curVal = evalAt(cur);
+    if ((prevVal >= 0) !== (curVal >= 0)) {
+      const t = prevVal / (prevVal - curVal), po = prev * 3, co = cur * 3, oo = out * 3;
+      dst[oo] = held(src[po], po, src.length) + t * (held(src[co], co, src.length) - held(src[po], po, src.length));
+      dst[oo + 1] = held(src[po + 1], po + 1, src.length) + t * (held(src[co + 1], co + 1, src.length) - held(src[po + 1], po + 1, src.length));
+      dst[oo + 2] = held(src[po + 2], po + 2, src.length) + t * (held(src[co + 2], co + 2, src.length) - held(src[po + 2], po + 2, src.length));
+      out++;
+    }
+    if (curVal >= 0) {
+      const co = cur * 3, oo = out * 3;
+      dst[oo] = held(src[co], co, src.length);
+      dst[oo + 1] = held(src[co + 1], co + 1, src.length);
+      dst[oo + 2] = held(src[co + 2], co + 2, src.length);
+      out++;
+    }
+    prev = cur; prevVal = curVal;
+  }
+  return out;
+}
+
+/**
+ * Exact lower bound on the distance from _p to any seam point in the piece in hand, using the
+ * field parts just read by mayCross: every seam point satisfies e_k(q) >= -fall_k r^2 / 2 for each
+ * part k, and when one part covers the piece also e_0(q) <= rise_0 r^2 / 2. Clipping the piece to
+ * that O(r^2)-thick slab prunes pieces buried under the seam quadratically rather than at SEAM_TOLERANCE.
+ */
+function slabDist<P>(f: PartReader<P>, r: number): number {
+  const need = (3 + f.count + 1) * 3;
+  if (_polyA.length < need) { _polyA = new Float64Array(need); _polyB = new Float64Array(need); }
+  let src = _polyA, dst = _polyB, n = 3;
+  for (let i = 0; i < 9; i++) src[i] = held(_c[i], i, _c.length);
+  const halfR2 = 0.5 * r * r;
+  for (let k = 0; k < f.count; k++) {
+    const part = f.reading(k);
+    n = clipHalfSpace(src, n, dst, _mid.x, _mid.z, part.y, part.sx, part.sz, 1, -part.fall * halfR2);
+    if (n === 0) return Infinity;
+    const tmp = src; src = dst; dst = tmp;
+  }
+  if (f.count === 1) {
+    const part = f.reading(0);
+    n = clipHalfSpace(src, n, dst, _mid.x, _mid.z, part.y, part.sx, part.sz, -1, -part.rise * halfR2);
+    src = dst;
+  }
+  if (n < 3) {
+    _seg.start.fromArray(src, 0);
+    _seg.end.fromArray(src, (n - 1) * 3);
+    return _seg.closestPointToPoint(_p, true, _q).distanceTo(_p);
+  }
+  let best = Infinity;
+  _clipTri.a.fromArray(src, 0);
+  for (let i = 1; i + 1 < n; i++) {
+    _clipTri.b.fromArray(src, i * 3);
+    _clipTri.c.fromArray(src, (i + 1) * 3);
+    const d = _clipTri.closestPointToPoint(_p, _q).distanceTo(_p);
+    if (d < best) best = d;
+  }
+  return best;
+}
 
 /**
  * Whether the field may pass through the piece in hand, read over its reach r round its centre
@@ -178,7 +253,7 @@ function ontoField<P>(f: PartReader<P>, q: THREE.Vector3): number {
  */
 export function seamNearest<P>(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, px: number, py: number, pz: number, f: PartReader<P>, within: number, out: THREE.Vector3): number {
   _p.set(px, py, pz);
-  let best = within;
+  let best = within, found = false, slid = false;
   _stack.length = 0;
   _stack.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, over(f, a.x, a.y, a.z), over(f, b.x, b.y, b.z), over(f, c.x, c.y, c.z));
   while (_stack.length > 0) {
@@ -188,23 +263,32 @@ export function seamNearest<P>(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vect
     _stack.length = base;
     _tri.set(point(0, _tri.a), point(1, _tri.b), point(2, _tri.c));
     // no seam point of the piece is nearer than the piece
-    if (_tri.closestPointToPoint(_p, _q).distanceTo(_p) >= best - SEAM_GAP) continue;
+    const cut = found ? best - SEAM_GAP : best;
+    if (_tri.closestPointToPoint(_p, _q).distanceTo(_p) >= cut) continue;
     _tri.getMidpoint(_mid).toArray(_c, 18);
     const reach = Math.max(_mid.distanceTo(_tri.a), _mid.distanceTo(_tri.b), _mid.distanceTo(_tri.c));
     if (!mayCross(f, reach)) continue;
+    if (slabDist(f, reach) >= cut) continue;
     // where the field passes between two corners, or a corner and the centre, the seam point there
     for (const [i, j] of PAIRS) {
       // by their signs: a product of two heights some 1e-160 would round to 0
       if (Math.sign(held(_g[i], i, _g.length)) * Math.sign(held(_g[j], j, _g.length)) > 0) continue;
       _seg.set(point(i, _seg.start), point(j, _seg.end));
-      if (_seg.closestPointToPoint(_p, true, _q).distanceTo(_p) >= best - SEAM_GAP) continue;
+      if (_seg.closestPointToPoint(_p, true, _q).distanceTo(_p) >= (found ? best - SEAM_GAP : best)) continue;
       const d = between(f, i, j);
-      if (d < best) { best = d; out.copy(_q); }
+      if (d < best) { best = d; found = true; out.copy(_q); }
+    }
+    if (!slid && found) {
+      _slideOut.copy(out);
+      const d = slide(a, b, c, f, best, _slideOut);
+      if (d < best) { best = d; out.copy(_slideOut); }
+      slid = true;
     }
     if (reach <= SEAM_TOLERANCE) {
       // no wider than the tolerance, with the field passing within its bounds: its nearest point
       // answers, nearer than best by SEAM_GAP and no farther than any point of it the halving found
       best = _tri.closestPointToPoint(_p, _q).distanceTo(_p);
+      found = true;
       out.copy(_q);
       continue;
     }
@@ -213,11 +297,12 @@ export function seamNearest<P>(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vect
       _g[m] = over(f, held(_c[m * 3], m * 3, _c.length), held(_c[m * 3 + 1], m * 3 + 1, _c.length), held(_c[m * 3 + 2], m * 3 + 2, _c.length));
     }
     let kept = 0;
+    const childCut = found ? best - SEAM_GAP : best;
     for (let p = 0; p < PIECES.length; p++) {
       const piece = held(PIECES[p], p, PIECES.length);
       _tri.set(point(piece[0], _tri.a), point(piece[1], _tri.b), point(piece[2], _tri.c));
       const d = _tri.closestPointToPoint(_p, _q).distanceTo(_p);
-      if (d >= best - SEAM_GAP) continue;
+      if (d >= childCut) continue;
       // insert descending so the nearest piece sits on top of the stack and tightens best first
       let slot = kept++;
       for (; slot > 0; slot--) {

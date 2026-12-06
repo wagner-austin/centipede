@@ -37,8 +37,10 @@ export const START_CLEAR = 25;
 export const GRID_RES = 0.01;
 /** How far the contact grid reaches past the low bark (scan metres; 30 to 37 units at the scale drawn). */
 export const GRID_MARGIN = 0.5;
-/** The triangle hash's cube (scan metres; 6 to 7.3 units drawn): a signed distance is found within this. */
-export const HASH_CELL = 0.1;
+/** The triangle hash's cube (scan metres; 1.2 to 1.47 units drawn), keeping each cube to a handful of triangles. */
+export const HASH_CELL = 0.02;
+/** How far a signed-distance bark search reaches (scan metres; 6 to 7.3 units drawn). */
+export const WOOD_REACH = 0.1;
 
 /** The nearest wall to a point: where it is, the unit direction from it to the point, and how far. */
 export interface WallHit { x: number; z: number; nx: number; nz: number; dist: number }
@@ -152,12 +154,12 @@ export interface TreeShape {
 }
 
 /**
- * A hash cube index lies in [-HASH_BIAS, HASH_BIAS): 51.2 scan metres either way of the foot. A mesh
- * keeps a cube inside that (HASH_REACH), so every cube a search within HASH_CELL of it reads is in range.
+ * A hash cube index lies in [-HASH_BIAS, HASH_BIAS): 10.24 scan metres either way of the foot. A mesh
+ * keeps WOOD_REACH inside that (HASH_REACH), so every cube a search within WOOD_REACH of it reads is in range.
  */
 export const HASH_BIAS = 512;
-/** How far from its foot a scan's mesh may reach along each axis (scan metres): 51.1. */
-export const HASH_REACH = (HASH_BIAS - 1) * HASH_CELL;
+/** How far from its foot a scan's mesh may reach along each axis (scan metres): 10.14. */
+export const HASH_REACH = (HASH_BIAS - Math.ceil(WOOD_REACH / HASH_CELL)) * HASH_CELL;
 
 /**
  * A triangle hash cube's own key: its three indices, each offset into [0, 2 HASH_BIAS), as the digits

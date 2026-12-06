@@ -128,9 +128,9 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     t2.copy(_tipEnd);
     t3.copy(foot).addScaledVector(_out, tip * 0.55);
     t4.copy(foot).addScaledVector(_out, tip).addScaledVector(up, 0.03 * ls);
-    // the tip held out of the surface along the leg's up, measured as the foot is set (Body.over)
-    t3.addScaledVector(up, Math.max(0, 0.008 - body.over(t3, up, legReach(i))));
-    t4.addScaledVector(up, Math.max(0, 0.028 - body.over(t4, up, legReach(i))));
+    // the tip held out of the surface along the leg's up, measured as the foot is set (Body.liftOver)
+    t3.addScaledVector(up, body.liftOver(t3, up, legReach(i), 0.008));
+    t4.addScaledVector(up, body.liftOver(t4, up, legReach(i), 0.028));
     for (let k = 0; k < TARSUS_BONES; k++) {
       setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * ls);
     }

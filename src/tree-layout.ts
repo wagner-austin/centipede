@@ -13,10 +13,10 @@ import islandTree01 from "./assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "./assets/trees/island_tree_02.trunk.bin?inline";
 import { BODY_FRONT, startGap, type StartPose } from "./start.js";
 import { closeCut, dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
-import { barkNearest, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
-import type { FieldAtFoot } from "./bark-seam.js";
+import { barkColumnReach, barkNearest, barkSegmentClear, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
+import { SEAM_GAP, type FieldAtFoot } from "./bark-seam.js";
 import {
-  HASH_CELL, START_CLEAR, barkTop, buildScan, mayHoldWood, nearestWall, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
+  HASH_CELL, START_CLEAR, WOOD_REACH, barkTop, buildScan, mayHoldWood, nearestWall, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "./tree-shape.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
 import { held } from "./util.js";
@@ -51,8 +51,8 @@ const FROM_START = Array.from({ length: PER_SIDE }, (_, c) => c - START_CELL);
  * turned and scaled to the tree, lies within WOOD_SPAN HASH_CELLs of it along either world axis.
  */
 export const REACH_CELL = 50;
-/** A column's reach for the wood's grid, in scaled HASH_CELLs: 1.5 along both scan axes, turned. */
-export const WOOD_SPAN = 1.5 * Math.SQRT2;
+/** A column's reach for the wood's grid, in scaled scan metres: WOOD_REACH + 0.5 HASH_CELL along both scan axes, turned. */
+export const WOOD_SPAN = (WOOD_REACH + 0.5 * HASH_CELL) * Math.SQRT2;
 const REACH_N = WORLD_SIZE / REACH_CELL;
 /**
  * How much farther than the bark point found last a search reaches (units). That point went from the
@@ -101,6 +101,11 @@ export interface PlacedTree {
 
 /** A point reduced into a tree's frame. */
 interface Local { x: number; z: number }
+/** One cached 1-Lipschitz all-bark signed distance ball (exact=false means lower bound only: woodGap >= gap). */
+interface SignedBall { x: number; y: number; z: number; gap: number; exact: boolean }
+const SIGNED_BALLS = 32;
+/** Minimum |gap| to retain in the rotating ring (slot 0 always keeps the most recent hit). */
+const SIGNED_RING_MIN = 0.015;
 
 /**
  * The world's trees for a seed and a start. Each cell holds one, its scan alternating by cell and its
@@ -166,13 +171,15 @@ export class TreeLayout {
   private readonly lastBark = { x: Infinity, y: Infinity, z: Infinity };
   private readonly lastExposed = { x: Infinity, y: Infinity, z: Infinity };
   /**
-   * The last finite all-bark signed distance and where it was read: distance to a solid is
-   * 1-Lipschitz, so nearby queries within |gap| stay on its side without another triangle search.
+   * Recent finite all-bark signed distances (slot 0 always the latest hit; slots 1..31 a rotating
+   * ring of balls wider than SIGNED_RING_MIN): distance to a solid is 1-Lipschitz, so nearby queries
+   * across legs, feelers and substeps stay certified without another search.
    */
-  private readonly lastSigned = { x: 0, y: 0, z: 0, gap: NaN };
+  private readonly signedBalls: SignedBall[] = [];
+  private signedNext = 1;
   /**
    * The farthest woodNearest answers for, in units: each tree's triangle hash is searched no farther
-   * than HASH_CELL of its scan from the point (TreeShape's barkNearest), so a search that finds no
+   * than WOOD_REACH of its scan from the point (TreeShape's barkNearest), so a search that finds no
    * bark within this has found that none is so near. Infinity where there are no trees.
    */
   readonly woodReach: number;
@@ -183,13 +190,13 @@ export class TreeLayout {
    */
   constructor(trees: readonly PlacedTree[]) {
     this.trees = trees;
-    this.woodReach = Math.min(Infinity, ...trees.map(t => HASH_CELL * t.shape.k));
+    this.woodReach = Math.min(Infinity, ...trees.map(t => WOOD_REACH * t.shape.k));
     this.ground = Array.from({ length: REACH_N * REACH_N }, () => []);
     this.wood = Array.from({ length: REACH_N * REACH_N }, () => []);
     const plan = { x: NaN, z: NaN };
     for (const t of this.trees) {
       this.list(this.ground, t, t.x, t.z, t.shape.ground);
-      const c = t.shape.scan.columns, r = WOOD_SPAN * HASH_CELL * t.shape.k;
+      const c = t.shape.scan.columns, r = WOOD_SPAN * t.shape.k;
       for (let q = 0; q < c.length; q += 2) {
         const v = q + 1;
         planFromScan(t.shape, held(c[q], q, c.length), held(c[v], v, c.length), plan);
@@ -258,12 +265,43 @@ export class TreeLayout {
   }
 
   /**
-   * A 1-Lipschitz lower bound on woodGap(x, y, z) from the last all-bark search, or NaN before any
+   * A 1-Lipschitz lower bound on woodGap(x, y, z) from recent all-bark searches, or NaN before any
    * bark is found.
    */
   woodSignedLower(x: number, y: number, z: number): number {
-    const ls = this.lastSigned;
-    return ls.gap - Math.hypot(x - ls.x, y - ls.y, z - ls.z) - LAST_BARK_SLACK;
+    if (this.signedBalls.length === 0) return NaN;
+    let best = -Infinity;
+    for (const b of this.signedBalls) {
+      const cap = b.gap - LAST_BARK_SLACK;
+      if (cap <= best) continue;
+      const dx = x - b.x, dy = y - b.y, dz = z - b.z;
+      const low = cap - Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (low > best) best = low;
+    }
+    return best;
+  }
+
+  /**
+   * Whether the entire closed capsule of radius `gap` around segment [a, b] lies strictly outside
+   * every tree's wood: checks every tree's triangles overlapping the segment's AABB in one pass, then
+   * confirms the midpoint is outside wood.
+   */
+  woodSegmentClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number, gap: number): boolean {
+    const mx = 0.5 * (ax + bx), my = 0.5 * (ay + by), mz = 0.5 * (az + bz);
+    const dx = bx - ax, dy = by - ay, dz = bz - az, half = 0.5 * Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (this.woodSignedLower(mx, my, mz) >= gap + half || (gap + half <= this.woodReach && !this.mayHoldWood(mx, my, mz, gap + half))) return true;
+    const plan = Math.hypot(dx, dz), steps = Math.max(1, Math.ceil(plan / this.woodReach));
+    for (let s = 0; s < steps; s++) {
+      const t0 = s / steps, t1 = (s + 1) / steps;
+      const x0 = ax + dx * t0, y0 = ay + dy * t0, z0 = az + dz * t0;
+      const x1 = ax + dx * t1, y1 = ay + dy * t1, z1 = az + dz * t1;
+      const cx = 0.5 * (x0 + x1), cz = 0.5 * (z0 + z1);
+      for (const t of this.nearWood(cx, cz)) {
+        const p = this.toLocal(t, cx, cz), fx = cx - p.x, fz = cz - p.z;
+        if (!barkSegmentClear(t.shape, x0 - fx, y0 - t.y, z0 - fz, x1 - fx, y1 - t.y, z1 - fz, gap)) return false;
+      }
+    }
+    return !this.insideWood(mx, my, mz, 0);
   }
 
   /**
@@ -286,7 +324,17 @@ export class TreeLayout {
    * points, on the soil beside a trunk) is answered with no search.
    */
   insideWood(x: number, y: number, z: number, whisker: number): boolean {
-    return this.mayHoldWood(x, y, z, whisker) && this.woodGap(x, y, z) < whisker;
+    if (!this.mayHoldWood(x, y, z, whisker)) return false;
+    for (const b of this.signedBalls) {
+      const dx = x - b.x, dy = y - b.y, dz = z - b.z, d2 = dx * dx + dy * dy + dz * dz;
+      const outM = b.gap - whisker - LAST_BARK_SLACK;
+      if (outM >= 0 && d2 <= outM * outM) return false;
+      if (b.exact) {
+        const inM = whisker - b.gap - LAST_BARK_SLACK;
+        if (inM > 0 && d2 < inM * inM) return true;
+      }
+    }
+    return this.woodGapWithin(x, y, z, Math.abs(whisker)) < whisker;
   }
 
   /**
@@ -313,19 +361,58 @@ export class TreeLayout {
     return hit;
   }
 
+  /** Record a 1-Lipschitz signed-distance ball (slot 0 always the latest; slots 1..31 wide balls). */
+  private recordSigned(x: number, y: number, z: number, gap: number, exact: boolean): void {
+    const balls = this.signedBalls;
+    if (balls.length === 0) {
+      balls.push({ x, y, z, gap, exact });
+    } else {
+      const latest = held(balls[0], 0, balls.length);
+      latest.x = x; latest.y = y; latest.z = z; latest.gap = gap; latest.exact = exact;
+    }
+    if (Math.abs(gap) > SIGNED_RING_MIN) {
+      if (balls.length < SIGNED_BALLS) {
+        balls.push({ x, y, z, gap, exact });
+      } else {
+        const slot = held(balls[this.signedNext], this.signedNext, balls.length);
+        slot.x = x; slot.y = y; slot.z = z; slot.gap = gap; slot.exact = exact;
+        this.signedNext = this.signedNext + 1 < SIGNED_BALLS ? this.signedNext + 1 : 1;
+      }
+    }
+  }
+
   /**
-   * How far (x, y, z) is outside the bark, negative inside the wood. Where no near tree's bark is within
-   * HASH_CELL of it (woodNearest at its full reach), -Infinity deep in a tree's wood (deepInWood) and
-   * Infinity outside them all.
+   * How far (x, y, z) is outside the bark within `reach` (expanded per near tree to barkColumnReach
+   * so deepInWood stays exact), negative inside the wood; -Infinity deep in a tree's wood and Infinity
+   * outside them all.
    */
-  woodGap(x: number, y: number, z: number): number {
-    const gap = this.woodNearest(x, y, z, Infinity, null, this.bark).gap;
+  woodGapWithin(x: number, y: number, z: number, reach: number): number {
+    let need = reach;
+    const near = this.nearWood(x, z);
+    for (const t of near) {
+      const p = this.toLocal(t, x, z);
+      const col = barkColumnReach(t.shape, p.x, p.z);
+      if (col > need) need = col;
+    }
+    const gap = this.woodNearest(x, y, z, need, null, this.bark).gap;
     if (gap !== Infinity) return gap;
-    for (const t of this.nearWood(x, z)) {
+    for (const t of near) {
       const p = this.toLocal(t, x, z);
       if (deepInWood(t.shape, p.x, y - t.y, p.z)) return -Infinity;
     }
+    // Outside all wood with no bark within min(need, woodReach): valid 1-Lipschitz lower bound.
+    const cert = Math.min(need, this.woodReach);
+    if (cert > SIGNED_RING_MIN && Number.isFinite(cert)) this.recordSigned(x, y, z, cert, false);
     return Infinity;
+  }
+
+  /**
+   * How far (x, y, z) is outside the bark, negative inside the wood. Where no near tree's bark is within
+   * WOOD_REACH of it (woodNearest at its full reach), -Infinity deep in a tree's wood (deepInWood) and
+   * Infinity outside them all.
+   */
+  woodGap(x: number, y: number, z: number): number {
+    return this.woodGapWithin(x, y, z, Infinity);
   }
 
   /**
@@ -354,7 +441,9 @@ export class TreeLayout {
     hit.cubes = 0;
     hit.read = 0;
     hit.measured = 0;
-    const last = field === null ? this.lastBark : this.lastExposed, within = Math.min(reach, Math.hypot(x - last.x, y - last.y, z - last.z) + LAST_BARK_SLACK);
+    const last = field === null ? this.lastBark : this.lastExposed;
+    const slack = field === null ? LAST_BARK_SLACK : SEAM_GAP * 2;
+    const within = Math.min(reach, Math.hypot(x - last.x, y - last.y, z - last.z) + slack);
     for (const t of this.nearWood(x, z)) {
       const p = this.toLocal(t, x, z), under = field === null ? null : field.foot(x - p.x, t.y, z - p.z);
       const one = barkNearest(t.shape, p.x, y - t.y, p.z, within, under, this.one);
@@ -368,9 +457,7 @@ export class TreeLayout {
       hit.tri = one.tri; hit.fx = one.fx; hit.fy = one.fy; hit.fz = one.fz; hit.tree = t;
       last.x = hit.x; last.y = hit.y; last.z = hit.z;
     }
-    if (field === null && hit.gap !== Infinity) {
-      this.lastSigned.x = x; this.lastSigned.y = y; this.lastSigned.z = z; this.lastSigned.gap = hit.gap;
-    }
+    if (field === null && hit.gap !== Infinity) this.recordSigned(x, y, z, hit.gap, true);
     return hit;
   }
 }

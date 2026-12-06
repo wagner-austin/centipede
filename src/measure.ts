@@ -79,7 +79,8 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     const up = body.stance(i);
     for (const [lx, ly, lz] of bellyPoints(segWidth(i))) {
       _v.set(lx, ly, lz).applyMatrix4(body.segMat(i));
-      depth = Math.max(depth, -body.over(_v, up, BELLY_REACH));
+      // Body.over is negative only inside the ground, so points outside it never raise belly depth
+      if (g.inside(_v, 0)) depth = Math.max(depth, -body.over(_v, up, BELLY_REACH));
     }
   }
   s.maxBellyDepth = Math.max(s.maxBellyDepth, depth);

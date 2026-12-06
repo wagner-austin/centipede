@@ -8,7 +8,7 @@ import { seamNearest } from "./bark-seam.js";
 import type { PartReader } from "./height-parts.js";
 import { tableSlot } from "./int-table.js";
 import type { PlacedTree } from "./tree-layout.js";
-import { HASH_CELL, columnKey, fromScan, hashKey, toScan, type ScanModel, type TreeShape } from "./tree-shape.js";
+import { HASH_CELL, WOOD_REACH, columnKey, fromScan, hashKey, toScan, type ScanModel, type TreeShape } from "./tree-shape.js";
 import { held } from "./util.js";
 
 /**
@@ -41,6 +41,28 @@ export const newBarkHit = (): BarkHit => ({ gap: Infinity, x: NaN, y: NaN, z: Na
 
 /** The hash cube along one axis holding q (scan metres). */
 const cell = (q: number): number => Math.floor(q / HASH_CELL);
+
+/** How many fine hash cubes fit along one axis of a WOOD_REACH macro-cube. */
+const MACRO_RATIO = Math.max(1, Math.round(WOOD_REACH / HASH_CELL));
+const macroCell = (c: number): number => Math.floor(c / MACRO_RATIO);
+
+/** Occupied WOOD_REACH macro-cubes per scan, so wide-reach queries skip empty air in O(1). */
+const _macroCache = new WeakMap<ScanModel, Set<number>>();
+function macroOf(m: ScanModel): Set<number> {
+  const cached = _macroCache.get(m);
+  if (cached !== undefined) return cached;
+  const occupied = new Set<number>(), { keys } = m.hash;
+  const span = 2 * 512;
+  for (let s = 0; s < keys.length; s++) {
+    const key = held(keys[s], s, keys.length);
+    if (key === -1) continue;
+    const k = (key % span) - 512, rest = Math.floor(key / span);
+    const j = (rest % span) - 512, i = Math.floor(rest / span) - 512;
+    occupied.add(hashKey(macroCell(i), macroCell(j), macroCell(k)));
+  }
+  _macroCache.set(m, occupied);
+  return occupied;
+}
 
 /** How far q is along its axis from cube i of it, [i, i + 1) cubes: 0 inside it (scan metres). */
 const off = (q: number, i: number): number => Math.max(0, i * HASH_CELL - q, q - (i + 1) * HASH_CELL);
@@ -138,67 +160,93 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
   hit.cubes = 0;
   hit.read = 0;
   hit.measured = 0;
-  const m = s.scan, { u, v } = toScan(s, x, z, _uv), h = y / s.k, r = Math.min(reach / s.k, HASH_CELL);
+  const m = s.scan, { u, v } = toScan(s, x, z, _uv), h = y / s.k, r = Math.min(reach / s.k, WOOD_REACH);
   const [lu, lh, lv] = m.lo, [hu, hh, hv] = m.hi;
   if (u < lu - r || u > hu + r || h < lh - r || h > hh + r || v < lv - r || v > hv + r) return hit;
   // the nearest so far: how far, its side and how squarely the point faces it (-Infinity: none yet),
   // where it is and the way out, and its triangle and that triangle's face
   let best = r, side = NaN, square = -Infinity, bu = NaN, bh = NaN, bv = NaN, ou = NaN, oh = NaN, ov = NaN;
   let tri = -1, wu = NaN, wh = NaN, wv = NaN;
-  let cubes = 0;
-  for (let i = cell(u - r); i <= cell(u + r); i++) for (let j = cell(h - r); j <= cell(h + r); j++) for (let k = cell(v - r); k <= cell(v + r); k++) {
-    const found = tableSlot(m.hash, hashKey(i, j, k));
-    hit.cubes++;
-    if (found === -1) continue;
-    const du = off(u, i), dh = off(h, j), dv = off(v, k), d = Math.sqrt(du * du + dh * dh + dv * dv);
-    // kept in order of distance, nearest first: each farther cube before it moves up one place
-    let slot = cubes++;
-    for (; slot > 0; slot--) {
-      const prev = slot - 1, far = held(_cubeDist[prev], prev, _cubeDist.length);
-      if (d >= far) break;
-      _cubeDist[slot] = far; _cubeSlot[slot] = held(_cubeSlot[prev], prev, _cubeSlot.length);
-    }
-    _cubeDist[slot] = d; _cubeSlot[slot] = found;
-  }
   const { start, end, items } = m.hash;
   for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
   _touchedCount = 0;
   if (_seen.length < m.spheres.length / 4) _seen = new Uint8Array(m.spheres.length / 4);
-  for (let c = 0; c < cubes; c++) {
-    if (held(_cubeDist[c], c, _cubeDist.length) > best) break;
-    const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = held(end[cube], cube, end.length);
-    hit.read++;
-    // Without a field, a triangle gives the same answer in every cube. Keep its first encounter;
-    // a later encounter cannot improve a nearer bound or an equal-distance, equal-facing tie.
-    // Field seams depend on the current search bound and must still be evaluated at each encounter.
-    // A bounding sphere farther off than the nearest found cannot offer a nearer point.
-    for (let n = held(start[cube], cube, start.length); n < last; n++) {
-      const t = held(items[n], n, items.length);
-      if (under === null) {
+  const i0 = cell(u), j0 = cell(h), k0 = cell(v);
+  const ilo = cell(u - r), ihi = cell(u + r), jlo = cell(h - r), jhi = cell(h + r), klo = cell(v - r), khi = cell(v + r);
+  const maxShell = Math.max(i0 - ilo, ihi - i0, j0 - jlo, jhi - j0, k0 - klo, khi - k0);
+  // search outward shell by shell so nearby queries never look up far cubes past the nearest triangle found
+  for (let shell = 0; shell <= maxShell; shell++) {
+    let cubes = 0;
+    if (shell === 0) {
+      const found = tableSlot(m.hash, hashKey(i0, j0, k0));
+      hit.cubes++;
+      if (found !== -1) { _cubeDist[0] = 0; _cubeSlot[0] = found; cubes = 1; }
+    } else {
+      const floor = Math.min(off(u, i0 - shell), off(u, i0 + shell), off(h, j0 - shell), off(h, j0 + shell), off(v, k0 - shell), off(v, k0 + shell));
+      if (floor > best) break;
+      const macro = macroOf(m);
+      const si0 = Math.max(ilo, i0 - shell), si1 = Math.min(ihi, i0 + shell);
+      const sj0 = Math.max(jlo, j0 - shell), sj1 = Math.min(jhi, j0 + shell);
+      const sk0 = Math.max(klo, k0 - shell), sk1 = Math.min(khi, k0 + shell);
+      for (let mi = macroCell(si0); mi <= macroCell(si1); mi++) {
+        for (let mj = macroCell(sj0); mj <= macroCell(sj1); mj++) {
+          for (let mk = macroCell(sk0); mk <= macroCell(sk1); mk++) {
+            if (!macro.has(hashKey(mi, mj, mk))) continue;
+            const fi0 = Math.max(si0, mi * MACRO_RATIO), fi1 = Math.min(si1, (mi + 1) * MACRO_RATIO - 1);
+            const fj0 = Math.max(sj0, mj * MACRO_RATIO), fj1 = Math.min(sj1, (mj + 1) * MACRO_RATIO - 1);
+            const fk0 = Math.max(sk0, mk * MACRO_RATIO), fk1 = Math.min(sk1, (mk + 1) * MACRO_RATIO - 1);
+            for (let i = fi0; i <= fi1; i++) for (let j = fj0; j <= fj1; j++) for (let k = fk0; k <= fk1; k++) {
+              if (Math.max(Math.abs(i - i0), Math.abs(j - j0), Math.abs(k - k0)) !== shell) continue;
+              const du = off(u, i), dh = off(h, j), dv = off(v, k), d = Math.sqrt(du * du + dh * dh + dv * dv);
+              if (d > best) continue;
+              const found = tableSlot(m.hash, hashKey(i, j, k));
+              hit.cubes++;
+              if (found === -1) continue;
+              let slot = cubes++;
+              for (; slot > 0; slot--) {
+                const prev = slot - 1, far = held(_cubeDist[prev], prev, _cubeDist.length);
+                if (d >= far) break;
+                _cubeDist[slot] = far; _cubeSlot[slot] = held(_cubeSlot[prev], prev, _cubeSlot.length);
+              }
+              _cubeDist[slot] = d; _cubeSlot[slot] = found;
+            }
+          }
+        }
+      }
+    }
+    for (let c = 0; c < cubes; c++) {
+      if (held(_cubeDist[c], c, _cubeDist.length) > best) break;
+      const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = held(end[cube], cube, end.length);
+      hit.read++;
+      // A triangle gives its best answer on its first (nearest-cube) encounter because best only
+      // tightens monotonically and seamNearest searches the whole triangle; skip later cube duplicates.
+      // A bounding sphere farther off than the nearest found cannot offer a nearer point.
+      for (let n = held(start[cube], cube, start.length); n < last; n++) {
+        const t = held(items[n], n, items.length);
         if (_seen[t] === 1) continue;
         _seen[t] = 1;
         _touched[_touchedCount++] = t;
-      }
-      _sphere.fromArray(m.spheres, t * 4);
-      const sx = u - _sphere.x, sy = h - _sphere.y, sz = v - _sphere.z;
-      if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best) continue;
-      closest(m, t, u, h, v);
-      hit.measured++;
-      const distance = _q.distanceTo(_from);
-      if (distance > best) continue;
-      // under a field, only what stands over it is bark the point may find, its seam included
-      const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
-      if (d > best) continue;
-      const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
-      // how squarely the point faces it, times d: the triangles it is weighed against are as near
-      _face.fromArray(m.normals, t * 3);
-      const fu = _face.x, fh = _face.y, fv = _face.z, facing = dx * fu + dy * fh + dz * fv;
-      if (d < best || Math.abs(facing) > square) {
-        best = d; side = facing < 0 ? -1 : 1; square = Math.abs(facing); bu = _q.x; bh = _q.y; bv = _q.z;
-        tri = t; wu = fu; wh = fh; wv = fv;
-        // the way out: from the bark point toward the point, turned back where the point is inside, or
-        // the face's own where the point is on the bark
-        if (d > 0) { ou = (side * dx) / d; oh = (side * dy) / d; ov = (side * dz) / d; } else { ou = fu; oh = fh; ov = fv; }
+        _sphere.fromArray(m.spheres, t * 4);
+        const sx = u - _sphere.x, sy = h - _sphere.y, sz = v - _sphere.z;
+        if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best) continue;
+        closest(m, t, u, h, v);
+        hit.measured++;
+        const distance = _q.distanceTo(_from);
+        if (distance > best) continue;
+        // under a field, only what stands over it is bark the point may find, its seam included
+        const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
+        if (d > best) continue;
+        const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
+        // how squarely the point faces it, times d: the triangles it is weighed against are as near
+        _face.fromArray(m.normals, t * 3);
+        const fu = _face.x, fh = _face.y, fv = _face.z, facing = dx * fu + dy * fh + dz * fv;
+        if (d < best || Math.abs(facing) > square) {
+          best = d; side = facing < 0 ? -1 : 1; square = Math.abs(facing); bu = _q.x; bh = _q.y; bv = _q.z;
+          tri = t; wu = fu; wh = fh; wv = fv;
+          // the way out: from the bark point toward the point, turned back where the point is inside, or
+          // the face's own where the point is on the bark
+          if (d > 0) { ou = (side * dx) / d; oh = (side * dy) / d; ov = (side * dz) / d; } else { ou = fu; oh = fh; ov = fv; }
+        }
       }
     }
   }
@@ -216,9 +264,117 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
 }
 
 const _bark = newBarkHit();
+const _segA = new THREE.Vector3(), _segB = new THREE.Vector3(), _segRay = new THREE.Ray(), _segHit = new THREE.Vector3();
+const _uvB = { u: NaN, v: NaN };
+
+/** Squared distance between segment [a, b] and non-degenerate triangle edge [c, d] (Ericson 5.1.9). */
+function segSegDistSq(
+  ax: number, ay: number, az: number, bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number, dx: number, dy: number, dz: number,
+): number {
+  const ux = bx - ax, uy = by - ay, uz = bz - az;
+  const vx = dx - cx, vy = dy - cy, vz = dz - cz;
+  const wx = ax - cx, wy = ay - cy, wz = az - cz;
+  const a = ux * ux + uy * uy + uz * uz;
+  const e = vx * vx + vy * vy + vz * vz;
+  const f = vx * wx + vy * wy + vz * wz;
+  let s = 0, t = 0;
+  if (a <= 1e-24) {
+    t = Math.max(0, Math.min(1, f / e));
+  } else {
+    const c = ux * wx + uy * wy + uz * wz;
+    const b = ux * vx + uy * vy + uz * vz;
+    const denom = a * e - b * b;
+    s = denom > 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+    t = (b * s + f) / e;
+    if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); }
+    else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
+  }
+  const rx = wx + ux * s - vx * t, ry = wy + uy * s - vy * t, rz = wz + uz * s - vz * t;
+  return rx * rx + ry * ry + rz * rz;
+}
+
+/** Whether segment [a, b] in scan coordinates comes strictly within sqrt(r2) of triangle t. */
+function segTriCloserThan(m: ScanModel, t: number, a: THREE.Vector3, b: THREE.Vector3, len2: number, r2: number): boolean {
+  _tri.a.fromArray(m.corners, t * 9);
+  _tri.b.fromArray(m.corners, t * 9 + 3);
+  _tri.c.fromArray(m.corners, t * 9 + 6);
+  if (_tri.closestPointToPoint(a, _q).distanceToSquared(a) < r2) return true;
+  if (_tri.closestPointToPoint(b, _q).distanceToSquared(b) < r2) return true;
+  if (len2 > 1e-24) {
+    _segRay.origin.copy(a);
+    _segRay.direction.subVectors(b, a);
+    if (_segRay.intersectTriangle(_tri.a, _tri.b, _tri.c, false, _segHit) !== null) {
+      const u = _segHit.sub(a).dot(_segRay.direction) / len2;
+      if (u >= 0 && u <= 1) return true;
+    }
+  }
+  if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.a.x, _tri.a.y, _tri.a.z, _tri.b.x, _tri.b.y, _tri.b.z) < r2) return true;
+  if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.b.x, _tri.b.y, _tri.b.z, _tri.c.x, _tri.c.y, _tri.c.z) < r2) return true;
+  return segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.c.x, _tri.c.y, _tri.c.z, _tri.a.x, _tri.a.y, _tri.a.z) < r2;
+}
 
 /**
- * Whether (x, y, z), units from the foot (y above it), with no bark within HASH_CELL of it, is in the
+ * Whether every triangle of tree s stands at least `gap` (units) away from segment [a, b], given in
+ * units from the tree's foot. Checks every hash cube overlapped by the capsule's bounding box in one
+ * pass, deduplicating shared triangles and pre-rejecting by each triangle's bounding sphere.
+ */
+export function barkSegmentClear(
+  s: TreeShape, ax: number, ay: number, az: number, bx: number, by: number, bz: number, gap: number,
+): boolean {
+  const m = s.scan, r = gap / s.k, r2 = r * r;
+  const ua = toScan(s, ax, az, _uv), ub = toScan(s, bx, bz, _uvB);
+  const ha = ay / s.k, hb = by / s.k;
+  const minU = Math.min(ua.u, ub.u) - r, maxU = Math.max(ua.u, ub.u) + r;
+  const minH = Math.min(ha, hb) - r, maxH = Math.max(ha, hb) + r;
+  const minV = Math.min(ua.v, ub.v) - r, maxV = Math.max(ua.v, ub.v) + r;
+  const [lu, lh, lv] = m.lo, [hu, hh, hv] = m.hi;
+  if (maxU < lu || minU > hu || maxH < lh || minH > hh || maxV < lv || minV > hv) return true;
+  _segA.set(ua.u, ha, ua.v);
+  _segB.set(ub.u, hb, ub.v);
+  const du = ub.u - ua.u, dh = hb - ha, dv = ub.v - ua.v, len2 = du * du + dh * dh + dv * dv;
+  const { start, end, items } = m.hash;
+  for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
+  _touchedCount = 0;
+  if (_seen.length < m.spheres.length / 4) _seen = new Uint8Array(m.spheres.length / 4);
+  const ilo = cell(Math.max(minU, lu)), ihi = cell(Math.min(maxU, hu));
+  const jlo = cell(Math.max(minH, lh)), jhi = cell(Math.min(maxH, hh));
+  const klo = cell(Math.max(minV, lv)), khi = cell(Math.min(maxV, hv));
+  for (let i = ilo; i <= ihi; i++) for (let j = jlo; j <= jhi; j++) for (let k = klo; k <= khi; k++) {
+    const slot = tableSlot(m.hash, hashKey(i, j, k));
+    if (slot === -1) continue;
+    const last = held(end[slot], slot, end.length);
+    for (let n = held(start[slot], slot, start.length); n < last; n++) {
+      const t = held(items[n], n, items.length);
+      if (_seen[t] === 1) continue;
+      _seen[t] = 1;
+      _touched[_touchedCount++] = t;
+      _sphere.fromArray(m.spheres, t * 4);
+      const proj = len2 > 1e-24
+        ? Math.max(0, Math.min(1, ((_sphere.x - ua.u) * du + (_sphere.y - ha) * dh + (_sphere.z - ua.v) * dv) / len2))
+        : 0;
+      const sx = ua.u + du * proj - _sphere.x, sy = ha + dh * proj - _sphere.y, sz = ua.v + dv * proj - _sphere.z;
+      const lim = _sphere.w + r;
+      if (sx * sx + sy * sy + sz * sz >= lim * lim) continue;
+      if (segTriCloserThan(m, t, _segA, _segB, len2, r2)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Distance (units) from (x, z) to the centre line of its HASH_CELL column in tree s, plus float32
+ * slack: when no bark lies within this distance, the horizontal segment to the column's centre line
+ * crosses no bark and deepInWood gives the point's exact side.
+ */
+export function barkColumnReach(s: TreeShape, x: number, z: number): number {
+  const { u, v } = toScan(s, x, z, _uv);
+  const du = u - (cell(u) + 0.5) * HASH_CELL, dv = v - (cell(v) + 0.5) * HASH_CELL;
+  return (Math.sqrt(du * du + dv * dv) + 1e-6) * s.k;
+}
+
+/**
+ * Whether (x, y, z), units from the foot (y above it), with no bark within barkColumnReach of it, is in the
  * wood: whether an odd number of its column's crossings (ScanModel.crossings) lie above it. No bark
  * comes within HASH_CELL of the point, and its column's middle line (a float32, some 1e-9 m off the
  * true middle) passes within HASH_CELL / sqrt 2 of it, so the stretch between them crosses no bark and

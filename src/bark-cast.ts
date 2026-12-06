@@ -40,6 +40,10 @@ const _scan = new THREE.Ray(), _a = new THREE.Vector3(), _b = new THREE.Vector3(
  */
 const _asked: PlacedTree[] = [], _footX: number[] = [], _footZ: number[] = [];
 const _range = { lo: 0, hi: 0 };
+/** Reused triangle marks so a ray crossing adjacent cubes intersects each triangle at most once. */
+let _castSeen = new Uint8Array(0);
+const _castTouched: number[] = [];
+let _castTouchedCount = 0;
 
 /** Whether tree's twin with its foot at (x, z) is among those asked: its own feet lie WORLD_SIZE apart. */
 function asked(tree: PlacedTree, x: number, z: number): boolean {
@@ -110,12 +114,18 @@ function treeEntry(s: TreeShape, ox: number, oy: number, oz: number, d: THREE.Ve
   const di = across(sd.x), dj = across(sd.y), dk = across(sd.z), len2 = sd.lengthSq(), hi = range.hi;
   let best = Infinity, tri = -1;
   const { start, end, items } = m.hash;
+  for (let q = 0; q < _castTouchedCount; q++) _castSeen[held(_castTouched[q], q, _castTouched.length)] = 0;
+  _castTouchedCount = 0;
+  if (_castSeen.length < m.spheres.length / 4) _castSeen = new Uint8Array(m.spheres.length / 4);
   for (;;) {
     const leave = Math.min(ti, tj, tk), slot = tableSlot(m.hash, hashKey(i, j, k));
     out.cubes++;
     if (slot !== -1) {
       for (let n = held(start[slot], slot, start.length); n < held(end[slot], slot, end.length); n++) {
         const t = held(items[n], n, items.length);
+        if (_castSeen[t] === 1) continue;
+        _castSeen[t] = 1;
+        _castTouched[_castTouchedCount++] = t;
         _a.fromArray(m.corners, t * 9);
         _b.fromArray(m.corners, t * 9 + 3);
         _c.fromArray(m.corners, t * 9 + 6);

@@ -409,7 +409,7 @@ export class Gait {
     const up = this.body.stance(i);
     hipOf(this.body, i, leg.side, _hip);
     // held at least 0.03 out from the surface along the leg's up
-    _target.addScaledVector(up, Math.max(0, 0.03 - this.body.over(_target, up, legReach(i))));
+    _target.addScaledVector(up, this.body.liftOver(_target, up, legReach(i), 0.03));
     leg.foot.lerp(_target, Math.min(1, dt * 9));
     // while the body swings up the foot trails it; never let it trail past what the leg can reach
     this.keepReachable(leg, _hip, up, leg.foot);
@@ -434,9 +434,10 @@ export class Gait {
    */
   private stepClearance(leg: Leg, target: THREE.Vector3, up: THREE.Vector3): number {
     let m = 0;
+    const reach = legReach(leg.i);
     for (let k = 1; k < 5; k++) {
       _d.lerpVectors(leg.lift, target, k / 5);
-      m = Math.max(m, 0.01 - this.body.over(_d, up, legReach(leg.i)));
+      m = Math.max(m, this.body.liftOver(_d, up, reach, 0.01));
     }
     return m;
   }
@@ -535,14 +536,24 @@ export class Gait {
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
     const rise = (swingH * legScale(leg.i) + clear) * arc;
     // lifted along the leg's up, from no lower than standing on the surface
-    leg.foot.addScaledVector(up, Math.max(0, FOOT_LIFT - this.body.over(leg.foot, up, reach)) + rise);
+    leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT) + rise);
     // the reach is judged at the lifted height: the foot held out from the hip no nearer than folds the
     // leg tighter than a landing may (keepUnfolded), then within its reach along the ground, then kept
     // off whatever either moved it over, and last within its reach however high that holds it
     keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, _target, footUp(leg.contact, up, _stand), FOLD_LAND);
     this.pullIn(leg, leg.foot, 1);
-    leg.foot.addScaledVector(up, Math.max(0, FOOT_LIFT + rise * 0.5 - this.body.over(leg.foot, up, reach)));
+    leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
     this.keepReachable(leg, _swingHip, up, leg.foot);
+    if (up.y < 1) {
+      const stand = footUp(leg.contact, up, _stand);
+      for (let tries = 0; tries < 4; tries++) {
+        poseLeg(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial);
+        if (!legInside(this.body, _swingHip, _trial.knee, _trial.ankle)) break;
+        leg.foot.addScaledVector(up, 0.08);
+        this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
+        this.keepReachable(leg, _swingHip, up, leg.foot);
+      }
+    }
   }
 }

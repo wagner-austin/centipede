@@ -188,6 +188,25 @@ export class Body {
     return hit === null ? Infinity : hit.t - back;
   }
 
+  /**
+   * How far p must rise along up to stand at least `need` clear of the ground, identical to
+   * Math.max(0, need - this.over(p, up, rise)): outside the ground any surface farther than `need`
+   * leaves zero lift, so the ray only casts to min(rise, need).
+   */
+  liftOver(p: THREE.Vector3, up: THREE.Vector3, rise: number, need: number): number {
+    const ground = this.ground;
+    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise)) {
+      const h = p.y - ground.stones.surface(p.x, p.z);
+      return h > rise ? 0 : Math.max(0, need - h);
+    }
+    if (ground.inside(p, 0)) return Math.max(0, need - this.over(p, up, rise));
+    const ray = this.ray;
+    ray.origin.copy(p);
+    ray.direction.copy(up).negate();
+    const hit = this.surface.cast(ray, Math.min(rise, need), this.height);
+    return hit === null ? 0 : Math.max(0, need - hit.t);
+  }
+
   /** Whether p is under the soil, a stone, walkable bark or a nearby boulder's top (within a whisker), or in the wood. */
   under(p: THREE.Vector3): boolean {
     if (this.ground.inside(p, 0.006)) return true;

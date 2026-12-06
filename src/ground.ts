@@ -49,6 +49,6 @@ export class Ground {
   barkClearance(p: THREE.Vector3): number {
     const rise = this.trees.rise(p.x, p.z);
     const overRoot = rise > 0 ? p.y - terrainHeight(p.x, p.z) - rise : Infinity;
-    return Math.min(overRoot, this.trees.woodGap(p.x, p.y, p.z));
+    return Math.min(overRoot, this.trees.woodGapWithin(p.x, p.y, p.z, 1));
   }
 }

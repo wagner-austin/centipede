@@ -19,15 +19,15 @@ import { TreeField } from "./tree-field.js";
 import { SCANS, TreeLayout, placeTrees } from "./tree-layout.js";
 import { seededRandom } from "./world/random.js";
 
-export const FOG_DENSITY = 0.012;      // light haze: about 6% at 20 m and 30% at 50 m
+export const FOG_DENSITY = 0.008;      // light daylight haze: about 2.5% at 20 m and 15% at 50 m
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
 /**
  * Daylight forest-clearing sky palette shared by the visible sky dome, atmospheric distance haze
  * and baked reflection environment so specular highlights match the visible sky.
  */
 export const SKY = {
-  zenith: 0x4f7fb4,
-  horizon: 0xc9c4b6,
+  zenith: 0x2b6bc4,
+  horizon: 0xa8cbe8,
   ground: 0x4a3a2a,
   sun: 0xfff1d0,
   sunDirection: new THREE.Vector3(4.5, 7, 3.5).normalize(),
@@ -136,8 +136,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.background = fogColor;
   // exponential haze: almost clear around the centipede, a soft fade over tens of metres
   scene.fog = new THREE.FogExp2(fogColor, FOG_DENSITY);
-  // sky: sunlit horizon haze rising to a daylight blue zenith with a warm solar glow, drawn behind
-  // everything without depth clipping so the skybox stays visible when looking out or up a trunk
+  // sky: sunlit sky-blue horizon rising to a deep daylight blue zenith with procedural daylight
+  // clouds and a warm solar glow; standard clip coordinates keep it inside [near, far] on every GPU
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     uniforms: {
@@ -149,11 +149,18 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
     },
     vertexShader: "varying vec3 vDir; void main() {"
       + " vDir = normalize(position);"
-      + " vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }",
+      + " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: "uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir; varying vec3 vDir;"
       + " void main() { vec3 d = normalize(vDir); float h = d.y;"
-      + " vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.55)) : mix(horizon, ground, pow(-h, 0.45));"
+      + " vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.5)) : mix(horizon, ground, pow(-h, 0.45));"
+      + " float cloudBand = smoothstep(0.03, 0.16, h) * smoothstep(0.95, 0.52, h);"
+      + " vec2 cuv = d.xz / (max(h, 0.05) + 0.22);"
+      + " float c1 = sin(cuv.x * 1.4 + sin(cuv.y * 1.1)) * cos(cuv.y * 1.3 - cos(cuv.x * 0.9));"
+      + " float c2 = sin(cuv.x * 2.9 - cuv.y * 2.3) * 0.35;"
+      + " float clouds = smoothstep(0.18, 0.78, c1 * 0.65 + c2 + 0.25) * cloudBand;"
       + " float sunDot = max(dot(d, sunDir), 0.0);"
+      + " vec3 cloudCol = mix(vec3(0.92, 0.95, 1.0), sunColor, 0.25 * pow(sunDot, 3.0));"
+      + " sky = mix(sky, cloudCol, clouds * 0.72);"
       + " sky += sunColor * (0.28 * pow(sunDot, 12.0) + 0.95 * smoothstep(0.9965, 0.9992, sunDot));"
       + " gl_FragColor = vec4(sky, 1.0);\n"
       + " #include <tonemapping_fragment>\n"

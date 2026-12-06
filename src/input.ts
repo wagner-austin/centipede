@@ -47,15 +47,16 @@ export function screenPush(stick: AnalogJoystick, keys: HeldKeys): Push | null {
   return mag > 0 ? { x: stick.x, y: stick.y, mag } : null;
 }
 
-/** The camera a push is made in: its frame's up and its level way ahead, unit world vectors (OrbitCam). */
+/** The camera a push is made in: its outward arm and screen-up direction, unit world vectors (OrbitCam). */
 export interface PushCamera {
-  readonly up: THREE.Vector3;
-  ahead(out: THREE.Vector3): THREE.Vector3;
+  arm(out: THREE.Vector3): THREE.Vector3;
+  screenUp(out: THREE.Vector3): THREE.Vector3;
 }
 
 /**
  * The steering's wish for a screen push: the push itself, its analogue strength kept, with the
- * camera's frame, which Steering carries onto whatever the head stands on (wishAlong).
+ * camera's view plane (arm as frame up, screen-up as ahead), which Steering carries onto whatever
+ * surface the head stands on (wishAlong) while the camera itself stays level at world up.
  *
  * Args:
  *   push (Push | null): the stick's or the keys' push, null when neither pushes.
@@ -66,6 +67,6 @@ export interface PushCamera {
  */
 export function cameraWish(push: Push | null, camera: PushCamera): Drive | null {
   if (push === null) return null;
-  const up = camera.up, ahead = camera.ahead(new THREE.Vector3());
+  const up = camera.arm(new THREE.Vector3()), ahead = camera.screenUp(new THREE.Vector3());
   return { x: push.x, y: push.y, mag: push.mag, up: { x: up.x, y: up.y, z: up.z }, ahead: { x: ahead.x, y: ahead.y, z: ahead.z } };
 }

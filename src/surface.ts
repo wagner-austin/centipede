@@ -300,11 +300,15 @@ export class Surface {
     if (this.ground.inside(o, 0)) throw inside(ray);
     withinHalfWorld(d, far);
     const stone = this.ground.stones.castTop(ray, far, this.stoneHit), wood = this.wood;
-    const touchGap = trees.mayHoldWood(o.x, o.y, o.z, CAST_TOLERANCE) ? trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark).gap : Infinity;
+    const woodFar = Math.min(stone.t, far), woodLow = trees.woodSignedLower(o.x, o.y, o.z);
+    const touchGap = trees.mayHoldWood(o.x, o.y, o.z, CAST_TOLERANCE) && !(woodLow > CAST_TOLERANCE)
+      ? trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark).gap : Infinity;
     if (touchGap <= CAST_TOLERANCE) {
       wood.t = 0; wood.tree = this.bark.tree; wood.tri = this.bark.tri; wood.fx = this.bark.fx; wood.fy = this.bark.fy; wood.fz = this.bark.fz;
       wood.cubes = 0; wood.tested = 0;
-    } else woodEntry(trees, ray, Math.min(stone.t, far), wood);
+    } else if (woodLow > woodFar * d.length()) {
+      wood.t = Infinity; wood.tree = null; wood.tri = -1; wood.cubes = 0; wood.tested = 0;
+    } else woodEntry(trees, ray, woodFar, wood);
     // the fastest the ray can close on the soil, for each unit of t: rising or level clear of it, never
     const plan = Math.hypot(d.x, d.z), closing = TERRAIN_SLOPE * plan - d.y, bend = TERRAIN_BEND * plan * plan;
     const bound = Math.min(stone.t, wood.t, far);
