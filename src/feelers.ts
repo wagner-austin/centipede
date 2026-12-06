@@ -20,6 +20,7 @@ import { lay, moveChain, type Clear, type Floor, type FloorNear, type Rest } fro
 import { rockClears, rockTopAt, type Obstacle } from "./rocks.js";
 import type { StoneField } from "./stones.js";
 import { TERRAIN_SLOPE, terrainHeight } from "./terrain.js";
+import { clamp } from "./overlay/CursorState.js";
 import { held, setBone } from "./util.js";
 
 const ANT_BASE = 0.13 * BUG_SCALE, ANT_TAPER = 0.985, ANT_THICK = 0.0135 * BUG_SCALE;
@@ -274,15 +275,24 @@ export function clearCurlFrom(from: number, least: number, steps: number, clearA
  * and stepped article clear (moveChain, lay, walk).
  */
 function clearChainTargets(chain: Chain, body: Body, rocks: readonly Obstacle[], p: THREE.Vector3,
-  length: (k: number) => number, radius: (k: number) => number): void {
+  length: (k: number) => number, radius: (k: number) => number, smooth: boolean): void {
   const n = chain.targets.length;
   readChain(n, length, radius);
-  if (curledClear(chain, body, rocks, p, n, 0)) { chain.lift = 0; return; }
-  aims(chain);
-  const from = Math.max(1, chain.lift ?? CURLS);
-  const m = clearCurlFrom(from, 1, CURLS, s => curledClear(chain, body, rocks, p, n, (s / CURLS) * Math.PI));
+  let m: number | null;
+  if (curledClear(chain, body, rocks, p, n, 0)) {
+    m = 0;
+  } else {
+    aims(chain);
+    const from = Math.max(1, chain.lift ?? CURLS);
+    m = clearCurlFrom(from, 1, CURLS, s => curledClear(chain, body, rocks, p, n, (s / CURLS) * Math.PI));
+  }
   chain.lift = m;
-  if (m !== null) chain.targets.forEach((dir, k) => { curled(chain, k, n, (m / CURLS) * Math.PI, dir); });
+  const want = m ?? 0;
+  chain.appliedLift = smooth ? chain.appliedLift + clamp(want - chain.appliedLift, -LIFT_STEP_MAX, LIFT_STEP_MAX) : want;
+  if (chain.appliedLift > 0) {
+    if (m === 0) aims(chain);
+    chain.targets.forEach((dir, k) => { curled(chain, k, n, (chain.appliedLift / CURLS) * Math.PI, dir); });
+  }
 }
 
 const _q = new THREE.Vector3(), _c = new THREE.Vector3(), _lens: number[] = [], _hovers: number[] = [];
@@ -290,6 +300,8 @@ const _sinHeading: number[] = [], _cosHeading: number[] = [], _elev: number[] = 
 
 /** How finely the curl that clears a chain's targets is found: a half turn at the tip in this many steps. */
 const CURLS = 4096;
+/** Maximum curl steps applied per FEELER_STEP (~2.2 rad/s at the tip) so passing rocks never snaps the feeler. */
+const LIFT_STEP_MAX = 48;
 
 /** The rocks near each end of the body: those the antennae meet, and those the ultimate legs do. */
 interface RocksAbout { readonly ahead: readonly Obstacle[]; readonly behind: readonly Obstacle[] }
@@ -302,11 +314,11 @@ function rocksAbout(body: Body, headMat: THREE.Matrix4): RocksAbout {
 }
 
 /** Turn both pairs of feelers' targets clear, each against the rocks near its own end of the body. */
-function clearTargets(body: Body, headMat: THREE.Matrix4, feelers: Feelers, near: RocksAbout): void {
+function clearTargets(body: Body, headMat: THREE.Matrix4, feelers: Feelers, near: RocksAbout, smooth: boolean): void {
   antennaSockets(headMat, feelers, (chain, _, p) => {
-    clearChainTargets(chain, body, near.ahead, p, antennaLength, antennaRadius);
+    clearChainTargets(chain, body, near.ahead, p, antennaLength, antennaRadius, smooth);
   });
-  ultimateSockets(body, feelers, (chain, _, p) => { clearChainTargets(chain, body, near.behind, p, ultimateLength, ultimateRadius); });
+  ultimateSockets(body, feelers, (chain, _, p) => { clearChainTargets(chain, body, near.behind, p, ultimateLength, ultimateRadius, smooth); });
 }
 
 /**
@@ -389,7 +401,7 @@ const _met = Array.from({ length: FEELER_ARTICLES_MAX }, () => false), _s = new 
 export function stepFeelers(feelers: Feelers, dt: number, f: FeelerFrame, body: Body, headMat: THREE.Matrix4, sense: AntennalSensing): void {
   feelers.aim(dt, f);
   const near = rocksAbout(body, headMat);
-  clearTargets(body, headMat, feelers, near);
+  clearTargets(body, headMat, feelers, near, true);
   // First lift the ordinary curve off its substrate, then let the distal articles reach for touch.
   // Curling a contact goal clear would withdraw it over the obstacle. These are spring targets;
   // moveChain and lay still enforce every physical article's length and tube clearance below.
@@ -418,7 +430,7 @@ export function stepFeelers(feelers: Feelers, dt: number, f: FeelerFrame, body: 
  */
 export function settleFeelers(feelers: Feelers, f: FeelerFrame, body: Body, headMat: THREE.Matrix4): void {
   feelers.aim(0, f);
-  clearTargets(body, headMat, feelers, rocksAbout(body, headMat));
+  clearTargets(body, headMat, feelers, rocksAbout(body, headMat), false);
   feelers.settle();
   for (const c of feelers.antennae) c.frame.copy(f.headQuat);
   for (const c of feelers.ultimate) c.frame.copy(f.tailQuat);

@@ -136,6 +136,8 @@ export class Chain {
    * next curl search starts; null where no curl tried cleared it.
    */
   lift: number | null = 0;
+  /** Rate-limited curl step applied to targets during stepping so obstacle edges do not snap the tip. */
+  appliedLift = 0;
   /** Where its socket stood when it last moved, NaN before it first has (feeler-physics.ts, moveChain). */
   readonly socket = new THREE.Vector3(NaN, NaN, NaN);
 
