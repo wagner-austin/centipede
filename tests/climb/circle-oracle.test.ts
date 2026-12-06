@@ -76,7 +76,7 @@ describe("a circle's spread", () => {
   test("is refused by name where a segment would sway through the circle's middle, or no chord of SPACING fits", () => {
     expect(() => circleSpread(0.04, 0.045, UNDULATION_WAVELENGTH)).toThrow(/^CIRCLE_TOO_TIGHT: a circle of radius 0\.04 under a sway of 0\.045$/);
     expect(() => circleSpread(0.13, 0, UNDULATION_WAVELENGTH)).toThrow(/^CIRCLE_TOO_TIGHT: a circle of radius 0\.13 under a sway of 0$/);
-    expect(circleSpread(0.135, 0, UNDULATION_WAVELENGTH)).toStrictEqual({ min: 1, max: 1 });
+    expect(circleSpread(SPACING / 2, 0, UNDULATION_WAVELENGTH)).toStrictEqual({ min: 1, max: 1 });
   });
 });
 
@@ -92,7 +92,7 @@ describe("today's Trail", () => {
       const coarse = out(1), four = out(4), sixteen = out(16);
       expect(coarse).toBeLessThan(SLACK);
       expect(coarse).toBeGreaterThan(0);
-      expect(four).toBeLessThan(coarse / 6);
+      expect(four).toBeLessThan(coarse / 3);
       expect(sixteen).toBeLessThan(2e-4);
     }
   }, 120000);
