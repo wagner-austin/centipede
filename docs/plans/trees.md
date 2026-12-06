@@ -10,6 +10,34 @@ little if the centipede is on the leaf?"
 
 Before a Claude worker builds any part, a Codex session reviews and audits it.
 
+**Revision 6** fixes sapling climb performance, camera framing, and skybox visibility from the
+operator's 2026-12-05 live playtest at `621f6ea` (board task `e92fc919`, rulings
+`c9abff8e` and `ad837a19`):
+- **Triangle hash & bark contact:** decouples `HASH_CELL = 0.02` m (1.2 to 1.5 units, dropping
+  average triangles per occupied hash cube on the start tree from 38.6 to 5.7 and max from 262 to
+  69) from `WOOD_REACH = 0.10` m (`woodReach` stays 6.0 to 7.3 units, covering full feeler and leg
+  span; `WOOD_SPAN = (WOOD_REACH + 0.5 * HASH_CELL) * sqrt 2`). `barkNearest` searches expanding
+  cubic shells from shell 0 outward and skips empty `WOOD_REACH` macro-cubes, `barkCast`
+  deduplicates triangles across adjacent cubes, `seamNearest` prunes buried sub-triangles with an
+  exact `O(r^2)` tangent-plane slab clip plus early `slide`, `TreeLayout` caches 32 1-Lipschitz
+  `signedBalls` (with certified empty balls and squared-distance bounds), `feeler-bark` uses exact
+  single-pass `barkSegmentClear`, and `Body.liftOver` / `Surface.cast` prune wood rays against
+  `woodSignedLower`. Measured in headless Chromium on `route=foot` with `W` held (`360` frames):
+  climbing tick median dropped from 27.6 to 11.0 ms (CPU-profile average 17.5 to 7.2 ms),
+  `woodNearest` from 4,427 to 717 calls/tick, and measured triangles from 36,561 to 4,039/tick.
+- **Level world-up camera & framing:** `OrbitCam` keeps a permanent level world-up horizon
+  `(0, 1, 0)` (zero surface-normal tilt; 0 deg/frame vs 0.92 deg/frame median at `621f6ea`), lifts
+  lagged climbing targets clear of bark by `BARK_MARGIN` along `goalUp` (eliminating 171
+  target-in-wood frames and 81 close zoom-in frames under 1.5 units), and orbits smoothly around
+  steep trunks outside a 60-degree open-side cone (`ORBIT_OPEN_ANGLE`) unless the user is dragging.
+  `cameraWish` passes the view plane (`arm`, `screenUp`) into `wishAlong`. Default camera framing
+  pulls back to `START = { az: 2.8, el: 0.28, dist: 24 }` (`MAX_DIST = 34`, removing the desktop
+  aspect zoom-in shrink) and opens `MIN_EL = -0.75` (clamped above `terrainHeight + 0.4`) so the
+  player can look up into the trees and sky.
+- **Visible daylight skybox:** `skyDome` drops `gl_Position = p.xyww` (which sits on the WebGL
+  far-clip boundary `z_ndc = 1.0`), uses a daylight blue zenith (`0x2b6bc4`) and sky-blue horizon
+  (`0xa8cbe8`) with procedural clouds, and lightens `FOG_DENSITY` from `0.012` to `0.008`.
+
 **Revision 5** sets the trees to a young tree / sapling's size. On 2026-12-05 the operator said the
 ancient-oak trees of revision 4 were far too big ("oh the trees are wayyy too big btw.", board
 ruling e3539820), and after being offered an ordinary mature tree (about a quarter), a young tree /
@@ -248,7 +276,7 @@ back from it. What stays chosen:
 | Which scan | alternating by cell | "mized" |
 | Soil line | 0.05 m (Island Tree 01), 0.06 m (02) above the scan's cut | measured below |
 | Contact cap | 0.075 m above the soil line, 4.5 to 5.5 units | mesh above it is never floor; its cells are walls |
-| Contact grid, margin, triangle hash | GRID_RES 0.01 m (0.60 to 0.73 units), GRID_MARGIN 0.50 m (30 to 37 units), HASH_CELL 0.10 m (6.0 to 7.3 units) | keeps wall queries past crossing (20) and start clearance (25), and woodReach past feeler reach (4.93) |
+| Contact grid, margin, triangle hash | GRID_RES 0.01 m (0.60 to 0.73 units), GRID_MARGIN 0.50 m (30 to 37 units), HASH_CELL 0.02 m (1.2 to 1.5 units), WOOD_REACH 0.10 m (6.0 to 7.3 units) | keeps wall queries past crossing (20) and start clearance (25), woodReach past feeler reach (4.93), and fine 2 cm hash cells fast while climbing (revision 6) |
 | Grid | 500 units, sixteen trees, jitter 70 | sapling footprints are 19 to 30 units; keeps one or two trees in view and open floor beyond LOAD_MARGIN |
 | Start tree | its foot on the start's heading, as near as keeps every bark cell 25 units from the starting body | in view from the first frame |
 | Bark haze | exp2, density 0.00706 (derived from LOAD_MARGIN): a tree 98% hidden at 280 units | measured below |
