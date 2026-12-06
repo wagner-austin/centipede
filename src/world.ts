@@ -114,6 +114,8 @@ export interface World {
   readonly ground: Ground;
   /** Prepare the reflection environment, ground and sky for a rendered frame. */
   place(camera: THREE.Camera, focus: THREE.Vector3): void;
+  /** Drop the baked reflection environment so the next rendered frame re-bakes it after WebGL context restoration. */
+  resetEnvironment(): void;
 }
 
 /**
@@ -241,6 +243,12 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
       }
       soilMesh.position.set(Math.round(focus.x / CHUNK) * CHUNK, 0, Math.round(focus.z / CHUNK) * CHUNK);
       skyDome.position.copy(camera.position);
+    },
+    resetEnvironment(): void {
+      if (scene.environment !== null) {
+        scene.environment.dispose();
+        scene.environment = null;
+      }
     },
   };
 }

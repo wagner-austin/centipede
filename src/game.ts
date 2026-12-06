@@ -19,11 +19,12 @@ import { find } from "./dom.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
-import type { StartPose } from "./start.js";
+import { BODY_BACK, type StartPose } from "./start.js";
 import { CLEARANCE } from "./steering.js";
-import type { CollectionStore } from "./store.js";
+import type { CollectionStore, SavedPose } from "./store.js";
 import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
 import { LOAD_MARGIN, UNLOAD_SLACK } from "./tree-field.js";
+import { newWallHit } from "./tree-shape.js";
 import { buildWorld, type World } from "./world.js";
 
 /** Left alone this long (seconds), the centipede wanders on its own; any control hands it straight back. */
@@ -74,8 +75,11 @@ export class Game {
   t = 0;
   /** Draw the grass as if nothing pressed it (for comparing pictures). */
   pressOff = false;
+  private readonly win: Window;
   private readonly centreV = new THREE.Vector3();
   private readonly groundV = new THREE.Vector3();
+  private readonly wallHit = newWallHit();
+  private lastSafePose: StartPose;
   private readonly events = new AbortController();
   private readonly inputDisposers: (() => void)[] = [];
   private disposed = false;
@@ -92,6 +96,8 @@ export class Game {
    */
   constructor(deps: GameDeps) {
     const { win, doc } = deps;
+    this.win = win;
+    this.lastSafePose = deps.start;
     this.hint = find(doc, "#hint", HTMLElement);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: deps.preserveDrawingBuffer });
     this.renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
@@ -172,6 +178,18 @@ export class Game {
     this.renderer.domElement.remove();
   }
 
+  /** Latest safe ground pose paired with the live camera orbit view, for reload persistence. */
+  savedPose(): SavedPose {
+    return { ...this.lastSafePose, az: this.cam.az, el: this.cam.el, dist: this.cam.dist };
+  }
+
+  /** Re-sync GPU resources after the browser restores a lost WebGL context. */
+  onContextRestored(): void {
+    this.world.resetEnvironment();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.resize(this.win.innerWidth, this.win.innerHeight);
+  }
+
   /** Fit the view to a new window size. */
   resize(w: number, h: number): void {
     this.camera.aspect = w / h;
@@ -196,6 +214,7 @@ export class Game {
     this.bug.shift(dx, dz);
     this.flock.shift(dx, dz);
     this.cam.target.x += dx; this.cam.target.z += dz;
+    this.lastSafePose = { x: this.lastSafePose.x + dx, z: this.lastSafePose.z + dz, heading: this.lastSafePose.heading };
   }
 
   /**
@@ -225,6 +244,10 @@ export class Game {
     this.world.chunks.work();
     this.world.trees.update(c.x, c.z);
     this.world.trees.work();
+    const head = this.bug.trail.head;
+    if (this.world.ground.trees.nearestWall(head.x, head.z, this.wallHit).dist >= BODY_BACK) {
+      this.lastSafePose = { x: head.x, z: head.z, heading: this.bug.trail.heading };
+    }
   }
 
   /** Draw a frame, the camera having eased for `dt` seconds. */

@@ -20,10 +20,14 @@ export const MAX_DIST = 34;   // furthest pinch-out: wide view of the clearing a
 const MIN_EL = -0.75, MAX_EL = 1.45;
 /** The camera keeps this far clear of a tree's bark, measured along its arm. */
 export const BARK_MARGIN = 0.25;
+/** Steep climbing targets lift this far clear of bark so cresting bulges do not clip the first arm probe. */
+export const TARGET_CLEAR = 0.55;
 /** The arm is tested for bark from this far out (the followed body's own footing nearer in), in steps of this. */
 const ARM_START = 1, ARM_STEP = 0.2;
-/** Wall-time rate (per second) at which a bark-shortened camera arm eases back out once bark clears. */
+/** Wall-time rates (per second) for easing arm pull-in, arm release, and steep-bark normal smoothing. */
+export const PULL_IN_RATE = 10;
 export const REACH_EASE_RATE = 3;
+const UP_SMOOTH_RATE = 6;
 /**
  * When bark shortens the following camera arm below this share of its desired distance on steep bark,
  * or the arm drifts past ORBIT_OPEN_ANGLE from the trunk's outward side, orbit azimuth smoothly toward
@@ -49,8 +53,11 @@ export class OrbitCam {
   dist: number = START.dist;
   /** Whether the target eases toward the followed point each frame. */
   follow = true;
-  /** Current distance along the arm: pulls in at once to stay out of bark, eases back out when clear. */
+  /** Current distance along the arm: eases smoothly in and out while following to prevent bulge snaps. */
   private armReach = NaN;
+  /** Smoothed surface normal so per-triangle bark bumps do not jitter open-side orbit or target lift. */
+  private readonly smoothUp = new THREE.Vector3(0, 1, 0);
+  private hasUp = false;
   /** Whether the user currently holds a pointer on the view (pauses automatic trunk-avoidance orbit). */
   private dragging = false;
   /** Told of every touch on the view. */
@@ -119,6 +126,13 @@ export class OrbitCam {
     };
   }
 
+  /** Restore a saved orbit view, clamped to valid elevation and zoom bounds. */
+  setView(az: number, el: number, dist: number): void {
+    this.az = az;
+    this.el = clamp(el, MIN_EL, MAX_EL);
+    this.dist = clamp(dist, MIN_DIST, MAX_DIST);
+  }
+
   /**
    * Place the camera for this frame.
    *
@@ -131,44 +145,61 @@ export class OrbitCam {
   update(dt: number, goal: THREE.Vector3, goalUp: THREE.Vector3): void {
     // eased as quickly as the centipede lives, so it trails a walk or a dash by the same distance
     if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2 * TEMPO));
-    const steep = Math.hypot(goalUp.x, goalUp.z) > 0.35;
+    if (!this.follow || !this.hasUp || dt <= 0) {
+      this.smoothUp.copy(goalUp);
+      this.hasUp = true;
+    } else {
+      this.smoothUp.lerp(goalUp, 1 - Math.exp(-UP_SMOOTH_RATE * dt)).normalize();
+    }
+    const steep = Math.hypot(this.smoothUp.x, this.smoothUp.z) > 0.35;
     if (this.follow && steep) {
-      // On a curved sapling trunk the lagged target can cut inside wood; lift it onto the open side
-      // before probing the arm so shallow angles never trip the first probe and snap the arm in.
-      for (let lift = ARM_STEP; lift <= ARM_START && this.bark.barkClearance(this.target) < BARK_MARGIN; lift += ARM_STEP) {
-        this.target.addScaledVector(goalUp, ARM_STEP);
+      // On a curved sapling trunk or cresting bulge, lift the lagged target continuously onto the
+      // open side so shallow angles never clip the first arm probe or sawtooth by ARM_STEP.
+      let lifted = 0;
+      while (lifted < ARM_START - 1e-9) {
+        const c = this.bark.barkClearance(this.target);
+        if (c >= TARGET_CLEAR) break;
+        const step = Math.min(ARM_STEP, ARM_START - lifted, Math.max(1e-3, TARGET_CLEAR - c));
+        this.target.addScaledVector(this.smoothUp, step);
+        lifted += step;
       }
     }
     const distance = this.dist;
     this.arm(_arm);
     let clear = this.reach(distance);
     if (this.follow && !this.dragging && steep) {
-      const want = Math.atan2(goalUp.x, goalUp.z), off = angleDiff(want, this.az);
+      const want = Math.atan2(this.smoothUp.x, this.smoothUp.z), off = angleDiff(want, this.az);
       if (clear < distance * ORBIT_CLEAR_SHARE) {
-        const maxTurn = dt * ORBIT_CLEAR_RATE;
-        this.az += clamp(off, -maxTurn, maxTurn);
+        this.az += off * (1 - Math.exp(-ORBIT_CLEAR_RATE * dt));
         this.arm(_arm);
         clear = this.reach(distance);
       } else if (Math.abs(off) > ORBIT_OPEN_ANGLE) {
         const edge = angleDiff(want - Math.sign(off) * ORBIT_OPEN_ANGLE, this.az);
-        const maxTurn = dt * ORBIT_CLEAR_RATE * 0.5;
-        this.az += clamp(edge, -maxTurn, maxTurn);
+        this.az += edge * (1 - Math.exp(-ORBIT_CLEAR_RATE * 0.5 * dt));
         this.arm(_arm);
         clear = this.reach(distance);
       }
     }
-    if (!this.follow || Number.isNaN(this.armReach) || clear <= this.armReach) this.armReach = clear;
-    else this.armReach += (clear - this.armReach) * Math.min(1, dt * REACH_EASE_RATE);
+    if (!this.follow || Number.isNaN(this.armReach)) this.armReach = clear;
+    else {
+      const rate = clear < this.armReach ? PULL_IN_RATE : REACH_EASE_RATE;
+      this.armReach += (clear - this.armReach) * (1 - Math.exp(-rate * dt));
+    }
     this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
     if (this.follow && this.el < 0) {
       const floor = terrainHeight(this.camera.position.x, this.camera.position.z) + 0.4;
       if (this.camera.position.y < floor) this.camera.position.y = floor;
     }
     if (this.follow) {
-      // On a curved sapling trunk the lagged target or first arm step can sit in bark; lift out along
-      // the live surface normal until clear so the camera never enters wood.
-      for (let lift = ARM_STEP; lift <= distance && this.bark.barkClearance(this.camera.position) < BARK_MARGIN; lift += ARM_STEP) {
-        this.camera.position.addScaledVector(goalUp, ARM_STEP);
+      // Continuously lift the camera out along the smoothed normal if bark intrudes, guaranteeing
+      // strict outside-wood clearance on every frame without discrete ARM_STEP sawtooth jumps.
+      let lifted = 0;
+      while (lifted < distance - 1e-9) {
+        const c = this.bark.barkClearance(this.camera.position);
+        if (c >= BARK_MARGIN) break;
+        const step = Math.min(ARM_STEP, distance - lifted, Math.max(1e-3, BARK_MARGIN - c));
+        this.camera.position.addScaledVector(this.smoothUp, step);
+        lifted += step;
       }
     }
     this.camera.up.copy(this.up);
@@ -207,7 +238,16 @@ export class OrbitCam {
    */
   private reach(distance: number): number {
     for (let t = ARM_START; t <= distance; t += ARM_STEP) {
-      if (this.bark.barkClearance(_probe.copy(this.target).addScaledVector(_arm, t)) < BARK_MARGIN) return t - ARM_STEP;
+      if (this.bark.barkClearance(_probe.copy(this.target).addScaledVector(_arm, t)) < BARK_MARGIN) {
+        if (!this.follow || t === ARM_START) return t - ARM_STEP;
+        let lo = t - ARM_STEP, hi = t;
+        for (let k = 0; k < 6; k++) {
+          const mid = 0.5 * (lo + hi);
+          if (this.bark.barkClearance(_probe.copy(this.target).addScaledVector(_arm, mid)) < BARK_MARGIN) hi = mid;
+          else lo = mid;
+        }
+        return lo;
+      }
     }
     return distance;
   }
