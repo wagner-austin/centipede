@@ -219,11 +219,12 @@ export class Surface {
    *     SURFACE_NEAREST_UNRESOLVED from a point a whole curve or patch of the field stands as near.
    */
   nearest(x: number, y: number, z: number, reach: number, out: SurfaceHit): SurfaceHit {
-    // the field is a candidate only where it may come within reach, and only where no wood covers it
-    const up = y - this.field(x, z), near = Math.abs(up) <= reach * FIELD_CONE;
+    // query bark first so points high up a tree bound the soil cone by the bark distance instead of reach (often Infinity)
+    const up = y - this.field(x, z);
+    const b = this.ground.trees.woodNearest(x, y, z, reach, this.under, this.bark), bark = Math.abs(b.gap);
+    const near = Math.abs(up) <= Math.min(reach, bark) * FIELD_CONE;
     const s = near ? this.fieldNearest(x, y, z, this.soil) : this.soil;
     const soil = near && this.ground.trees.woodGap(s.x, s.y, s.z) >= 0 ? Math.abs(s.gap) : Infinity;
-    const b = this.ground.trees.woodNearest(x, y, z, Math.min(reach, soil), this.under, this.bark), bark = Math.abs(b.gap);
     const inside = up < 0 || this.ground.trees.woodGap(x, y, z) < 0;
     if (soil <= bark && soil !== Infinity) {
       out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = SurfaceKind.Soil;

@@ -31,6 +31,7 @@ export interface PoseStore {
   /** The saved pose, or null when nothing was ever saved. */
   load(): SavedPose | null;
   save(pose: SavedPose): void;
+  clear(): void;
 }
 
 const POSE_KEYS = ["x", "z", "heading", "az", "el", "dist"] as const;
@@ -80,6 +81,8 @@ export class BrowserPoseStore implements PoseStore {
   }
 
   save(pose: SavedPose): void { this.storage.setItem(POSE_STORE_KEY, encodePose(pose)); }
+
+  clear(): void { this.storage.removeItem(POSE_STORE_KEY); }
 }
 
 /** No catches of anything. */

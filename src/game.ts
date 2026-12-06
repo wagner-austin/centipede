@@ -19,9 +19,10 @@ import { find } from "./dom.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
 import { buildModel } from "./model.js";
-import { BODY_BACK, type StartPose } from "./start.js";
-import { CLEARANCE } from "./steering.js";
+import { BODY_BACK, ORIGIN_START, type StartPose } from "./start.js";
+import { CLEARANCE, climbing } from "./steering.js";
 import type { CollectionStore, SavedPose } from "./store.js";
+import type { TelemetrySnapshot } from "./telemetry.js";
 import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
 import { LOAD_MARGIN, UNLOAD_SLACK } from "./tree-field.js";
 import { newWallHit } from "./tree-shape.js";
@@ -84,6 +85,10 @@ export class Game {
   private readonly inputDisposers: (() => void)[] = [];
   private disposed = false;
   private faultText: string | null = null;
+  /** Optional listener invoked whenever showFault records a page-level fault. */
+  onFault: ((message: string) => void) | null = null;
+  /** Phase durations (ms) recorded during the latest tick() and render() calls. */
+  readonly lastTimings = { bugMs: 0, chunkMs: 0, treeMs: 0, renderMs: 0 };
 
   /**
    * Build everything and add the canvas to the page.
@@ -164,6 +169,7 @@ export class Game {
     this.faultText = message;
     this.hint.textContent = message;
     this.hint.style.opacity = "1";
+    if (this.onFault !== null) this.onFault(message);
   }
 
   /** Release this game's input, window subscriptions and renderer when its page is replaced. */
@@ -181,6 +187,41 @@ export class Game {
   /** Latest safe ground pose paired with the live camera orbit view, for reload persistence. */
   savedPose(): SavedPose {
     return { ...this.lastSafePose, az: this.cam.az, el: this.cam.el, dist: this.cam.dist };
+  }
+
+  /** Read the current simulation state into a reproducible telemetry snapshot. */
+  telemetrySnapshot(): TelemetrySnapshot {
+    const h = this.bug.trail.head, st = this.bug.steer, d = st.drive, s = this.bug.stats;
+    return {
+      pose: {
+        x: h.x, y: h.y, z: h.z, heading: this.bug.trail.heading,
+        nx: h.nx, ny: h.ny, nz: h.nz, kind: h.kind, climbing: climbing(h),
+      },
+      camera: { az: this.cam.az, el: this.cam.el, dist: this.cam.dist },
+      controls: {
+        auto: st.auto, dash: st.dash, rear: st.rearing,
+        driveX: d === null ? 0 : d.x, driveY: d === null ? 0 : d.y, driveMag: d === null ? 0 : d.mag,
+      },
+      stats: {
+        frames: s.frames, planted: this.bug.plantedCount(), missedFootholds: s.missedFootholds,
+        forcedSteps: s.forcedSteps, legInSurface: s.legInSurface, bellyClip: s.bellyClip,
+        stretchOver: s.stretchOver, contacts: st.contacts, selfContacts: st.selfContacts,
+        wallContacts: st.wallContacts, wraps: this.wraps,
+      },
+    };
+  }
+
+  /** Reset the centipede and camera cleanly back to spawn (used by the "Stuck?" recovery button). */
+  resetToSpawn(target: StartPose = ORIGIN_START): void {
+    const midX = target.x - Math.sin(target.heading) * 4, midZ = target.z - Math.cos(target.heading) * 4;
+    this.world.chunks.fill(midX, midZ);
+    this.world.trees.fill(midX, midZ);
+    this.bug.reset(target);
+    this.lastSafePose = target;
+    this.idle = 0;
+    this.bug.centre(this.cam.target);
+    this.cam.setView(START.az + target.heading, START.el, START.dist);
+    this.bug.update(0);
   }
 
   /** Re-sync GPU resources after the browser restores a lost WebGL context. */
@@ -233,17 +274,24 @@ export class Game {
 
   /** One step of simulation. */
   tick(dt: number): void {
+    const perf = this.win.performance;
     this.t += dt;
     this.readControls(dt);
+    const tBug0 = perf.now();
     this.bug.update(dt);
+    this.lastTimings.bugMs = perf.now() - tBug0;
     this.flock.update(dt);
     this.wrapRound();
     // keep the chunks and trees round the body's middle, and build one queued piece of each
     const c = this.bug.centre(this.centreV);
+    const tChunk0 = perf.now();
     this.world.chunks.update(c.x, c.z);
     this.world.chunks.work();
+    const tTree0 = perf.now();
+    this.lastTimings.chunkMs = tTree0 - tChunk0;
     this.world.trees.update(c.x, c.z);
     this.world.trees.work();
+    this.lastTimings.treeMs = perf.now() - tTree0;
     const head = this.bug.trail.head;
     if (this.world.ground.trees.wall(head.x, head.z, false, this.wallHit).dist >= BODY_BACK) {
       this.lastSafePose = { x: head.x, z: head.z, heading: this.bug.trail.heading };
@@ -252,6 +300,7 @@ export class Game {
 
   /** Draw a frame, the camera having eased for `dt` seconds. */
   render(dt: number): void {
+    const tRender0 = this.win.performance.now();
     const cam = this.cam, target = cam.target;
     cam.update(dt, this.bug.centre(this.centreV), this.bug.groundUp(this.groundV));
     this.world.place(this.camera, target);
@@ -261,5 +310,6 @@ export class Game {
     grass.sway(this.t);
     grass.pressed(this.pressOff ? 0 : this.bug.pressers(grass.pressers));
     this.renderer.render(this.scene, this.camera);
+    this.lastTimings.renderMs = this.win.performance.now() - tRender0;
   }
 }

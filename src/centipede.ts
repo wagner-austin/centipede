@@ -17,10 +17,12 @@ import type { Obstacle } from "./rocks.js";
 import { writeBody, writeLegs } from "./skeleton.js";
 import { newStats, type BugStats } from "./stats.js";
 import { OWN_STEP, Pace, Steering, climbing } from "./steering.js";
+import { SurfaceKind } from "./surface.js";
 import type { Ground } from "./ground.js";
 import type { StartPose } from "./start.js";
 import type { Stone } from "./stones.js";
-import { newPathPoint, newPose, poseMatrix, swayAt, type Pose } from "./trail.js";
+import { terrainHeight } from "./terrain.js";
+import { newPathPoint, newPose, poseMatrix, swayAt, type PathPoint, type Pose } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, held, lerp } from "./util.js";
 import { seededRandom } from "./world/random.js";
@@ -39,6 +41,12 @@ export const TEMPO = 3;
 
 /** The centipede's own seconds between two of its feelers' steps: FEELER_STEP of the game's clock. */
 const FEEL_SPAN = TEMPO * FEELER_STEP;
+/** Bark this far above the soil (past CONTACT_CAP walkable root flares) steers in 3D even on flat branch tops. */
+const ELEVATED_BARK = 6;
+/** Rescue creep share on bark when every leg loses foothold at a thin tip so the head can still turn and back off. */
+const BARK_RESCUE_PROPULSION = 0.15;
+/** Whether the head steers in 3D bark mode: steep climbed bark, or flat branch tops well above ground obstacles. */
+const onTreeBark = (p: PathPoint): boolean => climbing(p) || (p.kind === SurfaceKind.Bark && p.y > terrainHeight(p.x, p.z) + ELEVATED_BARK);
 
 export class Centipede {
   private readonly m: Model;
@@ -96,6 +104,30 @@ export class Centipede {
 
   /** Every segment's pose. */
   get segPoses(): readonly Pose[] { return this.body.segPoses; }
+
+  /** Count of walking legs currently planted on a surface. */
+  plantedCount(): number {
+    let n = 0;
+    for (const leg of this.gait.legs) if (leg.step.kind === "planted") n++;
+    return n;
+  }
+
+  /** Place the centipede fresh on the floor at `start`, replanting every leg and settling feelers. */
+  reset(start: StartPose): void {
+    this.phi = 0;
+    this.scan = 0;
+    this.lastStone = null;
+    this.body.trail.place({ x: start.x, y: this.body.ground.body(start.x, start.z), z: start.z }, start.heading);
+    this.body.refreshPoses();
+    this.body.findNearRocks();
+    this.gait.reset();
+    this.steer.bark = null;
+    this.steer.v = 0;
+    this.steer.drive = null;
+    this.steer.auto = false;
+    this.poseHead();
+    settleFeelers(this.feelers, this.feelerFrame(), this.body, this.headMat);
+  }
 
   /**
    * Carry the whole animal by (dx, dz): the world wrapped round, and everything under it moved too.
@@ -176,15 +208,16 @@ export class Centipede {
     if (!wasPaused && st.state === Pace.Pause) this.stats.pauses++;
     const S = stride(vWant), D = duty(vWant);
     const freq = vWant / S;                       // steps per second
-    const v = vWant * this.gait.propulsion(D);
     const tr = this.body.trail;
+    const prop = this.gait.propulsion(D);
+    const v = vWant * (prop === 0 && tr.head.kind === SurfaceKind.Bark ? BARK_RESCUE_PROPULSION : prop);
     // the threat posture rears up in under half a second and settles back a little slower
     const rearGoal = st.rearing ? 1 : 0;
     const rearRate = rearGoal > tr.rear ? 2.3 : 1.8;
     tr.rear += clamp(rearGoal - tr.rear, -rearRate * dt, rearRate * dt);
     let stepRate = freq;
     if (v > 1e-4) {
-      st.bark = climbing(tr.head) ? tr : null;
+      st.bark = onTreeBark(tr.head) ? tr : null;
       st.antennaTurn = this.sensing.response(st.auto);
       tr.turn(st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt);
       // a step along the head's forward, which runs along the surface

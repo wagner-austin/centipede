@@ -382,17 +382,19 @@ export class Steering {
   /**
    * How far the head must turn, about the way out of what it stands on, from its forward to the
    * player's wish carried onto that surface (wishAlong): up on the floor, whose steering is in plan,
-   * and the bark's way out on bark. A push up the screen runs away from the camera across the floor,
-   * up a trunk the camera faces, and under a limb the camera looks up at along the screen's up there;
-   * no world up is read on bark.
-   *
-   * Raises:
-   *   Error: STEER_WISH_OPPOSED when the surface's way out is opposite the camera frame's up (wishAlong).
+   * and the bark's way out on bark. Where the head stands opposite the camera frame's up (on a far-side
+   * branch flip), the level screen push is already nearly tangent to n and is projected directly onto n's
+   * plane so steering stays continuous instead of throwing STEER_WISH_OPPOSED mid-frame.
    */
   private wishTurn(d: Drive, heading: number): number {
     const b = this.bark;
     const n = b ? _n.set(b.head.nx, b.head.ny, b.head.nz) : _n.copy(_up);
-    const fwd = b ? b.fwd : _f.set(Math.sin(heading), 0, Math.cos(heading)), w = wishAlong(d, n, _w);
+    const fwd = b ? b.fwd : _f.set(Math.sin(heading), 0, Math.cos(heading));
+    let w: THREE.Vector3;
+    if (1 + d.up.x * n.x + d.up.y * n.y + d.up.z * n.z < 1e-6) {
+      w = _w.crossVectors(_ahead.set(d.ahead.x, d.ahead.y, d.ahead.z), _frameUp.set(d.up.x, d.up.y, d.up.z)).multiplyScalar(d.x).addScaledVector(_ahead, -d.y);
+      w.addScaledVector(n, -w.dot(n)).normalize();
+    } else w = wishAlong(d, n, _w);
     return Math.atan2(_c.crossVectors(fwd, w).dot(n), fwd.dot(w));
   }
 

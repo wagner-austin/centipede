@@ -136,6 +136,16 @@ export class Trail {
    */
   constructor(head: Point3, heading: number, surface: PathSurface) {
     this.surface = surface;
+    this.place(head, heading);
+  }
+
+  /** Lay a fresh straight path behind `head` facing `heading`, resetting rear and undulation state. */
+  place(head: Point3, heading: number): void {
+    this.rear = 0;
+    this.undA = 0;
+    this.undPhase = 0;
+    this.curl.rear = -1;
+    this.pts.length = 0;
     // the head is set down by a ball over it, which gives the way out there, then by one out from it
     // along that way out, so on a face it lies at its own foot
     this.setDown(_at.set(head.x, head.y + PATH_LIFT, head.z), this.head);

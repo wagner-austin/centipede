@@ -1,51 +1,61 @@
 /**
  * The frame loop: one tick and one render per animation frame, with the step capped so a stalled tab
- * does not leap the centipede ahead, and an optional measured frame rate and frame-time report on screen.
+ * does not leap the centipede ahead, live spike/error/stuck telemetry with a "Stuck?" spawn-reset
+ * button, and optional measured frame rate and frame-time readouts on screen.
  */
 import * as THREE from "three";
+import { find } from "./dom.js";
 import { HapticService } from "./services/HapticService.js";
 import { buildHapticDeps } from "./services/production-hooks.js";
 import { frameProbe } from "./frame-probe.js";
 import { Game } from "./game.js";
 import { routeStart } from "./routes.js";
 import { BrowserPoseStore, BrowserStore } from "./store.js";
+import { Telemetry, wireTelemetryErrors } from "./telemetry.js";
+import { BrowserTelemetryStore, parseTelemetryEndpoint } from "./telemetry-store.js";
 
 /** The longest step one frame may take (seconds): caps sub-steps to 6 so slow frames do not spiral. */
 export const MAX_STEP = 1 / 30;
 const HINT_MS = 7000;
 const POSE_SAVE_MS = 1000;
 
-/** A running loop: its game, frames drawn, the frame-rate and frame-time readouts when asked for, and how to stop it. */
+/** A running loop: its game, telemetry collector, frames drawn, optional readouts, and how to stop it. */
 export interface Loop {
   readonly game: Game;
+  readonly telemetry: Telemetry;
   readonly frames: () => number;
   readonly fps: HTMLElement | null;
   /** The frame-time probe's readout (frame-probe.ts), with `?frames=<seconds>`. */
   readonly frameTimes: HTMLElement | null;
+  /** The live telemetry summary readout, with `?telemetry`. */
+  readonly telemetryHud: HTMLElement | null;
   /** Draw no more frames and release the game (its input, its canvas and its GPU context); again does nothing. */
   readonly stop: () => void;
 }
 
 /**
- * Start the game on a page: build it, fade the hint after a while, and draw every frame.
+ * Start the game on a page: build it, fade the hint after a while, wire telemetry and the "Stuck?"
+ * recovery button, and draw every frame.
  *
  * Args:
- *   win (Window): the page's window; `?fps` in its URL shows the frame rate, `?frames=<seconds>`
- *     measures frame times for that long after a warm-up (frame-probe.ts) and `?route=<name>` starts
- *     the centipede on that fixed route (routes.ts).
+ *   win (Window): the page's window; `?fps` shows the frame rate, `?frames=<seconds>` measures frame
+ *     times after a warm-up, `?telemetry` shows live spike/error/stuck telemetry,
+ *     `?telemetryEndpoint=<url>` enables sendBeacon delivery, and `?route=<name>` starts on a route.
  *   doc (Document): the page, holding the controls index.html declares.
  *
  * Returns:
  *   Loop: the running loop.
  *
  * Raises:
- *   Error: FRAMES_INVALID when `?frames` is not a positive number of seconds; ROUTE_UNKNOWN for an
- *     unknown route.
+ *   Error: FRAMES_INVALID when `?frames` is not a positive number of seconds; TELEMETRY_ENDPOINT_INVALID
+ *     when `?telemetryEndpoint` is not an http(s) URL; ROUTE_UNKNOWN for an unknown route.
  */
 export function start(win: Window, doc: Document): Loop {
   const params = new URLSearchParams(win.location.search), asked = params.get("frames");
   const seconds = asked === null ? null : Number(asked);
   if (seconds !== null && !(seconds > 0 && Number.isFinite(seconds))) throw new Error(`FRAMES_INVALID: ?frames=${String(asked)} is not a positive number of seconds`);
+  const endpointRaw = params.get("telemetryEndpoint");
+  const endpoint = endpointRaw === null ? null : parseTelemetryEndpoint(endpointRaw);
   const hasRoute = params.has("route");
   const poseStore = new BrowserPoseStore(win.localStorage);
   const saved = hasRoute ? null : poseStore.load();
@@ -53,6 +63,18 @@ export function start(win: Window, doc: Document): Loop {
   const game = new Game({ win, doc, store: new BrowserStore(win.localStorage),
     haptics: new HapticService(buildHapticDeps(win.navigator)), preserveDrawingBuffer: false, start, assets: import.meta.env.BASE_URL });
   if (saved !== null) game.cam.setView(saved.az, saved.el, saved.dist);
+  const startedAt = win.performance.now();
+  const telemetry = new Telemetry({
+    store: new BrowserTelemetryStore(win.localStorage),
+    endpoint,
+    beacon: (url: string, payload: string): boolean => win.navigator.sendBeacon(url, new Blob([payload], { type: "application/json" })),
+    url: win.location.href,
+    userAgent: win.navigator.userAgent,
+    startedAtMs: startedAt,
+    wallClock: (): string => new Date().toISOString(),
+  });
+  win.__centipedeTelemetry = telemetry.handle(() => win.performance.now(), () => game.telemetrySnapshot());
+  game.onFault = (message: string): void => { telemetry.recordFault(win.performance.now(), message, game.telemetrySnapshot()); };
   const hint = win.setTimeout(() => game.hideHint(), HINT_MS);
   const readout = (top: number): HTMLElement => {
     const el = doc.body.appendChild(doc.createElement("div"));
@@ -60,13 +82,14 @@ export function start(win: Window, doc: Document): Loop {
     return el;
   };
   const fps = params.has("fps") ? readout(40) : null;
-  const probe = seconds === null ? null : frameProbe(seconds, win.performance.now());
+  const probe = seconds === null ? null : frameProbe(seconds, startedAt);
   const frameTimes = probe === null ? null : readout(60);
   if (frameTimes) frameTimes.textContent = "measuring frame times";
+  const telemetryHud = params.has("telemetry") ? readout(80) : null;
   const clock = new THREE.Clock();
   const events = new AbortController();
   const signal = events.signal;
-  let drawn = 0, counted = 0, since = win.performance.now(), lastSaved = since, next = 0, contextLost = false;
+  let drawn = 0, counted = 0, since = startedAt, lastSaved = since, next = 0, contextLost = false;
   const savePose = (): void => { if (!hasRoute) poseStore.save(game.savedPose()); };
   const pause = (): void => {
     if (next !== 0) { win.cancelAnimationFrame(next); next = 0; }
@@ -83,12 +106,16 @@ export function start(win: Window, doc: Document): Loop {
   };
   const frame = (): void => {
     next = 0;
+    const t0 = win.performance.now();
     const dt = Math.min(clock.getDelta(), MAX_STEP);
     game.tick(dt);
     game.render(dt);
+    const now = win.performance.now();
+    const snap = game.telemetrySnapshot();
+    telemetry.recordFrame(now, { frameMs: now - t0, ...game.lastTimings }, snap);
+    if (telemetryHud) telemetryHud.textContent = telemetry.hudText();
     drawn++;
     counted++;
-    const now = win.performance.now();
     if (now - lastSaved >= POSE_SAVE_MS) {
       savePose();
       lastSaved = now;
@@ -103,19 +130,31 @@ export function start(win: Window, doc: Document): Loop {
     }
     schedule();
   };
+  find(doc, "#stuck", HTMLButtonElement).addEventListener("click", (): void => {
+    telemetry.reportStuck(win.performance.now(), game.telemetrySnapshot());
+    poseStore.clear();
+    game.resetToSpawn();
+    if (telemetryHud) telemetryHud.textContent = telemetry.hudText();
+  }, { signal });
+  wireTelemetryErrors(win, telemetry, () => win.performance.now(), () => game.telemetrySnapshot(), signal);
   doc.addEventListener("visibilitychange", (): void => {
     if (doc.hidden) { savePose(); pause(); }
     else resume();
   }, { signal });
   win.addEventListener("pageshow", (): void => { resume(); }, { signal });
-  win.addEventListener("pagehide", (): void => { savePose(); }, { signal });
+  win.addEventListener("pagehide", (): void => {
+    savePose();
+    telemetry.onPagehide(win.performance.now(), game.telemetrySnapshot());
+  }, { signal });
   game.renderer.domElement.addEventListener("webglcontextlost", (e: Event): void => {
     e.preventDefault();
     contextLost = true;
+    telemetry.recordContextLost(win.performance.now(), game.telemetrySnapshot());
     pause();
   }, { signal });
   game.renderer.domElement.addEventListener("webglcontextrestored", (): void => {
     contextLost = false;
+    telemetry.recordContextRestored(win.performance.now(), game.telemetrySnapshot());
     game.onContextRestored();
     resume();
   }, { signal });
@@ -124,9 +163,11 @@ export function start(win: Window, doc: Document): Loop {
     events.abort();
     pause();
     win.clearTimeout(hint);
+    delete win.__centipedeTelemetry;
     fps?.remove();
     frameTimes?.remove();
+    telemetryHud?.remove();
     game.dispose();
   };
-  return { game, frames: () => drawn, fps, frameTimes, stop };
+  return { game, telemetry, frames: () => drawn, fps, frameTimes, telemetryHud, stop };
 }

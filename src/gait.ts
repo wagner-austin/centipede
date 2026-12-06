@@ -139,6 +139,12 @@ export class Gait {
    */
   constructor(body: Body) {
     this.body = body;
+    this.reset();
+  }
+
+  /** Plant every leg fresh in resting wave order at the body's current location. */
+  reset(): void {
+    this.legs.length = 0;
     const S = stride(0), D = duty(0);
     for (let i = 0; i < WALKING; i++) for (const side of [-1, 1]) {
       const p = fract(-i * LAG + (side < 0 ? 0.5 : 0)) * D * 0.999;

@@ -87,7 +87,11 @@ export class Body {
   findNearRocks(): void {
     const mid = this.seg(Math.floor(SEGMENTS / 2));
     this.nearRocks.length = 0;
-    for (const r of this.rocks) if (Math.hypot(r.x - mid.x, r.z - mid.z) - r.r < NEAR_ROCKS) this.nearRocks.push(r);
+    for (const r of this.rocks) {
+      if (Math.hypot(r.x - mid.x, r.z - mid.z) - r.r >= NEAR_ROCKS) continue;
+      if (mid.y - (r.y + held(r.env[0], 0, r.env.length)) >= NEAR_ROCKS) continue;
+      this.nearRocks.push(r);
+    }
   }
 
   /**
