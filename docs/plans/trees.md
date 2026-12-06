@@ -10,6 +10,33 @@ little if the centipede is on the leaf?"
 
 Before a Claude worker builds any part, a Codex session reviews and audits it.
 
+**Revision 8** fixes top-of-tree lag spikes, thin-branch deadlocks, flat branch-top phantom ground
+collisions, and far-side branch flip crashes, and adds live anomaly telemetry with a "Stuck?"
+recovery button from the operator's 2026-12-06 playtest at `17c8920` (board task `5a5b2e32`):
+- **Bark-first `Surface.nearest`:** queries `woodNearest` before `fieldNearest` and bounds the soil
+  height-field cone test by `Math.min(reach, bark) * FIELD_CONE`. With `Body.drop` passing
+  `reach = Infinity` high up a tree (`y = 81.6` on `island_tree_01`), frame 396 dropped from
+  `234.9 ms` (`221.5 ms` across 110 `Surface.nearest` calls) to `13.9 ms` (`1.0 ms` across 110
+  calls, 221x faster) with identical geometry and tie-breaking.
+- **No thin-branch deadlocks or phantom ground collisions:** `Centipede.step` keeps elevated bark
+  (`y > terrainHeight + 6`, past `CONTACT_CAP` walkable root flares) in 3D bark steering even on
+  flat branch tops (`ny >= FLOOR_UP`), `Body.findNearRocks` skips floor boulders more than
+  `NEAR_ROCKS` below `mid.y`, and `Centipede.step` applies a `0.15` bark-only rescue creep floor
+  when `Gait.propulsion(D) === 0` at a thin tip so turning and backing off never deadlock (reducing
+  `island_tree_01` `angle = 1.5` zero-planted streak from permanent deadlock at `f = 1136` to 2
+  frames with `legIn = 0`, `belly = 0`, `stretch = 0`).
+- **Continuous far-side steering:** `Steering.wishTurn` projects the screen push directly onto `n`'s
+  tangent plane when `1 + d.up · n < 1e-6` instead of throwing an uncaught `STEER_WISH_OPPOSED`
+  mid-frame (keeping `wishAlong`'s explicit refusal intact).
+- **Live telemetry & "Stuck?" reset:** `src/telemetry.ts` and `src/telemetry-store.ts` maintain a
+  pre-allocated 120-frame ring buffer and 60-event anomaly ring (detecting `> 33 ms` spikes,
+  `> 50 ms` bursts / `> 100 ms` severe spikes with `bugMs`/`chunkMs`/`treeMs`/`renderMs` breakdown,
+  auto-stuck driven windows, clipping bursts, WebGL context losses, faults, and uncaught errors),
+  persisted to `localStorage` (`centipede.telemetry.v1`), inspectable via `?telemetry` HUD and
+  `window.__centipedeTelemetry`, with optional validated `navigator.sendBeacon` delivery
+  (`?telemetryEndpoint=`). Clicking the top-right `#stuck` button captures a reproducible bundle
+  before resetting pose and camera cleanly to `ORIGIN_START`.
+
 **Revision 7** eliminates camera jitter/bulge snaps, background-resume freeze/lag, and reload
 position resets from the operator's 2026-12-05 playtest at `712b8e5` (board task `9c6c8287`):
 - **Smooth camera without bulge snaps:** `OrbitCam` exponentially smooths `goalUp` (`UP_SMOOTH_RATE = 6`),
