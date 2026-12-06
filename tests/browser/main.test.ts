@@ -4,7 +4,7 @@
  * away, when the page is unloaded for good.
  */
 import { describe, expect, test } from "vitest";
-import { STORE_KEY } from "../../src/store.js";
+import { POSE_STORE_KEY, STORE_KEY } from "../../src/store.js";
 import { mountPage } from "./page.js";
 
 const nextFrame = (): Promise<void> => new Promise(resolve => { requestAnimationFrame(() => { resolve(); }); });
@@ -13,6 +13,7 @@ const canvases = (): number => document.querySelectorAll("canvas").length;
 describe("main", () => {
   test("starts the game, survives a page cached for going back, and stops on a page unloaded for good", async () => {
     localStorage.removeItem(STORE_KEY);
+    localStorage.removeItem(POSE_STORE_KEY);
     mountPage(document);
     expect(canvases()).toBe(0);
     await import("../../src/main.js");

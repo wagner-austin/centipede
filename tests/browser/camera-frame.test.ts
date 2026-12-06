@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  BARK_MARGIN, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_OPEN_ANGLE, OrbitCam, REACH_EASE_RATE,
+  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_OPEN_ANGLE, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, TARGET_CLEAR,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -74,18 +74,18 @@ test("orbits toward a steep trunk's open side when bark blocks or drifts past OR
   });
   cam.az = Math.PI - 0.1; cam.el = 0.4; cam.dist = 10;
   const origin = new THREE.Vector3(), trunkNormal = new THREE.Vector3(0, 0, 1);
-  // Blocked below ORBIT_CLEAR_SHARE: turns briskly toward az = 0 at ORBIT_CLEAR_RATE
+  // Blocked below ORBIT_CLEAR_SHARE: turns smoothly toward az = 0 with exponential damping at ORBIT_CLEAR_RATE
   const azBefore = cam.az;
   cam.update(0.1, origin, trunkNormal);
-  expect(azBefore - cam.az).toBeCloseTo(0.1 * ORBIT_CLEAR_RATE, 9);
+  expect(azBefore - cam.az).toBeCloseTo(azBefore * (1 - Math.exp(-0.1 * ORBIT_CLEAR_RATE)), 9);
   expect(ORBIT_CLEAR_SHARE).toBe(0.75);
 
-  // Open arm past ORBIT_OPEN_ANGLE (60 deg): eases toward the cone edge at half ORBIT_CLEAR_RATE
+  // Open arm past ORBIT_OPEN_ANGLE (60 deg): eases smoothly toward the cone edge at half ORBIT_CLEAR_RATE
   blocked = false;
   cam.az = ORBIT_OPEN_ANGLE + 0.4;
   const coneBefore = cam.az;
   cam.update(0.1, origin, trunkNormal);
-  expect(coneBefore - cam.az).toBeCloseTo(0.1 * ORBIT_CLEAR_RATE * 0.5, 9);
+  expect(coneBefore - cam.az).toBeCloseTo(0.4 * (1 - Math.exp(-0.1 * ORBIT_CLEAR_RATE * 0.5)), 9);
 
   // Inside the +/-ORBIT_OPEN_ANGLE cone and unobstructed: leaves user azimuth untouched
   cam.az = ORBIT_OPEN_ANGLE - 0.1;
@@ -109,17 +109,26 @@ test("orbits toward a steep trunk's open side when bark blocks or drifts past OR
   cam.dispose();
 });
 
-test("lifts a lagged target out of steep bark before probing the arm so shallow angles do not snap in", () => {
+test("lifts a lagged target continuously out of steep bark up to TARGET_CLEAR (capped by ARM_START)", () => {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
   const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, {
     barkClearance: (p: THREE.Vector3): number => p.z,
   });
   cam.az = 0; cam.el = 0.2; cam.dist = 10;
-  // Target sits buried at z = -0.15 on a trunk whose outward normal is +z
+  // Target sits buried at z = -0.15 on a trunk whose outward normal is +z: lifts continuously to exact TARGET_CLEAR
   cam.target.set(0, 5, -0.15);
   cam.update(1 / 60, new THREE.Vector3(0, 5, -0.15), new THREE.Vector3(0, 0, 1));
-  expect(cam.target.z).toBeGreaterThanOrEqual(BARK_MARGIN);
+  expect(cam.target.z).toBeCloseTo(TARGET_CLEAR, 6);
   expect(camera.position.distanceTo(cam.target)).toBeCloseTo(10, 9);
+  // Deeply buried target caps target lift at ARM_START = 1
+  cam.target.set(0, 5, -5);
+  cam.update(1 / 60, new THREE.Vector3(0, 5, -5), new THREE.Vector3(0, 0, 1));
+  expect(cam.target.z).toBeCloseTo(-4, 6);
+  // setView clamps elevation and zoom to valid bounds
+  cam.setView(1.2, -5, 100);
+  expect([cam.az, cam.dist]).toStrictEqual([1.2, MAX_DIST]);
+  cam.setView(1.2, 5, 0.01);
+  expect(cam.dist).toBe(MIN_DIST);
   cam.dispose();
 });
 
@@ -138,26 +147,34 @@ test("allows negative elevation to look up into the sky and up trees while keepi
   cam.dispose();
 });
 
-test("pulls the camera arm in immediately when bark intrudes, and eases back out smoothly once bark clears", () => {
+test("bisects following arm reach continuously and eases both pull-in and release smoothly without single-frame snaps", () => {
   let limit = Infinity;
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
   const cam = new OrbitCam(camera, document.createElement("div"), () => undefined, {
-    barkClearance: (p: THREE.Vector3): number => (p.length() >= limit ? 0 : 10),
+    barkClearance: (p: THREE.Vector3): number => (p.z >= limit && p.z <= limit + 0.5 ? 0 : 10),
   });
   cam.az = 0; cam.el = 0; cam.dist = 10;
   const origin = new THREE.Vector3();
   cam.update(1 / 60, origin, cam.up);
   expect(camera.position.distanceTo(origin)).toBeCloseTo(10, 9);
-  // bark intrudes at distance 4: snaps in immediately so it never clips into wood
-  limit = 4;
+  // Bark intrudes at z = 4.13 (midway inside an ARM_STEP): bisection resolves ~4.13 and eases in at PULL_IN_RATE
+  limit = 4.13;
+  const dtIn = 0.05;
+  cam.update(dtIn, origin, cam.up);
+  const pulled = camera.position.z;
+  const expectedIn = 10 + (4.13 - 10) * (1 - Math.exp(-PULL_IN_RATE * dtIn));
+  expect(pulled).toBeCloseTo(expectedIn, 2);
+  expect(pulled).toBeGreaterThan(5); // no instant 1-frame snap to 4.13
+  // Transient bark right at t = ARM_START (1.0) eases in gently rather than teleporting to 0.8 in one frame
+  limit = 1.0;
   cam.update(1 / 60, origin, cam.up);
-  const pulled = camera.position.distanceTo(origin);
-  expect(pulled).toBeCloseTo(3.8, 9);
-  // bark clears: eases back out at REACH_EASE_RATE rather than snapping straight to 10
+  expect(camera.position.z).toBeGreaterThan(4);
+  // Bark clears: eases back out exponentially at REACH_EASE_RATE
   limit = Infinity;
-  const dt = 0.1;
-  cam.update(dt, origin, cam.up);
-  expect(camera.position.distanceTo(origin)).toBeCloseTo(pulled + (10 - pulled) * dt * REACH_EASE_RATE, 9);
+  const beforeOut = camera.position.z;
+  const dtOut = 0.1;
+  cam.update(dtOut, origin, cam.up);
+  expect(camera.position.z).toBeCloseTo(beforeOut + (10 - beforeOut) * (1 - Math.exp(-REACH_EASE_RATE * dtOut)), 6);
   cam.dispose();
 });
 

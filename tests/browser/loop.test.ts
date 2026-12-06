@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { MAX_STEP, start } from "../../src/loop.js";
-import { STORE_KEY } from "../../src/store.js";
+import { BrowserPoseStore, POSE_STORE_KEY, STORE_KEY } from "../../src/store.js";
 import { held } from "../../src/util.js";
 import { mountPage } from "./page.js";
 
@@ -15,8 +15,8 @@ async function frames(n: number): Promise<void> { for (let k = 0; k < n; k++) aw
 const canvases = (): number => document.querySelectorAll("canvas").length;
 const url = window.location.href;
 
-beforeEach(() => { localStorage.removeItem(STORE_KEY); mountPage(document); });
-afterEach(() => { history.replaceState(null, "", url); });
+beforeEach(() => { localStorage.removeItem(STORE_KEY); localStorage.removeItem(POSE_STORE_KEY); mountPage(document); });
+afterEach(() => { localStorage.removeItem(POSE_STORE_KEY); history.replaceState(null, "", url); });
 
 describe("the frame loop", () => {
   test("ticks and draws once a frame with steps no longer than MAX_STEP, and stops for good", async () => {
@@ -121,5 +121,66 @@ describe("the frame loop", () => {
     hint.style.opacity = "1";
     await wait(7300);
     expect(hint.style.opacity).toBe("1");
+  });
+
+  test("pauses while hidden or context-lost, restores environment on context recovery, and persists pose across reload", async () => {
+    const loop = start(window, document);
+    try {
+      await frames(5);
+      // Simulate walking to a new open-ground pose and orbiting the camera
+      loop.game.carry(15, -20);
+      loop.game.cam.setView(1.5, 0.4, 28);
+      loop.game.tick(1 / 60);
+      // Hide the document: saves pose immediately and pauses rAF
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      const pausedFrames = loop.frames();
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      await frames(4);
+      expect(loop.frames()).toBe(pausedFrames);
+      // WebGL context loss calls preventDefault and keeps rendering paused even when visible again
+      const lost = new Event("webglcontextlost", { cancelable: true });
+      loop.game.renderer.domElement.dispatchEvent(lost);
+      expect(lost.defaultPrevented).toBe(true);
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await frames(3);
+      expect(loop.frames()).toBe(pausedFrames);
+      // Context restore resets baked environment (also check idempotent reset when env is null) and resumes drawing
+      loop.game.renderer.domElement.dispatchEvent(new Event("webglcontextrestored"));
+      loop.game.world.resetEnvironment();
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      await frames(4);
+      expect(loop.frames()).toBeGreaterThan(pausedFrames);
+      // Periodic pose save + pagehide save
+      await wait(1100);
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+      loop.stop();
+    }
+    const saved = new BrowserPoseStore(localStorage).load();
+    if (saved === null) throw new Error("EXPECTED_SAVED_POSE");
+    expect(saved.dist).toBeCloseTo(28, 6);
+
+    // Reloading without ?route= restores saved centipede location and camera view
+    mountPage(document);
+    const reloaded = start(window, document);
+    expect(reloaded.game.bug.trail.head.x).toBeCloseTo(saved.x, 4);
+    expect(reloaded.game.bug.trail.head.z).toBeCloseTo(saved.z, 4);
+    expect(reloaded.game.cam.az).toBeCloseTo(saved.az, 6);
+    expect(reloaded.game.cam.el).toBeCloseTo(saved.el, 6);
+    expect(reloaded.game.cam.dist).toBeCloseTo(saved.dist, 6);
+    reloaded.stop();
+
+    // Explicit ?route=foot ignores saved pose, does not overwrite it, and keeps lastSafePose off tree walls
+    mountPage(document);
+    history.replaceState(null, "", "?route=foot");
+    const routed = start(window, document);
+    expect(routed.game.bug.trail.head.x).toBeCloseTo(5.7, 3);
+    routed.game.tick(1 / 60);
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(saved);
+    routed.stop();
   });
 });

@@ -5,7 +5,10 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SPECIES, SpeciesId } from "../../src/species.js";
-import { BrowserStore, STORE_KEY, decodeCounts, emptyCounts, encodeCounts } from "../../src/store.js";
+import {
+  BrowserPoseStore, BrowserStore, POSE_STORE_KEY, STORE_KEY,
+  decodeCounts, decodePose, emptyCounts, encodeCounts, encodePose, type SavedPose,
+} from "../../src/store.js";
 import { held } from "../../src/util.js";
 import { seededRandom } from "../../src/world/random.js";
 
@@ -106,5 +109,31 @@ describe("BrowserStore over the browser's localStorage", () => {
   test("refuses by name a stored collection that is not what it writes", () => {
     localStorage.setItem(STORE_KEY, JSON.stringify({ monarch: 1 }));
     expect(() => new BrowserStore(localStorage).load()).toThrow(/^STORED_COUNT_INVALID: /);
+  });
+});
+
+describe("encodePose, decodePose, and BrowserPoseStore", () => {
+  beforeEach(() => { localStorage.removeItem(POSE_STORE_KEY); });
+  afterEach(() => { localStorage.removeItem(POSE_STORE_KEY); });
+
+  const sample: SavedPose = { x: 12.5, z: -34.25, heading: 1.2, az: 2.8, el: 0.28, dist: 24 };
+
+  test("round-trips saved poses and persists them through BrowserPoseStore", () => {
+    expect(new BrowserPoseStore(localStorage).load()).toBeNull();
+    expect(decodePose(encodePose(sample))).toStrictEqual(sample);
+    new BrowserPoseStore(localStorage).save(sample);
+    expect(localStorage.getItem(POSE_STORE_KEY)).toBe(encodePose(sample));
+    expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(sample);
+  });
+
+  test("refuses invalid JSON, non-objects, bad fields, non-positive dist, and unknown keys", () => {
+    expect(() => decodePose("{x: 1")).toThrow(SyntaxError);
+    for (const bad of ["null", "[]", "3", '"x"', "true"]) {
+      expect(() => decodePose(bad)).toThrow(/^STORED_POSE_NOT_OBJECT: /);
+    }
+    expect(() => decodePose(JSON.stringify({ ...sample, dist: 0 }))).toThrow(/^STORED_POSE_INVALID: /);
+    expect(() => decodePose(JSON.stringify({ ...sample, x: "bad" }))).toThrow(/^STORED_POSE_INVALID: /);
+    expect(() => decodePose(JSON.stringify({ x: 1, z: 2 }))).toThrow(/^STORED_POSE_INVALID: /);
+    expect(() => decodePose(JSON.stringify({ ...sample, extra: 1 }))).toThrow(/^STORED_POSE_UNKNOWN: /);
   });
 });
