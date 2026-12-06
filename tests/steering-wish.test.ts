@@ -12,7 +12,9 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { wishAlong, type Drive } from "../src/steering.js";
+import { Steering, wishAlong, type Drive } from "../src/steering.js";
+import { SurfaceKind } from "../src/surface.js";
+import { TreeLayout } from "../src/tree-layout.js";
 import { seededRandom } from "../src/world/random.js";
 
 const v3 = (p: THREE.Vector3): { x: number; y: number; z: number } => ({ x: p.x, y: p.y, z: p.z });
@@ -117,5 +119,21 @@ describe("a push on a surface the frame has not turned to", () => {
     // 0.0014^2), 0.98e-6, under 1e-6; 0.002 off it is 2.0e-6
     expect(() => wishAlong(drive(0, -1, up, ahead), new THREE.Vector3(0.0014, -1, 0).normalize(), out)).toThrow(/^STEER_WISH_OPPOSED: /);
     expect(wishAlong(drive(0, -1, up, ahead), new THREE.Vector3(0.002, -1, 0).normalize(), out).length()).toBeCloseTo(1, 12);
+  });
+
+  test("Steering.turnRate projects screen push onto the bark plane instead of crashing when the head normal opposes camera up", () => {
+    const steer = new Steering([], new TreeLayout([]), seededRandom(7));
+    steer.auto = false;
+    steer.v = 3;
+    const up = new THREE.Vector3(0, 1, 0), ahead = new THREE.Vector3(0, 0, 1);
+    steer.drive = drive(1, 0, up, ahead);
+    steer.bark = {
+      head: { x: 0, y: 120, z: 0, nx: 0, ny: -1, nz: 0, kind: SurfaceKind.Bark },
+      fwd: new THREE.Vector3(0, 0, 1),
+      overHead: (v: THREE.Vector3): THREE.Vector3 => v.set(0, 120, 0),
+    };
+    const rate = steer.turnRate(0, 0, 0, 1, []);
+    expect(Number.isFinite(rate)).toBe(true);
+    expect(Math.abs(rate)).toBeGreaterThan(0);
   });
 });
