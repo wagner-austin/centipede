@@ -124,6 +124,8 @@ describe("encodePose, decodePose, and BrowserPoseStore", () => {
     new BrowserPoseStore(localStorage).save(sample);
     expect(localStorage.getItem(POSE_STORE_KEY)).toBe(encodePose(sample));
     expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(sample);
+    new BrowserPoseStore(localStorage).clear();
+    expect(new BrowserPoseStore(localStorage).load()).toBeNull();
   });
 
   test("refuses invalid JSON, non-objects, bad fields, non-positive dist, and unknown keys", () => {

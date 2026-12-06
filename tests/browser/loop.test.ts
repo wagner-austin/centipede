@@ -4,8 +4,11 @@
  * help text fades after seven seconds, and a stopped loop draws nothing more and releases its game.
  */
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { find } from "../../src/dom.js";
 import { MAX_STEP, start } from "../../src/loop.js";
+import { ORIGIN_START } from "../../src/start.js";
 import { BrowserPoseStore, POSE_STORE_KEY, STORE_KEY } from "../../src/store.js";
+import { BrowserTelemetryStore, TELEMETRY_STORE_KEY, TelemetryReason } from "../../src/telemetry-store.js";
 import { held } from "../../src/util.js";
 import { mountPage } from "./page.js";
 
@@ -15,8 +18,8 @@ async function frames(n: number): Promise<void> { for (let k = 0; k < n; k++) aw
 const canvases = (): number => document.querySelectorAll("canvas").length;
 const url = window.location.href;
 
-beforeEach(() => { localStorage.removeItem(STORE_KEY); localStorage.removeItem(POSE_STORE_KEY); mountPage(document); });
-afterEach(() => { localStorage.removeItem(POSE_STORE_KEY); history.replaceState(null, "", url); });
+beforeEach(() => { localStorage.removeItem(STORE_KEY); localStorage.removeItem(POSE_STORE_KEY); localStorage.removeItem(TELEMETRY_STORE_KEY); mountPage(document); });
+afterEach(() => { localStorage.removeItem(POSE_STORE_KEY); localStorage.removeItem(TELEMETRY_STORE_KEY); history.replaceState(null, "", url); });
 
 describe("the frame loop", () => {
   test("ticks and draws once a frame with steps no longer than MAX_STEP, and stops for good", async () => {
@@ -182,5 +185,47 @@ describe("the frame loop", () => {
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
     expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(saved);
     routed.stop();
+  });
+
+  test("?telemetry HUD, window.__centipedeTelemetry, Stuck? reset button, error/fault capture, and ?telemetryEndpoint beacon", async () => {
+    history.replaceState(null, "", "?telemetryEndpoint=not-a-url");
+    expect(() => start(window, document)).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
+    expect(canvases()).toBe(0);
+
+    const endpoint = encodeURIComponent(`${window.location.origin}/telemetry-noop`);
+    history.replaceState(null, "", `?telemetry&telemetryEndpoint=${endpoint}`);
+    const loop = start(window, document);
+    try {
+      const hud = loop.telemetryHud;
+      if (hud === null) throw new Error("NO_TELEMETRY_HUD");
+      expect(hud.parentElement).toBe(document.body);
+      expect(hud.textContent).toContain("legs ");
+      const handle = window.__centipedeTelemetry;
+      if (handle === undefined) throw new Error("NO_TELEMETRY_HANDLE");
+      expect(handle.report().reason).toBe(TelemetryReason.Manual);
+
+      // Move off spawn, save a pose, then trigger page fault and Stuck? reset
+      loop.game.carry(18, -14);
+      loop.game.bug.steer.drive = { x: 0, y: -1, mag: 1, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
+      loop.game.tick(1 / 60);
+      new BrowserPoseStore(localStorage).save(loop.game.savedPose());
+      loop.game.showFault("SYNTHETIC_FAULT");
+      expect(loop.telemetry.summary().errors).toBe(1);
+
+      find(document, "#stuck", HTMLButtonElement).click();
+      expect(loop.game.bug.trail.head.x).toBeCloseTo(ORIGIN_START.x, 3);
+      expect(loop.game.bug.trail.head.z).toBeCloseTo(ORIGIN_START.z, 3);
+      expect(new BrowserPoseStore(localStorage).load()).toBeNull();
+      const saved = new BrowserTelemetryStore(localStorage).load();
+      if (saved === null) throw new Error("EXPECTED_STUCK_REPORT");
+      expect(saved.reason).toBe(TelemetryReason.StuckButton);
+      expect(saved.recentFrames.length).toBeGreaterThan(0);
+      expect(hud.textContent).toContain(TelemetryReason.StuckButton);
+
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    } finally {
+      loop.stop();
+    }
+    expect(window.__centipedeTelemetry).toBeUndefined();
   });
 });
