@@ -46,7 +46,6 @@
   .overlay-button.primary { --overlay-bg: rgba(137, 89, 36, 0.84); font-size: calc(var(--u) * 19); }
   .overlay-button.side { --overlay-bg: rgba(49, 65, 42, 0.78); }
   #dash { right: calc(3% + var(--u) * 28 + env(safe-area-inset-right)); bottom: calc(var(--u) * 100 + env(safe-area-inset-bottom)); width: calc(var(--u) * 100); height: calc(var(--u) * 100); }
-  #rear { right: calc(3% + var(--u) * 148 + env(safe-area-inset-right)); bottom: calc(var(--u) * 155 + env(safe-area-inset-bottom)); width: calc(var(--u) * 66); height: calc(var(--u) * 66); }
   .overlay-button.is-active { transform: scale(0.94); background-color: rgba(110, 129, 65, 0.95); }
   button:focus-visible { outline: 2px solid #f0d393; outline-offset: 4px; }
   .key-hint { display: none; position: absolute; bottom: 18%; font-size: 9px; letter-spacing: 0.08em; opacity: 0.65; }
@@ -104,7 +103,7 @@
 </style>
 </head>
 <body>
-<div id="hint"><span class="touch-hint"><b>Left thumb</b> steers &middot; drag to look &middot; pinch to zoom</span><span class="keyboard-hint"><b>WASD / arrows</b> to steer &middot; drag to look &middot; scroll to zoom</span><br>Hold <b>DASH</b> to run &middot; <b>REAR</b> to rise and creep<br>Brush past butterflies to collect them</div>
+<div id="hint"><span class="touch-hint"><b>Left thumb</b> steers &middot; drag to look &middot; pinch to zoom</span><span class="keyboard-hint"><b>WASD / arrows</b> to steer &middot; drag to look &middot; scroll to zoom</span><br>Hold <b>DASH</b> to run<br>Brush past butterflies to collect them</div>
 <div id="top-right">
   <button id="stuck" class="chip" aria-label="Stuck? Reset to spawn">Stuck?</button>
   <button id="fs-toggle" class="chip" aria-label="Fullscreen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"
@@ -122,7 +121,6 @@
 <div id="toast" role="status"></div>
 <div id="stick" class="joystick console-button" aria-label="Steer"><div class="stick"></div></div>
 <button id="dash" class="overlay-button console-button primary" aria-label="Dash" aria-keyshortcuts="Shift">DASH<span class="key-hint" aria-hidden="true">SHIFT</span></button>
-<button id="rear" class="overlay-button console-button side" aria-label="Rear up" aria-keyshortcuts="Space">REAR<span class="key-hint" aria-hidden="true">SPACE</span></button>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
