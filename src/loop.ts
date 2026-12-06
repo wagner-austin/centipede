@@ -12,7 +12,11 @@ import { Game } from "./game.js";
 import { routeStart } from "./routes.js";
 import { BrowserPoseStore, BrowserStore } from "./store.js";
 import { Telemetry, wireTelemetryErrors, type TelemetrySnapshot } from "./telemetry.js";
-import { BrowserTelemetryStore, parseTelemetryEndpoint } from "./telemetry-store.js";
+import {
+  BrowserTelemetryStore,
+  generateSessionId,
+  resolveTelemetryEndpoint,
+} from "./telemetry-store.js";
 
 /** The longest step one frame may take (seconds): caps sub-steps to 6 so slow frames do not spiral. */
 export const MAX_STEP = 1 / 30;
@@ -54,8 +58,7 @@ export function start(win: Window, doc: Document): Loop {
   const params = new URLSearchParams(win.location.search), asked = params.get("frames");
   const seconds = asked === null ? null : Number(asked);
   if (seconds !== null && !(seconds > 0 && Number.isFinite(seconds))) throw new Error(`FRAMES_INVALID: ?frames=${String(asked)} is not a positive number of seconds`);
-  const endpointRaw = params.get("telemetryEndpoint");
-  const endpoint = endpointRaw === null ? null : parseTelemetryEndpoint(endpointRaw);
+  const endpoint = resolveTelemetryEndpoint(win.location.origin, params.get("telemetryEndpoint"));
   const hasRoute = params.has("route");
   const poseStore = new BrowserPoseStore(win.localStorage);
   const saved = hasRoute ? null : poseStore.load();
@@ -66,6 +69,7 @@ export function start(win: Window, doc: Document): Loop {
   const startedAt = win.performance.now();
   const telemetry = new Telemetry({
     store: new BrowserTelemetryStore(win.localStorage),
+    sessionId: generateSessionId(win.crypto),
     endpoint,
     beacon: (url: string, payload: string): boolean => win.navigator.sendBeacon(url, new Blob([payload], { type: "application/json" })),
     url: win.location.href,

@@ -7,7 +7,7 @@
 import {
   TelemetryEventKind,
   TelemetryReason,
-  encodeTelemetryReport,
+  encodeBeaconEnvelope,
   type FrameSample,
   type FrameTimings,
   type TelemetryCamera,
@@ -63,6 +63,7 @@ declare global {
 /** Configuration for a Telemetry collector. */
 export interface TelemetryDeps {
   readonly store: TelemetryStore;
+  readonly sessionId: string;
   readonly endpoint: string | null;
   readonly beacon: TelemetryBeacon;
   readonly url: string;
@@ -350,7 +351,9 @@ export class Telemetry {
     this.lastReason = reason;
     const report = this.buildReport(reason, nowMs, snap);
     if (persist) this.deps.store.save(report);
-    if (this.deps.endpoint !== null) this.deps.beacon(this.deps.endpoint, encodeTelemetryReport(report));
+    if (this.deps.endpoint !== null) {
+      this.deps.beacon(this.deps.endpoint, encodeBeaconEnvelope(this.deps.sessionId, report));
+    }
     return report;
   }
 }

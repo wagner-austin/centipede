@@ -7,6 +7,13 @@ import { SurfaceKind } from "./surface.js";
 
 export const TELEMETRY_STORE_KEY = "centipede.telemetry.v1";
 export const TELEMETRY_SCHEMA = 1;
+export const PRODUCTION_ORIGIN = "https://centipede.austinwagner.org";
+export const DEFAULT_TELEMETRY_ENDPOINT = "https://search.austinwagner.org/api/telemetry";
+export const TELEMETRY_EVENT_TYPE = "centipede_telemetry";
+export const BEACON_MAX_BYTES = 15 * 1024;
+export const BEACON_MAX_FRAMES = 40;
+export const BEACON_MAX_EVENTS = 20;
+const BEACON_MAX_MESSAGE_CHARS = 160;
 
 /** Why a diagnostic report was generated. */
 export enum TelemetryReason {
@@ -170,6 +177,103 @@ export function parseTelemetryEndpoint(raw: string): string {
     throw new Error(`TELEMETRY_ENDPOINT_INVALID: "${raw}" must use http or https`);
   }
   return parsed.href;
+}
+
+/**
+ * Resolve the active telemetry beacon endpoint from the page origin and optional query override.
+ * Production origin defaults to Corvis's public beacon sink; localhost/test origins stay off unless
+ * `?telemetryEndpoint=<url>` is passed, and `?telemetryEndpoint=off` disables delivery everywhere.
+ */
+export function resolveTelemetryEndpoint(origin: string, rawParam: string | null): string | null {
+  if (rawParam === null) return origin === PRODUCTION_ORIGIN ? DEFAULT_TELEMETRY_ENDPOINT : null;
+  if (rawParam === "off") return null;
+  return parseTelemetryEndpoint(rawParam);
+}
+
+/** Random-bytes provider subset of Web Crypto used to generate per-page-load hex session IDs. */
+export interface RandomBytesSource {
+  getRandomValues(array: Uint8Array): Uint8Array;
+}
+
+/** Generate one random 32-char lowercase hex session ID matching Corvis portal_telemetry validation. */
+export function generateSessionId(cryptoObj: RandomBytesSource): string {
+  const bytes = new Uint8Array(16);
+  cryptoObj.getRandomValues(bytes);
+  let hex = "";
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+  return hex;
+}
+
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+function compactFrame(f: FrameSample): FrameSample {
+  return {
+    tMs: round3(f.tMs), frameMs: round3(f.frameMs), bugMs: round3(f.bugMs),
+    chunkMs: round3(f.chunkMs), treeMs: round3(f.treeMs), renderMs: round3(f.renderMs),
+    x: round3(f.x), y: round3(f.y), z: round3(f.z), heading: round3(f.heading),
+    planted: f.planted, missedFootholds: f.missedFootholds, legInSurface: f.legInSurface,
+    bellyClip: round3(f.bellyClip), stretchOver: f.stretchOver, climbing: f.climbing,
+  };
+}
+
+function compactEvent(e: TelemetryEvent): TelemetryEvent {
+  return {
+    atMs: round3(e.atMs), kind: e.kind, message: e.message.slice(0, BEACON_MAX_MESSAGE_CHARS),
+    frameMs: round3(e.frameMs), bugMs: round3(e.bugMs), chunkMs: round3(e.chunkMs),
+    treeMs: round3(e.treeMs), renderMs: round3(e.renderMs),
+    x: round3(e.x), y: round3(e.y), z: round3(e.z), planted: e.planted,
+  };
+}
+
+function compactReport(
+  r: TelemetryReport,
+  recentFrames: readonly FrameSample[],
+  events: readonly TelemetryEvent[],
+): TelemetryReport {
+  return {
+    schema: r.schema, reason: r.reason, at: r.at, uptimeMs: round3(r.uptimeMs),
+    url: r.url, userAgent: r.userAgent,
+    pose: {
+      x: round3(r.pose.x), y: round3(r.pose.y), z: round3(r.pose.z), heading: round3(r.pose.heading),
+      nx: round3(r.pose.nx), ny: round3(r.pose.ny), nz: round3(r.pose.nz),
+      kind: r.pose.kind, climbing: r.pose.climbing,
+    },
+    camera: { az: round3(r.camera.az), el: round3(r.camera.el), dist: round3(r.camera.dist) },
+    controls: {
+      auto: r.controls.auto, dash: r.controls.dash, rear: r.controls.rear,
+      driveX: round3(r.controls.driveX), driveY: round3(r.controls.driveY), driveMag: round3(r.controls.driveMag),
+    },
+    stats: { ...r.stats, bellyClip: round3(r.stats.bellyClip) },
+    summary: { ...r.summary, maxFrameMs: round3(r.summary.maxFrameMs) },
+    recentFrames, events,
+  };
+}
+
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * Encode a telemetry report into Corvis's POST /public/telemetry JSON envelope, compacting and
+ * trimming older frames/events if needed so the serialized UTF-8 payload stays within maxBytes.
+ */
+export function encodeBeaconEnvelope(
+  sessionId: string,
+  report: TelemetryReport,
+  maxBytes: number = BEACON_MAX_BYTES,
+): string {
+  let frames = report.recentFrames.slice(-BEACON_MAX_FRAMES).map(compactFrame);
+  let events = report.events.slice(-BEACON_MAX_EVENTS).map(compactEvent);
+  const pack = (): string => JSON.stringify({
+    event_type: TELEMETRY_EVENT_TYPE,
+    session_id: sessionId,
+    payload: compactReport(report, frames, events),
+  });
+  let encoded = pack();
+  while (UTF8_ENCODER.encode(encoded).length > maxBytes && (frames.length > 0 || events.length > 0)) {
+    if (frames.length > 0) frames = frames.slice(Math.ceil(frames.length / 2));
+    else events = events.slice(Math.ceil(events.length / 2));
+    encoded = pack();
+  }
+  return encoded;
 }
 
 /** Encode a telemetry report as JSON. */
