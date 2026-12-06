@@ -40,7 +40,7 @@ describe("Gait steep-bark swing lift", () => {
     expect(plainSeg.ground.y).toBeLessThan(0.5);
     const plainHip = hipOf(plain.body, plainLeg.i, plainLeg.side, new THREE.Vector3());
     const startP = plainLeg.p - 0.05, endP = plainLeg.p + 0.2;
-    plainLeg.lift.set(FACE_X + 0.01, plainHip.y - 0.2, plainHip.z + 1.2);
+    plainLeg.lift.set(FACE_X + 0.01, plainHip.y - 0.2, plainHip.z + 1.65);
     plainLeg.foot.copy(plainLeg.lift);
     plainLeg.contact.kind = SurfaceKind.Bark;
     plainLeg.contact.nx = 1; plainLeg.contact.ny = 0; plainLeg.contact.nz = 0;
@@ -54,14 +54,17 @@ describe("Gait steep-bark swing lift", () => {
     };
     poseLeg(plain.body, plainLeg.i, plainHip, plainLeg.foot, plainSeg.ground, plainSeg.ground, plainPose);
 
-    // Place a small bark bump around the plain swing's posed ankle (away from the foot and hip):
-    // knee rotations about hip-to-ankle cannot clear an ankle inside bark, so Gait's 0.08 lift loop
-    // must push the swinging foot outward along `up` until the ankle clears the ridge.
-    const a = plainPose.ankle;
+    // Place a small bark bump strictly around the plain swing's posed ankle, staying clear of
+    // plainLeg.foot so liftOver/keepOut cannot see it; only the steep-bark legInside loop (0.08
+    // outward lift) sees the ankle in bark and pushes the swinging foot outward along `up`.
+    const a = plainPose.ankle, f = plainLeg.foot;
+    const zMid = 0.5 * (a.z + f.z);
+    const zLo = a.z < f.z ? a.z - 0.08 : zMid + 0.01;
+    const zHi = a.z < f.z ? zMid - 0.01 : a.z + 0.08;
     const post = boxMesh(
       0.05, (a.x + 0.04) * TO_SCAN,
-      (a.y - 0.12) * TO_SCAN, (a.y + 0.12) * TO_SCAN,
-      (a.z - 0.12) * TO_SCAN, (a.z + 0.12) * TO_SCAN,
+      (a.y - 0.08) * TO_SCAN, (a.y + 0.08) * TO_SCAN,
+      zLo * TO_SCAN, zHi * TO_SCAN,
     );
     const ridgedLayout = new TreeLayout([
       tree(standTree(buildScan("ridged", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05), post)), SCALE, 0)),
@@ -71,7 +74,9 @@ describe("Gait steep-bark swing lift", () => {
     if (leg === undefined) throw new Error("missing leg 8 side 1");
     const seg = ridged.body.seg(leg.i);
     const hip = hipOf(ridged.body, leg.i, leg.side, new THREE.Vector3());
-    // Confirm the plain swing foot's posed knee really is inside the ridged bark before Gait lifts it.
+    // Confirm plainLeg.foot itself is clear of the bump (so liftOver/keepOut do not move it),
+    // while its posed ankle is inside the bump (so Gait's steep-bark lift loop must fire).
+    expect(ridged.body.ground.trees.woodGap(f.x, f.y, f.z)).toBeGreaterThan(0.01);
     expect(legInside(ridged.body, hip, plainPose.knee, plainPose.ankle)).toBe(true);
 
     leg.lift.copy(plainLeg.lift);
@@ -86,7 +91,7 @@ describe("Gait steep-bark swing lift", () => {
       out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
     };
     poseLeg(ridged.body, leg.i, hip, leg.foot, seg.ground, seg.ground, pose);
-    expect(leg.foot.x).toBeGreaterThan(plainLeg.foot.x + 0.05);
+    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08, 2);
     expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
 });
