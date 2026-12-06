@@ -39,8 +39,8 @@ describe("Gait steep-bark swing lift", () => {
     const plainSeg = plain.body.seg(plainLeg.i);
     expect(plainSeg.ground.y).toBeLessThan(0.5);
     const plainHip = hipOf(plain.body, plainLeg.i, plainLeg.side, new THREE.Vector3());
-    const startP = plainLeg.p - 0.05, endP = plainLeg.p + 0.2;
-    plainLeg.lift.set(FACE_X + 0.01, plainHip.y - 0.2, plainHip.z + 1.65);
+    const startP = plainLeg.p - 0.005, endP = plainLeg.p + 0.5;
+    plainLeg.lift.set(FACE_X + 0.01, plainHip.y - 1.6, plainHip.z + 1.0);
     plainLeg.foot.copy(plainLeg.lift);
     plainLeg.contact.kind = SurfaceKind.Bark;
     plainLeg.contact.nx = 1; plainLeg.contact.ny = 0; plainLeg.contact.nz = 0;
@@ -58,13 +58,10 @@ describe("Gait steep-bark swing lift", () => {
     // plainLeg.foot so liftOver/keepOut cannot see it; only the steep-bark legInside loop (0.08
     // outward lift) sees the ankle in bark and pushes the swinging foot outward along `up`.
     const a = plainPose.ankle, f = plainLeg.foot;
-    const zMid = 0.5 * (a.z + f.z);
-    const zLo = a.z < f.z ? a.z - 0.08 : zMid + 0.01;
-    const zHi = a.z < f.z ? zMid - 0.01 : a.z + 0.08;
     const post = boxMesh(
-      0.05, (a.x + 0.04) * TO_SCAN,
+      (a.x - 0.04) * TO_SCAN, (a.x + 0.04) * TO_SCAN,
       (a.y - 0.08) * TO_SCAN, (a.y + 0.08) * TO_SCAN,
-      zLo * TO_SCAN, zHi * TO_SCAN,
+      (a.z - 0.08) * TO_SCAN, (a.z + 0.08) * TO_SCAN,
     );
     const ridgedLayout = new TreeLayout([
       tree(standTree(buildScan("ridged", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05), post)), SCALE, 0)),
@@ -91,7 +88,9 @@ describe("Gait steep-bark swing lift", () => {
       out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
     };
     poseLeg(ridged.body, leg.i, hip, leg.foot, seg.ground, seg.ground, pose);
-    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08, 2);
+    expect(leg.foot.y).toBeCloseTo(plainLeg.foot.y, 6);
+    expect(leg.foot.z).toBeCloseTo(plainLeg.foot.z, 6);
+    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08, 6);
     expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
 });
