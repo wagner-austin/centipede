@@ -12,7 +12,7 @@
  */
 import { expect } from "vitest";
 import { TEMPO } from "../../src/centipede.js";
-import { SEGMENTS, SPACING } from "../../src/dimensions.js";
+import { BUG_SCALE, SEGMENTS, SPACING } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
 import { OWN_STEP } from "../../src/steering.js";
 import { held } from "../../src/util.js";
@@ -66,8 +66,8 @@ export class DrawnSpacing {
   /** The fastest the head's path was travelled, in the rows' terms. */
   speed(): number { return fastest(this.head, OWN_STEP); }
 
-  /** The tightest turn of the head's path, in the rows' terms. */
-  turn(): number { return tightestTurn(this.head, SPACING / 2); }
+  /** The tightest turn of the head's path, scaled to the frozen BUG_SCALE=1 rows' curvature (SPACING/R). */
+  turn(): number { return tightestTurn(this.head, SPACING / 2) / BUG_SCALE; }
 
   /**
    * Expect the least and the most spacing drawn within the row of the speed and the turn.

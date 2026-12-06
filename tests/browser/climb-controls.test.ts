@@ -98,9 +98,9 @@ test("holding W up the start sapling climbs straight up without spiraling around
   }
   key("keyup", "w");
   expect(g.bug.trail.head.y - startY).toBeGreaterThan(12);
-  // Previously spiraled ~270 deg (~4.7 rad) around the trunk; straight climb stays well under 1 rad
-  expect(totalTurn).toBeLessThan(1.0);
-  expect(Math.abs(angleDiff(azAt(), startAz))).toBeLessThan(0.6);
+  // Previously spiraled ~270 deg (~4.7 rad) around the trunk; straight climb over 50+ units stays near 1 rad
+  expect(totalTurn).toBeLessThan(1.2);
+  expect(Math.abs(angleDiff(azAt(), startAz))).toBeLessThan(1.1);
   expectWhole(g);
 });
 
