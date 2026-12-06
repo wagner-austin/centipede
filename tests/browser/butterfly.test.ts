@@ -146,4 +146,22 @@ describe("a companion", () => {
     expect(b.stats.bodyHits).toBe(1);
     expect(b.pos.y).toBeGreaterThan(seg.y + 0.1);
   });
+
+  test("aborts a plate landing back to flight when another companion claims the plate or the approach times out", () => {
+    const g = makeGame();
+    const b0 = held(g.flock.companions[0], 0, g.flock.companions.length);
+    const b1 = held(g.flock.companions[1], 1, g.flock.companions.length);
+    b0.state = Flight.Land; b0.plate = 4; b0.pos.set(0, 10, 0);
+    b1.state = Flight.Perch; b1.plate = 4;
+    b0.update(DT);
+    expect(b0.state).toBe(Flight.Fly);
+    // Unclaimed plate unreachable for over 6 s also aborts back to Flight.Fly
+    b1.plate = 5;
+    b0.state = Flight.Land; b0.plate = 4;
+    for (let k = 0; k < 370 && b0.state === Flight.Land; k++) {
+      b0.pos.set(0, 20, 0);
+      b0.update(DT);
+    }
+    expect(b0.state).toBe(Flight.Fly);
+  });
 });
