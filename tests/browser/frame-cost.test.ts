@@ -118,7 +118,7 @@ function compare(now: Walked, old: Walked): void {
 test("across the floor a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
   // angling left of straight ahead passes beside the sapling start tree (foot at (0, 50.3)), its
   // feet judged against its bark, without climbing it
-  const now = walk("now", -0.65, -0.76), old = walk("47bda65", -0.65, -0.76);
+  const now = walk("now", -0.61, -0.79), old = walk("47bda65", -0.61, -0.79);
   expect([now.climbed, old.climbed]).toStrictEqual([0, 0]);
   compare(now, old);
 });
