@@ -67,5 +67,5 @@ export interface PushCamera {
 export function cameraWish(push: Push | null, camera: PushCamera): Drive | null {
   if (push === null) return null;
   const ahead = camera.ahead(new THREE.Vector3());
-  return { x: push.x, y: push.y, mag: push.mag, up: { x: -ahead.x || 0, y: 0, z: -ahead.z || 0 }, ahead: { x: 0, y: 1, z: 0 } };
+  return { x: push.x, y: push.y, mag: push.mag, up: { x: -ahead.x, y: 0, z: -ahead.z }, ahead: { x: 0, y: 1, z: 0 } };
 }
