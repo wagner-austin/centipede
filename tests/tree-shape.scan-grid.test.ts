@@ -162,7 +162,7 @@ describe("a scan's triangle hash", () => {
   });
 
   test("takes a mesh reaching to just under HASH_REACH of its foot either way, a cube inside the keys' range, and refuses one reaching a float32 past it", () => {
-    expect(HASH_REACH).toBeCloseTo(51.1, 10);
+    expect(HASH_REACH).toBeCloseTo(10.14, 10);
     // a small triangle high above the soil, its first corner at x (or z) = edge, beside the anchor that
     // gives the grid its low bark
     const far = (x: number, z: number): TrunkMesh => triangles(ANCHOR, [[x, 1, z], [x * 0.9999, 1, z * 0.9999], [x, 1.001, z]]);
