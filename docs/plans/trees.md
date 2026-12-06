@@ -10,6 +10,24 @@ little if the centipede is on the leaf?"
 
 Before a Claude worker builds any part, a Codex session reviews and audits it.
 
+**Revision 7** eliminates camera jitter/bulge snaps, background-resume freeze/lag, and reload
+position resets from the operator's 2026-12-05 playtest at `712b8e5` (board task `9c6c8287`):
+- **Smooth camera without bulge snaps:** `OrbitCam` exponentially smooths `goalUp` (`UP_SMOOTH_RATE = 6`),
+  lifts steep targets continuously to `TARGET_CLEAR = 0.55` (clearing cresting bulges such as frame 221's
+  `0.27` clearance so `t = 1` does not snap 23 units), bisects following `reach()` continuously inside
+  the hit step, eases `armReach` exponentially on both pull-in (`PULL_IN_RATE = 10`) and release
+  (`REACH_EASE_RATE = 3`), and lifts `camera.position` continuously out of bark instead of discrete
+  `ARM_STEP` sawtooth steps.
+- **Background-resume & WebGL recovery:** `src/loop.ts` pauses `rAF` and stops the clock on
+  `visibilitychange` (`doc.hidden`) and `webglcontextlost` (`e.preventDefault()`), resets the clock
+  and re-bakes the PMREM environment (`World.resetEnvironment()`) on `webglcontextrestored` /
+  `pageshow` / visible resume, and lowers `MAX_STEP` from `1/20` (9 physics sub-steps) to `1/30`
+  (at most 6 sub-steps) to prevent mobile resume lag spirals.
+- **Reload pose persistence:** `src/store.ts` (`BrowserPoseStore`, `centipede.pose.v1`) and
+  `src/loop.ts` save the centipede's latest safe ground pose (clear of tree walls by `BODY_BACK`)
+  plus camera orbit `(az, el, dist)` periodically and on hide/pagehide, restoring them on refresh
+  when no `?route=` query is present.
+
 **Revision 6** fixes sapling climb performance, camera framing, and skybox visibility from the
 operator's 2026-12-05 live playtest at `621f6ea` (board task `e92fc919`, rulings
 `c9abff8e` and `ad837a19`):
