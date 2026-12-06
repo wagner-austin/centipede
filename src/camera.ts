@@ -184,6 +184,9 @@ export class OrbitCam {
     else {
       const rate = clear < this.armReach ? PULL_IN_RATE : REACH_EASE_RATE;
       this.armReach += (clear - this.armReach) * (1 - Math.exp(-rate * dt));
+      if (clear < this.armReach && this.bark.barkClearance(_probe.copy(this.target).addScaledVector(_arm, this.armReach)) < BARK_MARGIN) {
+        this.armReach = clear;
+      }
     }
     this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
     if (this.follow && this.el < 0) {
