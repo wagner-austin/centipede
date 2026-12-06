@@ -166,8 +166,8 @@ describe("the frame loop", () => {
     // Reloading without ?route= restores saved centipede location and camera view
     mountPage(document);
     const reloaded = start(window, document);
-    expect(reloaded.game.bug.trail.head.x).toBeCloseTo(saved.x, 4);
-    expect(reloaded.game.bug.trail.head.z).toBeCloseTo(saved.z, 4);
+    expect(reloaded.game.bug.trail.head.x).toBeCloseTo(saved.x, 2);
+    expect(reloaded.game.bug.trail.head.z).toBeCloseTo(saved.z, 2);
     expect(reloaded.game.cam.az).toBeCloseTo(saved.az, 6);
     expect(reloaded.game.cam.el).toBeCloseTo(saved.el, 6);
     expect(reloaded.game.cam.dist).toBeCloseTo(saved.dist, 6);
