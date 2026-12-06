@@ -35,7 +35,11 @@ describe("the fixed routes at the centipede's height", () => {
     await g.world.barkLoaded;
     expect(EYE.dist).toBeGreaterThan(MIN_DIST);
     let bark = 0;
-    for (const [view, turn] of [["ahead", Math.PI], ["back", 0]] as const) {
+    // on between the two saplings flank the bisector (~±72 deg), so also look sideways toward them
+    const angles: readonly (readonly [string, number])[] = name === "between"
+      ? [["ahead", Math.PI], ["back", 0], ["side", -Math.PI / 2]]
+      : [["ahead", Math.PI], ["back", 0]];
+    for (const [view, turn] of angles) {
       g.cam.el = EYE.el;
       g.cam.dist = EYE.dist;
       g.cam.az = g.bug.trail.heading + turn;

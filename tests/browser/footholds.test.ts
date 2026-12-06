@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { Body } from "../../src/body.js";
-import { LEG, legScale, segS } from "../../src/dimensions.js";
+import { BUG_SCALE, LEG, legScale, segS } from "../../src/dimensions.js";
 import { Gait, duty, stride, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
@@ -89,7 +89,7 @@ describe("beside a tall boulder", () => {
     const leg = legAt(g, 8, 1), S = stride(0), D = duty(0), open = new THREE.Vector3();
     expect(g.bug.gait.landingSpot(leg, 0, S, D, open)).toBe(true);
     expect(unfit(g, leg, open)).toBe(false);
-    const rock = boulderBeside(g, leg, open, 0.15, 1, 0.3);
+    const rock = boulderBeside(g, leg, open, 0.15 * BUG_SCALE, 1 * BUG_SCALE, 0.3 * BUG_SCALE);
     const tried = triedSpots(g, leg, rock), clear = tried.map(p => !unfit(g, leg, p));
     // its own spot, pushed in under the hip, is no foothold for the drawn leg; a spot along the body is
     expect(clear[0]).toBe(false);
@@ -111,7 +111,7 @@ describe("beside a tall boulder", () => {
     const leg = legAt(g, 8, 1), S = stride(0), D = duty(0), open = new THREE.Vector3();
     g.bug.gait.landingSpot(leg, 0, S, D, open);
     // its kept-off edge at the hip itself (claim 621e3292, upheld): 0.02 out, a turned knee clears the own spot
-    const rock = boulderBeside(g, leg, open, 0, 6, 1.2);
+    const rock = boulderBeside(g, leg, open, 0, 6 * BUG_SCALE, 1.2 * BUG_SCALE);
     for (const p of triedSpots(g, leg, rock)) expect(unfit(g, leg, p)).toBe(true);
     // with none clear the spot given is its own, for the raised foot to keep heading toward
     const own = new THREE.Vector3();
