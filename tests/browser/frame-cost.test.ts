@@ -25,6 +25,7 @@
  */
 import { expect, test } from "vitest";
 import type { BarkHit } from "../../src/bark-nearest.js";
+import { TEMPO } from "../../src/centipede.js";
 import { climbing } from "../../src/steering.js";
 import type { CastHit } from "../../src/surface.js";
 import { takeOldPath } from "./old-path.js";
@@ -80,7 +81,7 @@ function walk(path: "now" | "47bda65", x: number, y: number): Walked {
     g.tick(DT);
     if (climbing(g.bug.trail.head)) climbed++;
   }
-  expect(g.bug.t).toBeCloseTo(66, 9);
+  expect(g.bug.t).toBeCloseTo((120 + FRAMES) * DT * TEMPO, 9);
   const s = g.bug.stats;
   g.dispose();
   return {
