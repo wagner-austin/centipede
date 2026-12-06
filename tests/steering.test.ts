@@ -10,7 +10,7 @@ import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, LOOK, Pace, SELF_CLEAR, Steering, slide, type Footing } from "../src/steering.js";
 import { SurfaceKind } from "../src/surface.js";
-import type { Point2, Point3 } from "../src/trail.js";
+import type { Point3 } from "../src/trail.js";
 import { angleDiff, held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 import { headingDrive } from "./drive-fixtures.js";
@@ -171,8 +171,21 @@ describe("the turn rate", () => {
   test("its own body's far segments ahead bend the player's path too", () => {
     const st = new Steering([], OPEN, seededRandom(99));
     st.auto = false; st.v = 3; st.drive = headingDrive(0, 1);
-    const body: Point2[] = [...Array.from({ length: 6 }, () => ({ x: 0, z: -5 })), { x: 0.2, z: 1.5 }];
+    const body: Point3[] = [...Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: -5 })), { x: 0.2, y: 0, z: 1.5 }];
     expect(st.turnRate(0, 0, 0, 0, body)).toBeLessThan(0);
+  });
+
+  test("on bark, far body segments on the same bark plane bend the player away while segments off the plane are ignored", () => {
+    const st = new Steering([], OPEN, seededRandom(99));
+    st.auto = false; st.v = 3;
+    st.drive = { x: 0, y: -1, mag: 1, up: { x: 0, y: 0, z: 1 }, ahead: { x: 0, y: 1, z: 0 } };
+    const head = { x: 0, y: 10, z: 0, nx: 0, ny: 0, nz: 1, kind: SurfaceKind.Bark };
+    st.bark = { head, fwd: new THREE.Vector3(0, 1, 0), overHead: (out: THREE.Vector3): THREE.Vector3 => out.set(0, 10, 0.2) };
+    const farBehind = Array.from({ length: 6 }, () => ({ x: 0, y: 5, z: 0 }));
+    const offPlane: Point3[] = [...farBehind, { x: -0.2, y: 11.2, z: SELF_CLEAR + 0.5 }];
+    expect(st.turnRate(0, 0, 0, 0, offPlane)).toBeCloseTo(0, 12);
+    const inPlane: Point3[] = [...farBehind, { x: -0.2, y: 11.2, z: 0 }];
+    expect(st.turnRate(0, 0, 0, 0, inPlane)).toBeLessThan(0);
   });
 });
 
@@ -188,7 +201,7 @@ function worked(x: number, z: number, ring: number, weight: number): number {
 }
 
 /** The autopilot's turn with these rocks and body, less its turn with neither: what they add. */
-function autoAdded(rocks: Obstacle[], body: Point2[]): number {
+function autoAdded(rocks: Obstacle[], body: Point3[]): number {
   const bare = new Steering([], OPEN, seededRandom(99)), st = new Steering(rocks, OPEN, seededRandom(99));
   bare.v = 100; st.v = 100;
   return st.turnRate(0, 0, 0, 0, body) - bare.turnRate(0, 0, 0, 0, []);
@@ -229,10 +242,10 @@ describe("what an obstacle adds to the turn", () => {
   });
 
   test("the autopilot keeps clear of its body from the seventh segment back, by the worked amount at seven tenths", () => {
-    const far = (seg: number, p: Point2): Point2[] => [...Array.from({ length: seg }, () => ({ x: 50, z: -50 })), p];
-    expect(autoAdded([], far(5, { x: 0.3, z: 1.2 }))).toBe(0);
-    expect(autoAdded([], far(6, { x: 0.3, z: 1.2 }))).toBeCloseTo(worked(0.3, 1.2, 0.95, 0.7), 12);
-    expect(autoAdded([], far(6, { x: -0.6, z: 1.5 }))).toBeCloseTo(worked(-0.6, 1.5, 0.95, 0.7), 12);
+    const far = (seg: number, p: Point3): Point3[] => [...Array.from({ length: seg }, () => ({ x: 50, y: 0, z: -50 })), p];
+    expect(autoAdded([], far(5, { x: 0.3, y: 0, z: 1.2 }))).toBe(0);
+    expect(autoAdded([], far(6, { x: 0.3, y: 0, z: 1.2 }))).toBeCloseTo(worked(0.3, 1.2, 0.95, 0.7), 12);
+    expect(autoAdded([], far(6, { x: -0.6, y: 0, z: 1.5 }))).toBeCloseTo(worked(-0.6, 1.5, 0.95, 0.7), 12);
   });
 });
 
