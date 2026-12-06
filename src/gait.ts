@@ -179,11 +179,11 @@ export class Gait {
    * Raises:
    *   Error: SURFACE_CAST_INSIDE from the set-down (Body.drop).
    */
-  neutralFoot(i: number, side: number, s: number, out: THREE.Vector3): THREE.Vector3 {
+  neutralFoot(i: number, side: number, s: number, out: THREE.Vector3, spread = 1): THREE.Vector3 {
     const pose = this.body.trail.pose(s, _pose), up = stanceUp(pose.ground, _spotUp);
     const ls = legScale(i);
     // the longer rear legs spend their extra length reaching back more than out
-    const lat = side * (segWidth(i) + LEG.lateral * Math.pow(ls, 0.75));
+    const lat = side * (segWidth(i) + LEG.lateral * Math.pow(ls, 0.75) * spread);
     // splayed all round like a spider's: the front legs reach forward, the rear ones far back
     const fwd = lerp(0.55, -0.65, i / (WALKING - 1)) * ls;
     // forward and right along the ground the legs stand by: straight up, the pose's heading in plan
@@ -338,12 +338,16 @@ export class Gait {
    */
   private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3, contact: Contact): boolean {
     const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
-    this.neutralFoot(leg.i, leg.side, s, out);
-    this.pullIn(leg, out, LAND_REACH);
-    const hit = this.setDown(leg.i, out, _spotUp);
-    if (hit === null) return false;
-    holdContact(hit, contact);
-    return true;
+    for (const spread of [1, 0.4]) {
+      this.neutralFoot(leg.i, leg.side, s, out, spread);
+      this.pullIn(leg, out, LAND_REACH);
+      const hit = this.setDown(leg.i, out, _spotUp);
+      if (hit !== null) {
+        holdContact(hit, contact);
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

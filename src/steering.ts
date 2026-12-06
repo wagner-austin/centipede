@@ -327,7 +327,7 @@ export class Steering {
    * Returns:
    *   number: radians per second.
    */
-  turnRate(x: number, z: number, heading: number, t: number, body: readonly Point2[]): number {
+  turnRate(x: number, z: number, heading: number, t: number, body: readonly Point3[]): number {
     const limit = this.v / MIN_TURN_RADIUS + CREEP_TURN;
     const turn = clamp((this.auto ? this.autoTurn(x, z, heading, t, body) : this.playerTurn(x, z, heading, t, body)) + this.antennaTurn, -limit, limit);
     return this.bark ? turn : this.clearOfRings(x, z, heading, turn, limit);
@@ -393,7 +393,7 @@ export class Steering {
     return Math.atan2(_c.crossVectors(fwd, w).dot(n), fwd.dot(w));
   }
 
-  private playerTurn(x: number, z: number, heading: number, t: number, body: readonly Point2[]): number {
+  private playerTurn(x: number, z: number, heading: number, t: number, body: readonly Point3[]): number {
     this.hugging = 0; this.follow = null; this.escape = null;
     this.check = this.here(t, x, z);
     const d = this.drive;
@@ -402,7 +402,16 @@ export class Steering {
     // asked to turn right round: commit to one side rather than dithering across the back
     if (Math.abs(diff) > 2.7) diff = this.lastSign * Math.abs(diff); else this.lastSign = Math.sign(diff) || 1;
     let turn = 3.4 * diff;
-    if (this.bark) return turn;
+    const b = this.bark;
+    if (b) {
+      const n = _n.set(b.head.nx, b.head.ny, b.head.nz), across = _c.crossVectors(n, b.fwd), o = b.head;
+      for (const p of body.slice(6)) {
+        const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
+        if (Math.abs(dx * n.x + dy * n.y + dz * n.z) >= SELF_CLEAR) continue;
+        turn += this.avoid(0, 0, 0, dx * across.x + dy * across.y + dz * across.z, dx * b.fwd.x + dy * b.fwd.y + dz * b.fwd.z, 0.95 * BUG_SCALE, 0.8);
+      }
+      return turn;
+    }
     // a little of the autopilot's caution, so it bends round a boulder rather than scraping it
     for (const r of this.rocks) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 0.3);
     turn += this.avoidWall(x, z, heading, 0.3);

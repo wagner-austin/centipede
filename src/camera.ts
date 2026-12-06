@@ -30,12 +30,12 @@ export const REACH_EASE_RATE = 3;
 const UP_SMOOTH_RATE = 6;
 /**
  * When bark shortens the following camera arm below this share of its desired distance on steep bark,
- * or the arm drifts past ORBIT_OPEN_ANGLE from the trunk's outward side, orbit azimuth smoothly toward
- * the open side at up to ORBIT_CLEAR_RATE (rad/s) instead of zooming in close.
+ * orbit azimuth smoothly toward the open side at up to ORBIT_CLEAR_RATE (rad/s), bounded within
+ * ORBIT_MAX_SWING of the player's chosen azimuth so climbing never winds the camera around a tree.
  */
-export const ORBIT_CLEAR_SHARE = 0.75;
-export const ORBIT_OPEN_ANGLE = Math.PI / 3;
-export const ORBIT_CLEAR_RATE = 2.5;
+export const ORBIT_CLEAR_SHARE = 0.55;
+export const ORBIT_CLEAR_RATE = 2;
+export const ORBIT_MAX_SWING = Math.PI / 2;
 const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
@@ -60,6 +60,8 @@ export class OrbitCam {
   private hasUp = false;
   /** Whether the user currently holds a pointer on the view (pauses automatic trunk-avoidance orbit). */
   private dragging = false;
+  /** Player-chosen azimuth anchor: automatic trunk avoidance stays within +/-ORBIT_MAX_SWING of this. */
+  private anchorAz = NaN;
   /** Told of every touch on the view. */
   private readonly onTouch: () => void;
   private readonly bark: Bark;
@@ -95,6 +97,7 @@ export class OrbitCam {
       const before = spread();
       if (pointers.size === 1) {
         this.az -= (e.clientX - p.x) * 0.008;
+        this.anchorAz = this.az;
         this.el = clamp(this.el + (e.clientY - p.y) * 0.006, MIN_EL, MAX_EL);
       }
       p.x = e.clientX; p.y = e.clientY;
@@ -129,6 +132,7 @@ export class OrbitCam {
   /** Restore a saved orbit view, clamped to valid elevation and zoom bounds. */
   setView(az: number, el: number, dist: number): void {
     this.az = az;
+    this.anchorAz = az;
     this.el = clamp(el, MIN_EL, MAX_EL);
     this.dist = clamp(dist, MIN_DIST, MAX_DIST);
   }
@@ -164,21 +168,16 @@ export class OrbitCam {
         lifted += step;
       }
     }
+    if (Number.isNaN(this.anchorAz)) this.anchorAz = this.az;
     const distance = this.dist;
     this.arm(_arm);
     let clear = this.reach(distance);
-    if (this.follow && !this.dragging && steep) {
-      const want = Math.atan2(this.smoothUp.x, this.smoothUp.z), off = angleDiff(want, this.az);
-      if (clear < distance * ORBIT_CLEAR_SHARE) {
-        this.az += off * (1 - Math.exp(-ORBIT_CLEAR_RATE * dt));
-        this.arm(_arm);
-        clear = this.reach(distance);
-      } else if (Math.abs(off) > ORBIT_OPEN_ANGLE) {
-        const edge = angleDiff(want - Math.sign(off) * ORBIT_OPEN_ANGLE, this.az);
-        this.az += edge * (1 - Math.exp(-ORBIT_CLEAR_RATE * 0.5 * dt));
-        this.arm(_arm);
-        clear = this.reach(distance);
-      }
+    if (this.follow && !this.dragging && steep && clear < distance * ORBIT_CLEAR_SHARE) {
+      const want = Math.atan2(this.smoothUp.x, this.smoothUp.z);
+      const goalAz = this.anchorAz + clamp(angleDiff(want, this.anchorAz), -ORBIT_MAX_SWING, ORBIT_MAX_SWING);
+      this.az += angleDiff(goalAz, this.az) * (1 - Math.exp(-ORBIT_CLEAR_RATE * dt));
+      this.arm(_arm);
+      clear = this.reach(distance);
     }
     if (!this.follow || Number.isNaN(this.armReach)) this.armReach = clear;
     else {

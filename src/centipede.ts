@@ -217,12 +217,17 @@ export class Centipede {
       // a step along the head's forward, which runs along the surface
       const h = tr.head, f = tr.fwd, np = { x: h.x + f.x * v * dt, y: h.y + f.y * v * dt, z: h.z + f.z * v * dt };
       const was = tr.heading;
-      tr.turn(angleDiff(st.constrain(np, was, this.body.segPoses), was));
-      tr.overHead(_before);
-      tr.advance(np);
-      // held back (pressed against something): the legs step no faster than the body goes, as far as
-      // the body over the head moved, not the step asked for nor the head's touch
-      stepRate = freq * Math.min(1, tr.overHead(_after).distanceTo(_before) / (v * dt));
+      const slideTo = st.constrain(np, was, this.body.segPoses);
+      if ((np.x - h.x) * f.x + (np.y - h.y) * f.y + (np.z - h.z) * f.z > 0) {
+        tr.turn(angleDiff(slideTo, was));
+        tr.overHead(_before);
+        tr.advance(np);
+        // held back (pressed against something): the legs step no faster than the body goes, as far as
+        // the body over the head moved, not the step asked for nor the head's touch
+        stepRate = freq * Math.min(1, tr.overHead(_after).distanceTo(_before) / (v * dt));
+      } else {
+        stepRate = 0;
+      }
     }
     if (st.hugging > 0.2) this.stats.hugFrames++;
     this.phi += stepRate * dt;
