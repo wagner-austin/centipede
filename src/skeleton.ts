@@ -28,6 +28,23 @@ const _tp = [t0, t1, t2, t3, t4], joint = (k: number): THREE.Vector3 => held(_tp
 const ringS = (r: number): number => held(CORE_RING_S[r], r, CORE_RINGS);
 const ringAlong = (r: number): number => held(CORE_RING_ALONG[r], r, CORE_RINGS);
 const _along = new THREE.Vector3(), _round = new THREE.Vector3();
+/** How many rings at each end of the flank tube draw in to close it. */
+export const CAP_RINGS = 3;
+/**
+ * The share of its width a flank ring keeps `fromEnd` rings in from the tube's nearer end: a quarter
+ * circle from a hair's width at the end ring to full width CAP_RINGS in, so each end is a rounded tip.
+ */
+export function endCap(fromEnd: number): number {
+  const t = Math.min(1, fromEnd / CAP_RINGS);
+  return Math.max(0.02, Math.sqrt(1 - (1 - t) * (1 - t)));
+}
+/** The tarsus drawn: its five joints' corners each cut by two points, so the whip bends without an elbow. */
+const _whip = Array.from({ length: TARSUS_BONES + 1 }, () => new THREE.Vector3());
+const whip = (k: number): THREE.Vector3 => held(_whip[k], k, _whip.length);
+/** How far along each of a corner's two bones its cut lies. */
+const CORNER_CUT = 0.3;
+/** The tarsus's radius at its ankle and at its last bone's base, before the leg's own scale. */
+const TARSUS_R0 = 0.0072, TARSUS_R1 = 0.0026;
 
 /** Pose the back plates, belly plates and flank tube. */
 export function writeBody(model: Model, body: Body): void {
@@ -38,7 +55,9 @@ export function writeBody(model: Model, body: Body): void {
     tergites.setMatrixAt(k, _m2.multiplyMatrices(plate, _m));
   }
   for (let i = 0; i < SEGMENTS; i++) {
-    _m.makeTranslation(0, BODY.sterniteY, 0).multiply(_s.makeScale(segWidth(i) * 0.7, BODY.sterniteHalfThick, 0.12 * BUG_SCALE));
+    // within the flank's own width (0.82 of the segment's, and narrowing behind the last segment)
+    const last = i === SEGMENTS - 1;
+    _m.makeTranslation(0, BODY.sterniteY, last ? 0.05 * BUG_SCALE : 0).multiply(_s.makeScale(segWidth(i) * (last ? 0.45 : 0.6), BODY.sterniteHalfThick, (last ? 0.07 : 0.12) * BUG_SCALE));
     sternites.setMatrixAt(i, _m2.multiplyMatrices(body.segMat(i), _m));
   }
   tergites.instanceMatrix.needsUpdate = true;
@@ -56,8 +75,10 @@ export function writeBody(model: Model, body: Body): void {
     _up.set(0, 1, 0).applyQuaternion(_q);
     _c.set(pose.x, pose.y, pose.z);
     const front = smoothstep(s0, segS(0), s), back = smoothstep(segS(SEGMENTS - 1), s1, s);
-    const hw = 0.82 * segWidth(clamp(along, 0, SEGMENTS - 1)) * lerp(0.7, 1, front) * lerp(1, 0.45, back);
-    const hh = BODY.coreHalfHeight * lerp(0.8, 1, front) * lerp(1, 0.55, back);
+    // the tube is closed: its two end rings draw in round a nose and a tail tip, so nothing sees into it
+    const cap = endCap(Math.min(r, CORE_RINGS - 1 - r));
+    const hw = 0.82 * segWidth(clamp(along, 0, SEGMENTS - 1)) * lerp(0.7, 1, front) * lerp(1, 0.45, back) * cap;
+    const hh = BODY.coreHalfHeight * lerp(0.8, 1, front) * lerp(1, 0.55, back) * cap;
     for (let k = 0; k < CORE_RADIAL; k++) {
       const a = (k / CORE_RADIAL) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
@@ -117,7 +138,7 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     stats.legFrames++;
     // one for a leg whose ankle the tarsus puts past femur plus tibia, none at or within it
     stats.stretchOver += Math.max(0, Math.sign(dist - reach));
-    setBone(coxa, idx, _a, leg.hip, 0.02 * BUG_SCALE * ls);
+    setBone(coxa, idx, _a, leg.hip, 0.016 * BUG_SCALE * ls);
     setBone(femur, idx, leg.hip, leg.knee, 0.0115 * BUG_SCALE * ls);
     setBone(tibia, idx, leg.knee, ankle, 0.0095 * BUG_SCALE * ls);
     // the long, whip-like tarsus: bowed out from the ankle down to its foothold, then lying on along
@@ -131,8 +152,16 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     // the tip held out of the surface along the leg's up, measured as the foot is set (Body.liftOver)
     t3.addScaledVector(up, body.liftOver(t3, up, legReach(i), 0.008 * BUG_SCALE));
     t4.addScaledVector(up, body.liftOver(t4, up, legReach(i), 0.028 * BUG_SCALE));
+    // ankle, then each of the three corners cut by a point on the bone into it and one on the bone out
+    // of it, then the tip: every drawn point lies on the joints' own line, so none dips under it
+    whip(0).copy(t0);
+    for (let c = 1; c <= 3; c++) {
+      whip(2 * c - 1).lerpVectors(joint(c), joint(c - 1), CORNER_CUT);
+      whip(2 * c).lerpVectors(joint(c), joint(c + 1), CORNER_CUT);
+    }
+    whip(TARSUS_BONES).copy(t4);
     for (let k = 0; k < TARSUS_BONES; k++) {
-      setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * BUG_SCALE * ls);
+      setBone(tarsus, idx * TARSUS_BONES + k, whip(k), whip(k + 1), lerp(TARSUS_R0, TARSUS_R1, k / (TARSUS_BONES - 1)) * BUG_SCALE * ls);
     }
     setPoint(joints, idx * 2, leg.knee, 0.0125 * BUG_SCALE * ls);
     setPoint(joints, idx * 2 + 1, ankle, 0.0095 * BUG_SCALE * ls);

@@ -13,10 +13,13 @@ import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.js";
 import { ANTENNA_ARTICLES, BUG_SCALE, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
 import { articleGeometry, boneGeometry, held, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
+import { LEG_SPINES, spinedBone } from "./leg-parts.js";
 import { seededRandom } from "./world/random.js";
 
 const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
 const AMBER = 0xa8784a;
+/** The belly plates and leg bases: a dull cream that keeps its shading in full sun. */
+const PALE = 0xa3966f;
 /** How steeply the cuticle's relief tilts its normals: the slope of a unit of height across one texel. */
 const CUTICLE_RELIEF = 2.5;
 /** A full turn, the plate's discs' sweep: a sum, so that no larger sweep (the same circle) can stand in for it. */
@@ -192,14 +195,20 @@ function membraneCanvas(seed: number): HTMLCanvasElement {
 /** A ring round a leg article: where along it (0..1) and how far either side. */
 export interface Ring extends ReadonlyArray<number> { readonly 0: number; readonly 1: number; readonly length: 2 }
 
-/** Leg article colours along its length: cream ringed with bands of navy. */
-function bandCanvas(bands: readonly Ring[]): HTMLCanvasElement {
-  const w = 4, h = 128, { canvas, g } = paint(w, h);
-  g.fillStyle = rgba(CREAM, 1); g.fillRect(0, 0, w, h);
+/** The tarsus's amber and the darker amber of the joints between its many short articles, as r,g,b. */
+const TARSUS_AMBER = "168,120,74", TARSUS_JOINT = "96,64,38";
+
+/**
+ * A leg article's colours along its length: a ground colour ringed with bands of another (r,g,b each):
+ * cream ringed with navy on femur and tibia, amber ringed at its joints on the tarsus.
+ */
+function bandCanvas(bands: readonly Ring[], ground: string, band: string): HTMLCanvasElement {
+  const w = 4, h = 256, { canvas, g } = paint(w, h);
+  g.fillStyle = rgba(ground, 1); g.fillRect(0, 0, w, h);
   for (const [v, width] of bands) {
     const grad = g.createLinearGradient(0, h * (v - width), 0, h * (v + width));
-    grad.addColorStop(0, rgba(NAVY, 0)); grad.addColorStop(0.2, rgba(NAVY, 0.95));
-    grad.addColorStop(0.8, rgba(NAVY, 0.95)); grad.addColorStop(1, rgba(NAVY, 0));
+    grad.addColorStop(0, rgba(band, 0)); grad.addColorStop(0.08, rgba(band, 0.95));
+    grad.addColorStop(0.92, rgba(band, 0.95)); grad.addColorStop(1, rgba(band, 0));
     g.fillStyle = grad; g.fillRect(0, h * (v - width), w, h * 2 * width);
   }
   return canvas;
@@ -411,7 +420,7 @@ export function buildModel(scene: THREE.Scene): Model {
   const c = new THREE.Color();
   for (let k = 0; k < PLATES; k++) tergites.setColorAt(k, plateTint(k, c));
   const sternites = instanced(plateGeometry({ n: 3, rim: 0.4, dome: 0.6, under: 0.6, shear: 0, arch: 0 }),
-    new THREE.MeshStandardMaterial({ color: 0xcfc2a0, roughness: 0.6 }), SEGMENTS);
+    new THREE.MeshStandardMaterial({ color: PALE, roughness: 0.6 }), SEGMENTS);
 
   const memTex = canvasTexture(membraneCanvas(5), true);
   memTex.wrapS = memTex.wrapT = THREE.RepeatWrapping;
@@ -419,12 +428,12 @@ export function buildModel(scene: THREE.Scene): Model {
     sheen: 0.4, sheenColor: new THREE.Color(0x8090a8), sheenRoughness: 0.5, envMapIntensity: 0.5 }));
 
   const legMat = (bands: readonly Ring[]): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({ map: canvasTexture(bandCanvas(bands), true), roughness: 0.5 });
-  const coxa = instanced(articleGeometry(1, 0.85, 0.1, 8), legMat([]), legCount);
-  const femur = instanced(boneGeometry(1, 0.85, 7), legMat(rings(4, 0.085)), legCount);
-  const tibia = instanced(boneGeometry(1, 0.75, 7), legMat(rings(4, 0.085, 0.25)), legCount);
-  const tarsus = instanced(boneGeometry(1, 0.8, 5),
-    new THREE.MeshStandardMaterial({ color: AMBER, roughness: 0.45 }), legCount * TARSUS_BONES);
+    new THREE.MeshStandardMaterial({ color: 0xd6d0c4, map: canvasTexture(bandCanvas(bands, CREAM, NAVY), true), roughness: 0.5 });
+  const coxa = instanced(articleGeometry(1, 0.8, 0.12, 14), new THREE.MeshStandardMaterial({ color: PALE, roughness: 0.55 }), legCount);
+  const femur = instanced(spinedBone(1, 0.82, 8, LEG_SPINES), legMat(rings(4, 0.085)), legCount);
+  const tibia = instanced(spinedBone(1, 0.75, 8, LEG_SPINES), legMat(rings(4, 0.085, 0.25)), legCount);
+  const tarsus = instanced(boneGeometry(1, 0.86, 6),
+    new THREE.MeshStandardMaterial({ map: canvasTexture(bandCanvas(rings(3, 0.05), TARSUS_AMBER, TARSUS_JOINT), true), roughness: 0.45 }), legCount * TARSUS_BONES);
   const joints = instanced(new THREE.SphereGeometry(1, 8, 6), chitin(0xd8cba6, { clearcoat: 0.2 }), legCount * 2);
 
   const antennae = instanced(boneGeometry(1, 0.85, 5), chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5 }), ANTENNA_ARTICLES * 2);

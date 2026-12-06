@@ -31,7 +31,7 @@ export const ANTENNA_ARTICLES = 40;  // longer than the body
 export const ULTIMATE_ARTICLES = 26; // the trailing last legs
 /** The most articles any feeler has: what each per-article scratch list a step or a drawing reuses holds. */
 export const FEELER_ARTICLES_MAX = Math.max(ANTENNA_ARTICLES, ULTIMATE_ARTICLES);
-export const TARSUS_BONES = 4;       // the whip-like tarsus: down to the ground, then along it
+export const TARSUS_BONES = 7;       // the whip-like tarsus: down to the ground, then along it, its three corners cut
 
 /**
  * A front leg's articles; legScale stretches them toward the rear. Long enough that a foot at rest
