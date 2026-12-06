@@ -68,10 +68,10 @@ test("keeps world up (0, 1, 0) permanently even as the surface normal rotates th
 
 test("orbits toward a steep trunk's open side within ORBIT_MAX_SWING when bark blocks, leaves unobstructed views untouched, and pauses while dragging", () => {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500), elNode = document.createElement("div");
-  // Bark blocks any arm pointing into -z past distance 2; +z is open.
+  // Bark blocks the arm past distance 2 while blocked is true; +z is the open normal.
   let blocked = true;
   const cam = new OrbitCam(camera, elNode, () => undefined, {
-    barkClearance: (p: THREE.Vector3): number => (blocked && p.z < -2 ? 0 : 10),
+    barkClearance: (p: THREE.Vector3): number => (blocked && p.length() > 2 ? 0 : 10),
   });
   cam.setView(Math.PI - 0.1, 0.4, 10);
   const origin = new THREE.Vector3(), trunkNormal = new THREE.Vector3(0, 0, 1);
