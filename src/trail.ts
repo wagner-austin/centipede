@@ -12,17 +12,17 @@
  * path runs on from the floor up a trunk and back down the same way.
  */
 import * as THREE from "three";
-import { BODY_H, HEAD_TO_SEG0, SEGMENTS, SPACING, segS } from "./dimensions.js";
+import { BODY_H, BUG_SCALE, HEAD_TO_SEG0, SEGMENTS, SPACING, segS } from "./dimensions.js";
 import { SurfaceKind, newSurfaceHit, type SurfaceHit } from "./surface.js";
 import { firstAtLeast, held, smoothstep } from "./util.js";
 
 /** How far apart the path's points are laid, as the balls that set them down are. */
 export const STEP = 0.03;
 /** The body length of one wave of the sideways undulation (Trail.lateral). */
-export const UNDULATION_WAVELENGTH = 2.9;
-/** The sideways undulation's amplitude a body walking at v eases to (Trail.undA): none to 1.4, the whole 0.045 from 3.2. */
-export const swayAt = (v: number): number => 0.045 * smoothstep(1.4, 3.2, v);
-const MAX_POINTS = 460;
+export const UNDULATION_WAVELENGTH = 2.9 * BUG_SCALE;
+/** The sideways undulation's amplitude a body walking at v eases to (Trail.undA). */
+export const swayAt = (v: number): number => 0.045 * BUG_SCALE * smoothstep(1.4, 3.2, v);
+const MAX_POINTS = 560;
 /**
  * How far from the surface a point the path is set down from may lie: a head moves some 0.05 a frame
  * and a point laid behind it STEP along a chord, so a point farther off than this is a fault, and
@@ -49,15 +49,6 @@ export const PATH_LIFT = BODY_H;
  * mesh's faces, whose way out turns at each edge, and a body set on one point's would jolt there.
  */
 const FRAME_SPAN = 0.15;
-/**
- * The threat posture curls the front of the body up off the ground: the bend starts REAR_PIVOT back
- * along the body and steepens toward the head, which ends REAR_ANGLE above level (the front half of
- * the body in the air). The body bends rather than stretches: each raised segment keeps its arc
- * length, so the raised part draws back over the path.
- */
-export const REAR_PIVOT = 2.1;
-export const REAR_ANGLE = 1.35;
-const REAR_SAMPLES = 64;
 
 /** A point on the ground plane. */
 export interface Point2 { x: number; z: number }
@@ -84,16 +75,6 @@ export interface PathSurface {
   nearest(x: number, y: number, z: number, reach: number, out: SurfaceHit): SurfaceHit;
 }
 
-/** Where a body arc length sits in the curl: the path arc length under it, its lift and nose-up angle. */
-interface CurlPoint { along: number; lift: number; angle: number }
-
-interface CurlTable {
-  rear: number;
-  readonly along: Float64Array;
-  readonly lift: Float64Array;
-  readonly angle: Float64Array;
-}
-
 /** A fresh path point at the origin, on level ground. */
 export const newPathPoint = (): PathPoint => ({ x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil });
 
@@ -105,8 +86,6 @@ export const newPose = (): Pose => ({
 export class Trail {
   private readonly surface: PathSurface;
   private readonly hit = newSurfaceHit();
-  /** 0..1: how far into the defensive posture. */
-  rear = 0;
   readonly head: PathPoint = newPathPoint();
   /** The head's forward: a unit vector along the surface, square to the head's way out. */
   readonly fwd = new THREE.Vector3();
@@ -117,9 +96,6 @@ export class Trail {
   /** Lateral undulation amplitude (grows with speed). */
   undA = 0;
   undPhase = 0;
-  /** The curl, tabulated from the head (index 0) back to the pivot. */
-  private readonly curl: CurlTable = { rear: -1, along: new Float64Array(REAR_SAMPLES + 1),
-    lift: new Float64Array(REAR_SAMPLES + 1), angle: new Float64Array(REAR_SAMPLES + 1) };
 
   /**
    * A path running straight back from a head set down on the surface nearest (x, y, z), facing
@@ -139,12 +115,10 @@ export class Trail {
     this.place(head, heading);
   }
 
-  /** Lay a fresh straight path behind `head` facing `heading`, resetting rear and undulation state. */
+  /** Lay a fresh straight path behind `head` facing `heading`, resetting undulation state. */
   place(head: Point3, heading: number): void {
-    this.rear = 0;
     this.undA = 0;
     this.undPhase = 0;
-    this.curl.rear = -1;
     this.pts.length = 0;
     // the head is set down by a ball over it, which gives the way out there, then by one out from it
     // along that way out, so on a face it lies at its own foot
@@ -225,59 +199,6 @@ export class Trail {
   private setDown(c: THREE.Vector3, out: PathPoint): PathPoint {
     const s = this.surface.nearest(c.x, c.y, c.z, PATH_REACH, this.hit);
     out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = s.kind;
-    return out;
-  }
-
-  /**
-   * The curl table for the current posture, rebuilt when it has changed: integrated from the pivot
-   * toward the head, each step of body length going cos(angle) along the path and sin(angle) up.
-   */
-  private curlTable(): CurlTable {
-    const c = this.curl;
-    if (c.rear === this.rear) return c;
-    c.rear = this.rear;
-    const r = this.rear * this.rear * (3 - 2 * this.rear);
-    const ds = REAR_PIVOT / REAR_SAMPLES;
-    const angleAt = (s: number): number => r * REAR_ANGLE * smoothstep(0, 1, 1 - s / REAR_PIVOT);
-    c.along[REAR_SAMPLES] = REAR_PIVOT; c.lift[REAR_SAMPLES] = 0; c.angle[REAR_SAMPLES] = 0;
-    for (let k = REAR_SAMPLES - 1; k >= 0; k--) {
-      const a = angleAt((k + 0.5) * ds), next = k + 1;
-      c.along[k] = held(c.along[next], next, c.along.length) - Math.cos(a) * ds;
-      c.lift[k] = held(c.lift[next], next, c.lift.length) + Math.sin(a) * ds;
-      c.angle[k] = angleAt(k * ds);
-    }
-    return c;
-  }
-
-  /**
-   * Where body arc length s sits in the curl. Behind the pivot, or standing, the body lies on its path.
-   *
-   * Args:
-   *   s (number): arc length behind the head (negative is ahead of it).
-   *   out (CurlPoint): written and returned.
-   *
-   * Returns:
-   *   CurlPoint: out.
-   */
-  private curlAt(s: number, out: CurlPoint): CurlPoint {
-    if (this.rear <= 0 || s >= REAR_PIVOT) { out.along = s; out.lift = 0; out.angle = 0; return out; }
-    const c = this.curlTable();
-    if (s <= 0) {
-      // ahead of the head (sampling for the head's own tangent): straight on along the last angle
-      out.angle = held(c.angle[0], 0, c.angle.length);
-      out.along = held(c.along[0], 0, c.along.length) + s * Math.cos(out.angle);
-      out.lift = held(c.lift[0], 0, c.lift.length) - s * Math.sin(out.angle);
-      return out;
-    }
-    // s is under REAR_PIVOT, so f is under REAR_SAMPLES, and the sample after k is in the table
-    const f = (s / REAR_PIVOT) * REAR_SAMPLES, k = Math.floor(f), w = f - k, next = k + 1;
-    const mix = (t: Float64Array): number => {
-      const a = held(t[k], k, t.length);
-      return a + (held(t[next], next, t.length) - a) * w;
-    };
-    out.along = mix(c.along);
-    out.lift = mix(c.lift);
-    out.angle = mix(c.angle);
     return out;
   }
 
@@ -440,12 +361,9 @@ export class Trail {
   /** The sideways undulation at arc length s. */
   lateral(s: number): number { return this.undA * Math.sin((2 * Math.PI * s) / UNDULATION_WAVELENGTH - this.undPhase); }
 
-  /** How far the front of the body is raised off the ground at arc length s (the threat posture). */
-  liftAt(s: number): number { return this.curlAt(s, _curl).lift; }
-
   /**
    * The path point the body rides over at body length s: on its line, where the joints put it
-   * (pathArc), past the curl.
+   * (pathArc).
    *
    * Args:
    *   s (number): body length behind the head.
@@ -454,14 +372,13 @@ export class Trail {
    * Returns:
    *   PathPoint: out.
    */
-  under(s: number, out: PathPoint): PathPoint { return this.point(this.pathArc(this.curlAt(s, _curl2).along), out); }
+  under(s: number, out: PathPoint): PathPoint { return this.point(this.pathArc(s), out); }
 
   /**
    * The full pose of the body at body length s: on its line, the balls' centres, where the joints
    * put it (centreOf, pathArc), its frame set on the path, up the surface's way out averaged
    * over FRAME_SPAN either side and forward along its line squared to it, then moved out sideways by
-   * the undulation and turned to follow it, raised the curl's lift along up, and tilted nose up by
-   * the curl's angle.
+   * the undulation and turned to follow it.
    *
    * Args:
    *   s (number): body length behind the head.
@@ -471,23 +388,20 @@ export class Trail {
    *   Pose: out.
    */
   pose(s: number, out: Pose): Pose {
-    const { lift, angle } = this.curlAt(s, _curl), along = this.pathArc(_curl.along);
+    const along = this.pathArc(s);
     const a = this.under(s - 0.09, _a), b = this.under(s + 0.09, _b);
     const c = this.point(along, _c), { fwd, up, right } = out;
     out.ground.copy(this.frameUp(along, c, up));
     fwd.subVectors(centreOf(a, _prev), centreOf(b, _next));
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();
     right.crossVectors(up, fwd);
-    const u = this.lateral(s), du = (this.lateral(s + 0.02) - this.lateral(s - 0.02)) / 0.04, rise = lift;
+    const u = this.lateral(s), du = (this.lateral(s + 0.02) - this.lateral(s - 0.02)) / 0.04;
     centreOf(c, _next);
-    out.x = _next.x + right.x * u + up.x * rise;
-    out.y = _next.y + right.y * u + up.y * rise;
-    out.z = _next.z + right.z * u + up.z * rise;
+    out.x = _next.x + right.x * u;
+    out.y = _next.y + right.y * u;
+    out.z = _next.z + right.z * u;
     fwd.applyAxisAngle(up, -Math.atan(du));
     right.crossVectors(up, fwd);
-    // nose up by the curl's angle: about right, as a pitch is
-    fwd.applyAxisAngle(right, -angle);
-    up.applyAxisAngle(right, -angle);
     return out;
   }
 
@@ -503,7 +417,6 @@ export class Trail {
 }
 
 const _a = newPathPoint(), _b = newPathPoint(), _c = newPathPoint(), _q = newPathPoint();
-const _curl: CurlPoint = { along: 0, lift: 0, angle: 0 }, _curl2: CurlPoint = { along: 0, lift: 0, angle: 0 };
 const _was = new THREE.Vector3(), _now = new THREE.Vector3(), _carry = new THREE.Quaternion();
 const _at = new THREE.Vector3(), _out = new THREE.Vector3(), _ahead = new THREE.Vector3();
 const _prev = new THREE.Vector3(), _next = new THREE.Vector3();

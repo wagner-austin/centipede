@@ -7,7 +7,7 @@
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
-import { BODY, SEGMENTS, segWidth } from "./dimensions.js";
+import { BODY, BUG_SCALE, SEGMENTS, segWidth } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { legReach } from "./leg-pose.js";
 import { rockTopAt } from "./rocks.js";
@@ -26,7 +26,7 @@ const BELLY_REACH = 2;
 /** The belly's sample points in a segment's frame, scaled by its half-width w. */
 export const bellyPoints = (w: number): readonly [number, number, number][] => {
   const belly = BODY.sterniteY - BODY.sterniteHalfThick * 0.6;
-  return [[0, belly, 0], [0, belly, 0.15], [0, belly, -0.15], [0.65 * w, belly + 0.015, 0], [-0.65 * w, belly + 0.015, 0]];
+  return [[0, belly, 0], [0, belly, 0.15 * BUG_SCALE], [0, belly, -0.15 * BUG_SCALE], [0.65 * w, belly + 0.015 * BUG_SCALE, 0], [-0.65 * w, belly + 0.015 * BUG_SCALE, 0]];
 };
 
 /**
@@ -53,12 +53,11 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
       // the knee's place across and along the segment, in the segment's own frame
       const p = body.seg(j), dx = leg.knee.x - p.x, dy = leg.knee.y - p.y, dz = leg.knee.z - p.z;
       const lx = dx * p.right.x + dy * p.right.y + dz * p.right.z, lz = dx * p.fwd.x + dy * p.fwd.y + dz * p.fwd.z;
-      if (Math.abs(lx) < segWidth(j) * 0.95 && Math.abs(lz) < 0.2) s.kneeOverPlate++;
+      if (Math.abs(lx) < segWidth(j) * 0.95 && Math.abs(lz) < 0.2 * BUG_SCALE) s.kneeOverPlate++;
     }
     // a foot's clearance is its height over the surface along its leg's stance, as the gait sets it
     // down (Body.over)
-    if (leg.step.kind === "aerial") s.aerialFrames++;
-    else s.minFootGround = Math.min(s.minFootGround, body.over(leg.foot, body.stance(leg.i), legReach(leg.i)));
+    s.minFootGround = Math.min(s.minFootGround, body.over(leg.foot, body.stance(leg.i), legReach(leg.i)));
     for (const r of body.rocks) {
       s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);
       if (leg.knee.y < rockTopAt(r, leg.knee.x, leg.knee.z)) s.kneeInRock++;
@@ -69,7 +68,7 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     if (inside) s.legInSurface++;
   }
   for (const p of body.segPoses) {
-    for (const r of body.rocks) s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28);
+    for (const r of body.rocks) s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28 * BUG_SCALE);
     s.minBodyWall = Math.min(s.minBodyWall, g.trees.wall(p.x, p.z, true, _hit).dist);
   }
   // the belly (sternites) and the sides of the plates must stay out of soil, stone and bark: how deep

@@ -56,7 +56,7 @@ export class AntennalSensing {
     this.stopped += dt;
     this.search = moving ? 0 : 1 - smoothstep(0, 3, this.stopped);
     this.phase += dt * 2.4 * FEELER_RATE;
-    const walking = smoothstep(0.2, 0.6, f.v) * (1 - f.rear);
+    const walking = smoothstep(0.2, 0.6, f.v);
     antennaSockets(headMat, feelers, (chain, side, socket) => {
       const sign = side * 2 - 1;
       const spans = chain.reaches(antennaLength);

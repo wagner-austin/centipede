@@ -46,8 +46,8 @@ export interface GameDeps {
   readonly assets: string;
 }
 
-/** The two held buttons. */
-export interface Buttons { dash: boolean; rear: boolean }
+/** The held action button. */
+export interface Buttons { dash: boolean }
 
 /** How far a coordinate must move to wrap round: a whole world the other way, or nothing. */
 export function wrapOffset(c: number): number {
@@ -66,7 +66,7 @@ export class Game {
   readonly cam: OrbitCam;
   readonly held = new HeldKeys();
   readonly stick = new AnalogJoystick();
-  readonly press: Buttons = { dash: false, rear: false };
+  readonly press: Buttons = { dash: false };
   private readonly hint: HTMLElement;
   /** Seconds since the last control. */
   idle = 0;
@@ -142,7 +142,7 @@ export class Game {
     this.inputDisposers.push(wireJoystickToElements(stickEl, find(stickEl, ".stick", HTMLElement), stickEl.clientWidth / 2, this.stick));
     stickEl.addEventListener("pointerdown", (): void => { this.hideHint(); deps.haptics.vibratePattern(HapticPatternName.Pop); }, { signal: this.events.signal });
     const bindings: readonly { id: keyof Buttons; key: string; code: string }[] = [
-      { id: "dash", key: "Shift", code: "ShiftLeft" }, { id: "rear", key: " ", code: "Space" },
+      { id: "dash", key: "Shift", code: "ShiftLeft" },
     ];
     for (const binding of bindings) {
       const button = new SkillButton({ ...binding, haptic: HapticPatternName.Pop, heldModifiers: [],
@@ -199,7 +199,7 @@ export class Game {
       },
       camera: { az: this.cam.az, el: this.cam.el, dist: this.cam.dist },
       controls: {
-        auto: st.auto, dash: st.dash, rear: st.rearing,
+        auto: st.auto, dash: st.dash,
         driveX: d === null ? 0 : d.x, driveY: d === null ? 0 : d.y, driveMag: d === null ? 0 : d.mag,
       },
       stats: {
@@ -241,13 +241,12 @@ export class Game {
   /** Read the stick, keys and buttons into the steering's wish, once per frame. */
   readControls(dt: number): void {
     const push = screenPush(this.stick, this.held);
-    const dash = this.press.dash || this.held.held.has("shift"), rearing = this.press.rear || this.held.held.has(" ");
-    this.idle = push || dash || rearing || this.stick.active ? 0 : this.idle + dt;
+    const dash = this.press.dash || this.held.held.has("shift");
+    this.idle = push || dash || this.stick.active ? 0 : this.idle + dt;
     const steer = this.bug.steer;
     steer.auto = this.idle >= IDLE_TO_AUTO;
     steer.drive = cameraWish(push, this.cam);
     steer.dash = dash;
-    steer.rearing = rearing;
   }
 
   /** Carry the centipede, the butterflies and the camera by (dx, dz). */

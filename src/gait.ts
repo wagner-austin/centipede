@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
-import { LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
+import { BUG_SCALE, LEG, WALKING, legScale, segS, segWidth } from "./dimensions.js";
 import {
   across, ankleInboard, ankleRise, footUp, hipOf, hipOn, keepUnfolded, legInside, legReach, placeTarsus, poseLeg, stanceUp, type LegPose,
 } from "./leg-pose.js";
@@ -20,7 +20,7 @@ export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 seg
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet
 
 /** Stride length at speed v: long strides, as long legs allow. */
-export const stride = (v: number): number => 0.78 + 0.42 * clamp((v - 0.8) / 4, 0, 1);
+export const stride = (v: number): number => (0.78 + 0.42 * clamp((v - 0.8) / 4, 0, 1)) * BUG_SCALE;
 /** Duty factor at speed v: the share of a step cycle a foot is planted. */
 export const duty = (v: number): number => lerp(0.66, 0.4, clamp((v - 0.4) / 4.4, 0, 1));
 /**
@@ -57,7 +57,7 @@ const STANCE_STEP = 0.1;
 /** A foot finding no foothold at the end of its swing swings again over this share of a swing, held up. */
 const RESWING = 0.5;
 /** A foot stands this far out from the surface along its leg's up, so it is drawn on it, not in it. */
-const FOOT_LIFT = 0.004;
+const FOOT_LIFT = 0.004 * BUG_SCALE;
 /**
  * Swing: the foot is thrown forward fast, slightly past its foothold, and pulled back onto it
  * (protraction then a claw strike), rising early and coming down steeply.
@@ -78,13 +78,6 @@ export interface Swinging {
   readonly end: number;
 }
 
-/** A leg raised off the ground with the front of the body (the threat posture). */
-export interface Aerial {
-  readonly kind: "aerial";
-}
-
-const AERIAL: Aerial = { kind: "aerial" };
-
 /** One walking leg's state. */
 export interface Leg {
   readonly i: number;
@@ -92,7 +85,7 @@ export interface Leg {
   /** Its phase in step cycles: the fractional part below the duty factor is stance. */
   p: number;
   /** Where it is in its step; only a swing has a start and an end, only a planted foot a cycle. */
-  step: Planted | Swinging | Aerial;
+  step: Planted | Swinging;
   readonly foot: THREE.Vector3;
   /**
    * What the foot stands on, kept from where it was set down and never set down again to learn it;
@@ -406,21 +399,6 @@ export class Gait {
     return n === 0 ? 0 : clamp(sum / n, 0, PROPULSION_MOST) * Math.min(1, n / 8);
   }
 
-  /** A raised leg in the threat posture: held out and forward from its segment, pedalling slowly. */
-  private holdAerial(leg: Leg, dt: number, t: number): void {
-    const i = leg.i, ls = legScale(i), w = segWidth(i), M = this.body.segMat(i);
-    const k = t * 5.5 + i * 1.3 + (leg.side > 0 ? 1.6 : 0);
-    _target.set(leg.side * (w + 0.3 * ls + 0.04 * Math.sin(k)), -0.07 + 0.05 * Math.sin(k + 1.2), 0.12 + 0.06 * Math.cos(k))
-      .applyMatrix4(M);
-    const up = this.body.stance(i);
-    hipOf(this.body, i, leg.side, _hip);
-    // held at least 0.03 out from the surface along the leg's up
-    _target.addScaledVector(up, this.body.liftOver(_target, up, legReach(i), 0.03));
-    leg.foot.lerp(_target, Math.min(1, dt * 9));
-    // while the body swings up the foot trails it; never let it trail past what the leg can reach
-    this.keepReachable(leg, _hip, up, leg.foot);
-  }
-
   /**
    * Hold a raised foot within what its leg reaches from the hip: the ankle the tarsus puts on it (as
    * the skeleton places it) no farther than 97% of femur plus tibia, the foot moved straight toward
@@ -453,7 +431,6 @@ export class Gait {
    *
    * Args:
    *   dt (number): the frame's length.
-   *   t (number): the clock.
    *   phi (number): the gait clock, in step cycles.
    *   dPhi (number): how far the gait clock advanced this frame.
    *   v (number): the body's speed.
@@ -461,19 +438,9 @@ export class Gait {
    *   D (number): the duty factor.
    *   stats (BugStats): where forced steps and missed footholds are counted.
    */
-  update(dt: number, t: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats): void {
-    const swingH = 0.06 + 0.03 * clamp(v / 3, 0, 1);
+  update(dt: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats): void {
+    const swingH = (0.06 + 0.03 * clamp(v / 3, 0, 1)) * BUG_SCALE;
     for (const leg of this.legs) {
-      // legs on the raised front of the body come off the ground, and go back down when it lowers
-      if (this.body.trail.liftAt(segS(leg.i)) > 0.05) {
-        leg.step = AERIAL;
-        this.holdAerial(leg, dt, t);
-        continue;
-      }
-      if (leg.step.kind === "aerial") {
-        leg.lift.copy(leg.foot);
-        leg.step = { kind: "swinging", start: leg.p, end: leg.p + 0.35 };
-      }
       const ideal = phi - leg.i * LAG + (leg.side < 0 ? 0.5 : 0);
       // advance with the gait clock, nudged back into the wave but never brought to a halt
       let dp = dPhi * (1 + clamp(0.9 * wrapHalf(ideal - leg.p), -0.45, 0.45));

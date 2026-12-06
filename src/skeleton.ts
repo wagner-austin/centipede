@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import {
-  BODY, LEG, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
+  BODY, BUG_SCALE, LEG, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { footUp, hipOf, legReach, poseLeg } from "./leg-pose.js";
@@ -34,11 +34,11 @@ export function writeBody(model: Model, body: Body): void {
   const { tergites, sternites, core } = model;
   // eight back plates, each over its pair of segments, overlapping the next a little
   for (const [k, plate] of body.plateMats.entries()) {
-    _m.makeTranslation(0, BODY.tergiteY, 0.01).multiply(_s.makeScale(plateWidth(k), BODY.tergiteHalfThick, plateHalfLength(k)));
+    _m.makeTranslation(0, BODY.tergiteY, 0.01 * BUG_SCALE).multiply(_s.makeScale(plateWidth(k), BODY.tergiteHalfThick, plateHalfLength(k)));
     tergites.setMatrixAt(k, _m2.multiplyMatrices(plate, _m));
   }
   for (let i = 0; i < SEGMENTS; i++) {
-    _m.makeTranslation(0, BODY.sterniteY, 0).multiply(_s.makeScale(segWidth(i) * 0.7, BODY.sterniteHalfThick, 0.12));
+    _m.makeTranslation(0, BODY.sterniteY, 0).multiply(_s.makeScale(segWidth(i) * 0.7, BODY.sterniteHalfThick, 0.12 * BUG_SCALE));
     sternites.setMatrixAt(i, _m2.multiplyMatrices(body.segMat(i), _m));
   }
   tergites.instanceMatrix.needsUpdate = true;
@@ -49,7 +49,7 @@ export function writeBody(model: Model, body: Body): void {
   for (let r = 0; r < CORE_RINGS; r++) {
     // the membrane is drawn in a little at each joint
     const s = ringS(r), along = ringAlong(r);
-    const pinch = 1 - 0.07 * Math.pow(Math.cos(Math.PI * along), 2) * smoothstep(segS(0) - 0.2, segS(0), s);
+    const pinch = 1 - 0.07 * Math.pow(Math.cos(Math.PI * along), 2) * smoothstep(segS(0) - 0.2 * BUG_SCALE, segS(0), s);
     const pose = body.trail.pose(s, _pose);
     poseMatrix(pose, _m3, _q);
     _right.set(1, 0, 0).applyQuaternion(_q);
@@ -117,25 +117,25 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     stats.legFrames++;
     // one for a leg whose ankle the tarsus puts past femur plus tibia, none at or within it
     stats.stretchOver += Math.max(0, Math.sign(dist - reach));
-    setBone(coxa, idx, _a, leg.hip, 0.02 * ls);
-    setBone(femur, idx, leg.hip, leg.knee, 0.0115 * ls);
-    setBone(tibia, idx, leg.knee, ankle, 0.0095 * ls);
+    setBone(coxa, idx, _a, leg.hip, 0.02 * BUG_SCALE * ls);
+    setBone(femur, idx, leg.hip, leg.knee, 0.0115 * BUG_SCALE * ls);
+    setBone(tibia, idx, leg.knee, ankle, 0.0095 * BUG_SCALE * ls);
     // the long, whip-like tarsus: bowed out from the ankle down to its foothold, then lying on along
     // the ground beyond it with the tip curling up
     const tip = LEG.tip * ls;
     t0.copy(ankle);
-    t1.lerpVectors(ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * ls);
+    t1.lerpVectors(ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * BUG_SCALE * ls);
     t2.copy(_tipEnd);
     t3.copy(foot).addScaledVector(_out, tip * 0.55);
-    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(up, 0.03 * ls);
+    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(up, 0.03 * BUG_SCALE * ls);
     // the tip held out of the surface along the leg's up, measured as the foot is set (Body.liftOver)
-    t3.addScaledVector(up, body.liftOver(t3, up, legReach(i), 0.008));
-    t4.addScaledVector(up, body.liftOver(t4, up, legReach(i), 0.028));
+    t3.addScaledVector(up, body.liftOver(t3, up, legReach(i), 0.008 * BUG_SCALE));
+    t4.addScaledVector(up, body.liftOver(t4, up, legReach(i), 0.028 * BUG_SCALE));
     for (let k = 0; k < TARSUS_BONES; k++) {
-      setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * ls);
+      setBone(tarsus, idx * TARSUS_BONES + k, joint(k), joint(k + 1), (0.0075 - 0.0012 * k) * BUG_SCALE * ls);
     }
-    setPoint(joints, idx * 2, leg.knee, 0.0125 * ls);
-    setPoint(joints, idx * 2 + 1, ankle, 0.0095 * ls);
+    setPoint(joints, idx * 2, leg.knee, 0.0125 * BUG_SCALE * ls);
+    setPoint(joints, idx * 2 + 1, ankle, 0.0095 * BUG_SCALE * ls);
   });
   for (const m of [coxa, femur, tibia, tarsus, joints]) m.instanceMatrix.needsUpdate = true;
 }

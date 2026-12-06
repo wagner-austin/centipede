@@ -7,13 +7,12 @@
  * centipede walks. Touched by the head, an antenna or the body walking under it, it is caught.
  *
  * Companion: it keeps the centipede company, flitting about over the body, landing on a back plate
- * and riding along, hopping from plate to plate, and taking off again; it is startled off when its
- * plate rears up. While on the body its position is read from that plate's pose every frame, so it
- * moves exactly with the centipede.
+ * and riding along, hopping from plate to plate, and taking off again. While on the body its position
+ * is read from that plate's pose every frame, so it moves exactly with the centipede.
  */
 import * as THREE from "three";
 import { TEMPO } from "./centipede.js";
-import { BODY, PLATES, SEGMENTS, plateS } from "./dimensions.js";
+import { BODY, PLATES, SEGMENTS } from "./dimensions.js";
 import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
 import type { TreeLayout } from "./tree-layout.js";
@@ -51,7 +50,6 @@ export interface Host {
   readonly body: {
     readonly plateMats: readonly THREE.Matrix4[];
     readonly plateQuats: readonly THREE.Quaternion[];
-    readonly trail: { liftAt(s: number): number };
   };
 }
 
@@ -68,7 +66,7 @@ export enum Flight {
 }
 
 export interface ButterflyStats {
-  landings: number; hops: number; takeoffs: number; startled: number; flees: number; rests: number; bodyHits: number; nonFinite: number;
+  landings: number; hops: number; takeoffs: number; flees: number; rests: number; bodyHits: number; nonFinite: number;
 }
 
 /** How the wings and body are held this frame. */
@@ -142,7 +140,7 @@ export class Butterfly {
   readonly restSpot = new THREE.Vector3();
   private readonly noise: readonly { readonly f: number; readonly ph: number }[];
   private t = 0;
-  readonly stats: ButterflyStats = { landings: 0, hops: 0, takeoffs: 0, startled: 0, flees: 0, rests: 0, bodyHits: 0, nonFinite: 0 };
+  readonly stats: ButterflyStats = { landings: 0, hops: 0, takeoffs: 0, flees: 0, rests: 0, bodyHits: 0, nonFinite: 0 };
 
   /**
    * Args:
@@ -216,8 +214,6 @@ export class Butterfly {
 
   private taken(k: number): boolean { return this.claims.plateTaken(k, this); }
 
-  private raisedUnder(k: number): boolean { return this.bug.body.trail.liftAt(plateS(k)) > 0.03; }
-
   /** A new place to flutter toward: about its home when wild, about a segment of the body when a companion. */
   private pickGoal(): void {
     const r = this.rng;
@@ -288,10 +284,9 @@ export class Butterfly {
     this.timer = 3 + this.rng() * 3;
   }
 
-  private takeOff(startled: boolean): void {
+  private takeOff(): void {
     this.state = Flight.Fly;
     this.stats.takeoffs++;
-    if (startled) this.stats.startled++;
     this.airborne = 0;
     this.vel.set((this.rng() - 0.5) * 1.5, 1.6 + this.rng() * 0.6, (this.rng() - 0.5) * 1.5);
     this.timer = 2 + this.rng() * 2.5;
@@ -396,9 +391,9 @@ export class Butterfly {
       this.fly(dt, this.goal, MAX_SPEED, 1);
       this.timer -= dt;
       if (this.timer <= 0) {
-        // choose a back plate that is on the ground and free, not the first behind the head
+        // choose a back plate that is free, not the first behind the head
         const k = 1 + Math.floor(r() * (PLATES - 1));
-        if (!this.raisedUnder(k) && !this.taken(k)) {
+        if (!this.taken(k)) {
           this.plate = k;
           this.perch.set((r() - 0.5) * 0.08, PERCH_Y, (r() - 0.5) * 0.16);
           this.perchYaw = r() < 0.7 ? (r() - 0.5) * 0.8 : Math.PI + (r() - 0.5) * 0.8;
@@ -416,7 +411,7 @@ export class Butterfly {
       // come in from above: hover over the plate first, then drop on to it
       _b.copy(spot); _b.y += flat > 0.1 ? 0.3 : 0;
       this.fly(dt, _b, MAX_SPEED, flat > 0.4 ? 0.6 : 0.15, _c);
-      if (this.raisedUnder(this.plate) || this.landTime > 6 || this.taken(this.plate)) { this.state = Flight.Fly; this.timer = 2; }
+      if (this.landTime > 6 || this.taken(this.plate)) { this.state = Flight.Fly; this.timer = 2; }
       else if (this.pos.distanceTo(spot) < 0.04) { st.landings++; this.startPerch(this.plate, true); }
       wingGoal = 0.5;
     } else if (this.state === Flight.Perch) {
@@ -427,9 +422,8 @@ export class Butterfly {
       if (this.bask > 0) this.bask -= dt; else if (r() < dt * 0.25) this.bask = 1 + r() * 1.8;
       wingGoal = this.bask > 0 ? BASK : CLOSED;
       this.timer -= dt;
-      if (this.raisedUnder(this.plate)) this.takeOff(true);
-      else if (this.timer <= 0) {
-        if (this.perchTime > this.stay) this.takeOff(false);
+      if (this.timer <= 0) {
+        if (this.perchTime > this.stay) this.takeOff();
         else this.tryHop();
       }
     } else {
@@ -449,7 +443,7 @@ export class Butterfly {
   private tryHop(): void {
     const r = this.rng;
     const to = clamp(this.plate + (r() < 0.5 ? -1 : 1), 1, PLATES - 1);
-    if (to !== this.plate && !this.raisedUnder(to) && !this.taken(to)) {
+    if (to !== this.plate && !this.taken(to)) {
       this.hopFrom = this.plate; this.hopTo = to; this.hopT = 0;
       this.hopYaw = to < this.plate ? (r() - 0.5) * 0.5 : Math.PI + (r() - 0.5) * 0.5;
       this.state = Flight.Hop;

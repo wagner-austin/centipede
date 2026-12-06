@@ -207,8 +207,6 @@ export interface FeelerFrame {
   readonly tailQuat: THREE.Quaternion;
   /** The body's speed. */
   readonly v: number;
-  /** How far into the threat posture (0 to 1). */
-  readonly rear: number;
 }
 
 /** Direction (yaw, pitch) in a frame, +z ahead (or behind, back = -1), turned into the world by q. */
@@ -469,12 +467,10 @@ const _planeNormal = new THREE.Vector3(), _rotQ = new THREE.Quaternion(), _idQ =
 
 /** An antenna's oscillator curve: swept to its side and streaming back at a run, before sensory goals. */
 function aimAntenna(c: Chain, side: number, f: FeelerFrame, reach: Reach): void {
-  const rear = f.rear;
   const stream = smoothstep(1.5, 3.5, f.v);
   const p = (j: number): number => Math.sin(held(c.phases[j], j, c.phases.length));
   let yaw = side * (0.45 + 0.15 * stream) + reach.rootSweep * (0.4 * p(0) + 0.18 * p(1) + 0.07 * p(2));
-  yaw += side * 0.3 * rear;
-  let pitch = reach.pitch + reach.rootSweep * (0.18 * p(3) + 0.08 * p(4)) + 0.5 * rear - 0.12 * stream;
+  let pitch = reach.pitch + reach.rootSweep * (0.18 * p(3) + 0.08 * p(4)) - 0.12 * stream;
   c.targets.forEach((t, k) => {
     aim(t, yaw, pitch, 1, f.headQuat);
     // a wave travels out along the antenna, larger toward the tip, and the root's sweep bends on out after it
@@ -484,11 +480,10 @@ function aimAntenna(c: Chain, side: number, f: FeelerFrame, reach: Reach): void 
   });
 }
 
-/** An ultimate leg's targets: held out behind, a little apart and off the ground; raised and spread when reared. */
+/** An ultimate leg's targets: held out behind, a little apart and off the ground. */
 function aimUltimate(c: Chain, side: number, f: FeelerFrame): void {
-  const rear = f.rear;
-  let yaw = side * (0.3 + 0.25 * rear + 0.05 * Math.sin(held(c.phases[0], 0, c.phases.length)));
-  let pitch = 0.16 + 0.35 * rear + 0.04 * Math.sin(held(c.phases[1], 1, c.phases.length));
+  let yaw = side * (0.3 + 0.05 * Math.sin(held(c.phases[0], 0, c.phases.length)));
+  let pitch = 0.16 + 0.04 * Math.sin(held(c.phases[1], 1, c.phases.length));
   c.targets.forEach((t, k) => {
     aim(t, yaw, pitch, -1, f.tailQuat);
     yaw += side * 0.004 + 0.03 * Math.sin(held(c.phases[2], 2, c.phases.length) - k * 0.25);

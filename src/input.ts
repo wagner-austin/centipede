@@ -18,10 +18,9 @@ export function wireKeys(target: Window, held: HeldKeys): () => void {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.target instanceof Element) {
       if (event.target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")) return;
-      if (event.key === " " && event.target.closest("button")) return;
     }
-    if (!["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", " "].includes(event.key.toLowerCase())) return;
-    if (event.key === " " || event.key.startsWith("Arrow")) event.preventDefault();
+    if (!["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(event.key.toLowerCase())) return;
+    if (event.key.startsWith("Arrow")) event.preventDefault();
     held.down(event.key);
   }, options);
   target.addEventListener("keyup", (event): void => { held.up(event.key); }, options);
@@ -47,16 +46,16 @@ export function screenPush(stick: AnalogJoystick, keys: HeldKeys): Push | null {
   return mag > 0 ? { x: stick.x, y: stick.y, mag } : null;
 }
 
-/** The camera a push is made in: its outward arm and screen-up direction, unit world vectors (OrbitCam). */
+/** The camera a push is made in: its level horizontal forward direction (OrbitCam). */
 export interface PushCamera {
-  arm(out: THREE.Vector3): THREE.Vector3;
-  screenUp(out: THREE.Vector3): THREE.Vector3;
+  ahead(out: THREE.Vector3): THREE.Vector3;
 }
 
 /**
  * The steering's wish for a screen push: the push itself, its analogue strength kept, with the
- * camera's view plane (arm as frame up, screen-up as ahead), which Steering carries onto whatever
- * surface the head stands on (wishAlong) while the camera itself stays level at world up.
+ * camera's level vertical plane (outward horizontal arm as frame up, world up as ahead). On the
+ * floor (n = +y) this maps pushes to exact horizontal camera forward/right; on vertical trunks it
+ * keeps holding W aligned straight up (+y) at every elevation and azimuth offset without spiraling.
  *
  * Args:
  *   push (Push | null): the stick's or the keys' push, null when neither pushes.
@@ -67,6 +66,6 @@ export interface PushCamera {
  */
 export function cameraWish(push: Push | null, camera: PushCamera): Drive | null {
   if (push === null) return null;
-  const up = camera.arm(new THREE.Vector3()), ahead = camera.screenUp(new THREE.Vector3());
-  return { x: push.x, y: push.y, mag: push.mag, up: { x: up.x, y: up.y, z: up.z }, ahead: { x: ahead.x, y: ahead.y, z: ahead.z } };
+  const ahead = camera.ahead(new THREE.Vector3());
+  return { x: push.x, y: push.y, mag: push.mag, up: { x: -ahead.x || 0, y: 0, z: -ahead.z || 0 }, ahead: { x: 0, y: 1, z: 0 } };
 }

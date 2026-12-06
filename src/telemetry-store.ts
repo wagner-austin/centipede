@@ -99,7 +99,6 @@ export interface TelemetryCamera {
 export interface TelemetryControls {
   readonly auto: boolean;
   readonly dash: boolean;
-  readonly rear: boolean;
   readonly driveX: number;
   readonly driveY: number;
   readonly driveMag: number;
@@ -240,7 +239,7 @@ function compactReport(
     },
     camera: { az: round3(r.camera.az), el: round3(r.camera.el), dist: round3(r.camera.dist) },
     controls: {
-      auto: r.controls.auto, dash: r.controls.dash, rear: r.controls.rear,
+      auto: r.controls.auto, dash: r.controls.dash,
       driveX: round3(r.controls.driveX), driveY: round3(r.controls.driveY), driveMag: round3(r.controls.driveMag),
     },
     stats: { ...r.stats, bellyClip: round3(r.stats.bellyClip) },
@@ -369,7 +368,6 @@ function decodeControls(raw: unknown): TelemetryControls {
   const m = requireObject(raw, "controls");
   const out: TelemetryControls = {
     auto: requireBool(m, "auto", "controls"), dash: requireBool(m, "dash", "controls"),
-    rear: requireBool(m, "rear", "controls"),
     driveX: requireNum(m, "driveX", "controls"), driveY: requireNum(m, "driveY", "controls"),
     driveMag: requireNum(m, "driveMag", "controls"),
   };

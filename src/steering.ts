@@ -10,7 +10,7 @@
  * has no edge (it wraps round), so neither driver is ever held in.
  */
 import * as THREE from "three";
-import { LEG_SPAN } from "./dimensions.js";
+import { BUG_SCALE, LEG_SPAN } from "./dimensions.js";
 import { PROPULSION_MOST } from "./gait.js";
 import type { Obstacle } from "./rocks.js";
 import { FLOOR_UP, SurfaceKind } from "./surface.js";
@@ -20,10 +20,10 @@ import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, makeNoise3, type Noise3, type Uniform } from "./util.js";
 
-export const CLEARANCE = 0.66;   // head path keeps this far outside an obstacle's footprint
-const LOOK = 2.2;                // how far ahead obstacles start to matter
+export const CLEARANCE = 0.66 * BUG_SCALE;   // head path keeps this far outside an obstacle's footprint
+export const LOOK = 2.2 * BUG_SCALE;         // how far ahead obstacles start to matter
 export const BASE_SPEED = 2.3;   // a wandering walk; the player's full-stick walk is DRIVEN_WALK times it
-export const DRIVEN_WALK = 1.35;
+export const DRIVEN_WALK = 1.65;
 /**
  * A dash is as fast as the gait carries the body cleanly, whatever the walk: its strides and duty
  * factor reach their limits at about these speeds.
@@ -58,14 +58,13 @@ const RING_SAFE = (PROPULSION_MOST * DRIVEN_DASH + WIDEST_TURN * CREEP_TURN) * O
  * limit: the autopilot runs along a rock's ring 0.18 out of it, past both, free to turn in.
  */
 const RING_EASE = 0.05;
-export const REAR_CREEP = 0.6;         // top speed while reared, as a share of the walk
-const SELF_CLEAR = 0.42;         // the head never comes closer than this to a segment's spine
+export const SELF_CLEAR = 0.42 * BUG_SCALE;  // the head never comes closer than this to a segment's spine
 /**
  * The head's path keeps this far off a wall: a trunk's bark rises far above the knees,
  * so the body stays further off it than any leg reaches (LEG_SPAN), and so every segment does, lying
  * on the path; the slack covers a segment drawn on the chord between two of the path's points.
  */
-export const WALL_CLEARANCE = LEG_SPAN + 0.05;
+export const WALL_CLEARANCE = LEG_SPAN + 0.05 * BUG_SCALE;
 /**
  * A wall is steered from as a circle this wide touching it at its nearest point: wide enough that a
  * straight face reads as straight over the head's look-ahead.
@@ -207,8 +206,6 @@ export class Steering {
   drive: Drive | null = null;
   /** Sprint held. */
   dash = false;
-  /** Threat posture held: still alone, a slow creep with the stick. */
-  rearing = false;
   /** 1 while the autopilot follows a rock's edge. */
   hugging = 0;
   /** Turn requested by physical antenna contact, in own radians per second. */
@@ -287,8 +284,6 @@ export class Steering {
       target = d ? (this.dash ? DRIVEN_DASH : BASE_SPEED * DRIVEN_WALK) * d.mag : 0;
       this.state = target === 0 ? Pace.Pause : this.dash ? Pace.Dash : Pace.Walk;
     }
-    // reared up it can still creep forward, slowly and never at a dash, the front held high
-    if (this.rearing) target = Math.min(target, BASE_SPEED * REAR_CREEP);
     // speeding up by at most 6.5 a second each second, slowing by at most 9
     this.v += clamp(target - this.v, -9 * dt, 6.5 * dt);
     this.check.expected += this.v * dt;

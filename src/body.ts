@@ -3,7 +3,7 @@
  * of every segment and back plate along that path, and what of the world is near enough to matter.
  */
 import * as THREE from "three";
-import { PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
+import { BUG_SCALE, PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
 import type { Ground } from "./ground.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
 import { stanceUp } from "./leg-pose.js";
@@ -12,7 +12,7 @@ import { Surface, newCastHit, newSurfaceHit, type CastHit } from "./surface.js";
 import { Trail, newPose, poseMatrix, type Point3, type Pose } from "./trail.js";
 import { held } from "./util.js";
 
-const NEAR_ROCKS = 4.5;    // boulders and stems this far from the body's middle can meet a leg
+const NEAR_ROCKS = 4.5 * BUG_SCALE;    // boulders and stems this far from the body's middle can meet a leg
 /** How far inside the surface nearest a spot in the solid the line a leg reaches along for it ends. */
 export const NEAR_ENTRY = 0.05;
 

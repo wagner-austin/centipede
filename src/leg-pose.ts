@@ -9,7 +9,7 @@
  */
 import * as THREE from "three";
 import type { Body } from "./body.js";
-import { BODY, LEG, legScale, segWidth } from "./dimensions.js";
+import { BODY, BUG_SCALE, LEG, legScale, segWidth } from "./dimensions.js";
 import { clamp } from "./overlay/CursorState.js";
 import { FLOOR_UP, SurfaceKind, type Contact } from "./surface.js";
 
@@ -83,7 +83,7 @@ export function across(from: THREE.Vector3, to: THREE.Vector3, up: THREE.Vector3
  */
 export const TARSUS_SLOPE = 0.9;
 /** The tarsus's lower end sits this far above the claw's foothold and this far out beyond it. */
-const CLAW_LIFT = 0.02, CLAW_OUT = 0.006;
+const CLAW_LIFT = 0.02 * BUG_SCALE, CLAW_OUT = 0.006 * BUG_SCALE;
 const TARSUS_UP = 1 / Math.hypot(TARSUS_SLOPE, 1), TARSUS_IN = TARSUS_SLOPE / Math.hypot(TARSUS_SLOPE, 1);
 
 /** Leg i's femur plus tibia: the farthest its ankle can stand from its hip. */

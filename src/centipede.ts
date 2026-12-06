@@ -1,13 +1,12 @@
 /**
  * The animal: moves the head, steps the legs (gait.ts), and poses plates, flank, legs, head and
  * feelers. Feet stand on the real surface (soil or stone); the body rides the ground's smoothed body
- * surface, so it climbs over low stones. Holding the threat posture raises the front of the body with
- * its first legs off the ground, opens the forcipules and lifts the ultimate legs.
+ * surface, so it climbs over low stones.
  */
 import * as THREE from "three";
 import { AntennalSensing } from "./antenna-sensing.js";
 import { Body } from "./body.js";
-import { BODY, BODY_H, SEGMENTS, legScale, segS, segWidth } from "./dimensions.js";
+import { BODY, BODY_H, BUG_SCALE, SEGMENTS, legScale, segS, segWidth } from "./dimensions.js";
 import { FEELER_STEP, type FeelerFrame, type Feelers } from "./feeler-motion.js";
 import { ANTENNA_POINTS, settleFeelers, stepFeelers, writeAntennae, writeUltimate } from "./feelers.js";
 import { Gait, duty, stride } from "./gait.js";
@@ -23,7 +22,6 @@ import type { StartPose } from "./start.js";
 import type { Stone } from "./stones.js";
 import { terrainHeight } from "./terrain.js";
 import { newPathPoint, newPose, poseMatrix, swayAt, type PathPoint, type Pose } from "./trail.js";
-import { clamp } from "./overlay/CursorState.js";
 import { angleDiff, held, lerp } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
@@ -37,7 +35,7 @@ const _before = new THREE.Vector3(), _after = new THREE.Vector3(), _centreUp = n
  * pace with it from outside (the camera, a companion butterfly) scales by the same. Its feelers do not:
  * they move on the game's clock (feeler-motion.ts).
  */
-export const TEMPO = 3;
+export const TEMPO = 4;
 
 /** The centipede's own seconds between two of its feelers' steps: FEELER_STEP of the game's clock. */
 const FEEL_SPAN = TEMPO * FEELER_STEP;
@@ -96,7 +94,7 @@ export class Centipede {
   /** What the feelers reach from, as the head and tail now are. */
   private feelerFrame(): FeelerFrame {
     return { head: this.headPose, headQuat: this.headQuat, tailQuat: held(this.body.segQuats[SEGMENTS - 1], SEGMENTS - 1, this.body.segQuats.length),
-      v: this.steer.v, rear: this.body.trail.rear };
+      v: this.steer.v };
   }
 
   /** The head's path. */
@@ -211,10 +209,6 @@ export class Centipede {
     const tr = this.body.trail;
     const prop = this.gait.propulsion(D);
     const v = vWant * (prop === 0 && tr.head.kind === SurfaceKind.Bark ? BARK_RESCUE_PROPULSION : prop);
-    // the threat posture rears up in under half a second and settles back a little slower
-    const rearGoal = st.rearing ? 1 : 0;
-    const rearRate = rearGoal > tr.rear ? 2.3 : 1.8;
-    tr.rear += clamp(rearGoal - tr.rear, -rearRate * dt, rearRate * dt);
     let stepRate = freq;
     if (v > 1e-4) {
       st.bark = onTreeBark(tr.head) ? tr : null;
@@ -237,7 +231,7 @@ export class Centipede {
     this.body.refreshPoses();
     this.body.findNearRocks();
 
-    this.gait.update(dt, this.t, this.phi, stepRate * dt, v, S, D, this.stats);
+    this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats);
     this.updateHead(dt, v);
   }
 
@@ -249,15 +243,12 @@ export class Centipede {
     this.poseHead();
   }
 
-  /** Pose the head on the trail, turned by its scanning, and its forcipules (spread open when reared). */
+  /** Pose the head on the trail, turned by its scanning, and its forcipules. */
   private poseHead(): void {
-    const rear = this.body.trail.rear;
     const hp = this.body.trail.pose(0, this.headPose);
-    hp.fwd.applyAxisAngle(hp.up, this.scan * (1 - 0.6 * rear));
+    hp.fwd.applyAxisAngle(hp.up, this.scan);
     hp.right.crossVectors(hp.up, hp.fwd);
-    // the raised trunk points steeply up; the head bends back down off it, so the open forcipules face
-    // forward: nose down about right, as a pitch is
-    const nod = -0.05 + 0.6 * rear * rear * (3 - 2 * rear);
+    const nod = -0.05;
     hp.fwd.applyAxisAngle(hp.right, nod);
     hp.up.applyAxisAngle(hp.right, nod);
     poseMatrix(hp, this.headMat, this.headQuat);
@@ -265,8 +256,8 @@ export class Centipede {
     this.m.head.matrix.copy(this.headMat);
     this.m.forcipules.forEach((f, k) => {
       const side = k === 0 ? -1 : 1;
-      f.rotation.y = side * (0.05 + 0.06 * Math.sin(this.t * 0.9 + k) + 0.55 * rear * (0.9 + 0.1 * Math.sin(this.t * 9 + k)));
-      f.rotation.x = -0.25 * rear;
+      f.rotation.y = side * (0.05 + 0.06 * Math.sin(this.t * 0.9 + k));
+      f.rotation.x = 0;
     });
   }
 
@@ -282,9 +273,9 @@ export class Centipede {
    */
   pressers(out: readonly THREE.Vector4[]): number {
     const all = [
-      ...this.body.segPoses.map((p, i) => [p.x, p.y - BODY.coreHalfHeight - 0.02, p.z, segWidth(i) + 0.22] as const),
-      ...this.gait.legs.map(l => [l.foot.x, l.foot.y, l.foot.z, 0.1 + 0.05 * legScale(l.i)] as const),
-      ...this.antennaTips.map(tip => [tip.x, tip.y - 0.02, tip.z, 0.12] as const),
+      ...this.body.segPoses.map((p, i) => [p.x, p.y - BODY.coreHalfHeight - 0.02 * BUG_SCALE, p.z, segWidth(i) + 0.22 * BUG_SCALE] as const),
+      ...this.gait.legs.map(l => [l.foot.x, l.foot.y, l.foot.z, (0.1 + 0.05 * legScale(l.i)) * BUG_SCALE] as const),
+      ...this.antennaTips.map(tip => [tip.x, tip.y - 0.02 * BUG_SCALE, tip.z, 0.12 * BUG_SCALE] as const),
     ];
     const n = Math.min(all.length, out.length);
     out.slice(0, n).forEach((o, k) => { const [x, y, z, w] = held(all[k], k, all.length); o.set(x, y, z, w); });

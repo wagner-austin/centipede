@@ -11,7 +11,7 @@
  */
 import * as THREE from "three";
 import { canvasTexture, paint, rgba } from "./canvas.js";
-import { ANTENNA_ARTICLES, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
+import { ANTENNA_ARTICLES, BUG_SCALE, PLATES, SEGMENTS, TAIL_S, TARSUS_BONES, ULTIMATE_ARTICLES, WALKING, segS } from "./dimensions.js";
 import { articleGeometry, boneGeometry, held, lerp, plateGeometry, smoothstep, taperedTube } from "./util.js";
 import { seededRandom } from "./world/random.js";
 
@@ -225,7 +225,7 @@ const chitin = (color: THREE.ColorRepresentation, extra: THREE.MeshPhysicalMater
 /** The flank: one continuous flattened tube along the spine, its rings and normals rebuilt every frame. */
 export const CORE_RINGS = 96, CORE_RADIAL = 18;
 /** Where along the spine each ring of the flank lies, from just ahead of the first segment to just behind the tail. */
-export const CORE_RING_S: readonly number[] = Array.from({ length: CORE_RINGS }, (_, r) => lerp(-0.1, TAIL_S + 0.02, r / (CORE_RINGS - 1)));
+export const CORE_RING_S: readonly number[] = Array.from({ length: CORE_RINGS }, (_, r) => lerp(-0.1 * BUG_SCALE, TAIL_S + 0.02 * BUG_SCALE, r / (CORE_RINGS - 1)));
 /** Each ring's place along the body in segment pitches from the first segment: one texture tile per segment, centred on it. */
 export const CORE_RING_ALONG: readonly number[] = CORE_RING_S.map(s => (s - segS(0)) / (segS(1) - segS(0)));
 
@@ -285,11 +285,11 @@ function coreTube(mat: THREE.Material): THREE.Mesh {
 /** A small pale forcipule under the head, dark at the tip, on the given side (-1 left, 1 right). */
 function makeForcipule(side: number): THREE.Group {
   const pivot = new THREE.Group();
-  pivot.position.set(side * 0.06, -0.045, 0.1);
+  pivot.position.set(side * 0.06 * BUG_SCALE, -0.045 * BUG_SCALE, 0.1 * BUG_SCALE);
   const shape: readonly (readonly [number, number, number])[] = [[0, 0, 0], [0.035, 0.002, 0.04], [0.042, 0.003, 0.09], [0.026, 0.002, 0.13], [-0.008, -0.003, 0.15]];
-  const pts = shape.map(([x, y, z]) => new THREE.Vector3(side * x, y, z));
+  const pts = shape.map(([x, y, z]) => new THREE.Vector3(side * x * BUG_SCALE, y * BUG_SCALE, z * BUG_SCALE));
   const pale = new THREE.Color(0xd9c79a), dark = new THREE.Color(0x2a1e24);
-  const geo = taperedTube(pts, 0.024, 0.004, 24, 8, t => pale.clone().lerp(dark, smoothstep(0.55, 0.85, t)));
+  const geo = taperedTube(pts, 0.024 * BUG_SCALE, 0.004 * BUG_SCALE, 24, 8, t => pale.clone().lerp(dark, smoothstep(0.55, 0.85, t)));
   const fang = new THREE.Mesh(geo, chitin(0xffffff, { vertexColors: true, clearcoat: 0.7 }));
   fang.castShadow = true;
   pivot.add(fang);
@@ -327,20 +327,20 @@ function makeHead(): { head: THREE.Group; forcipules: THREE.Group[] } {
   head.matrixAutoUpdate = false;
   const capsule = new THREE.Mesh(plateGeometry({ n: 2.2, rim: 0.4, dome: 0.6, under: 0.55, shear: 0, arch: 0 }),
     chitin(0xffffff, { map: canvasTexture(headCanvas(), true) }));
-  capsule.scale.set(0.19, 0.075, 0.18);
-  capsule.position.set(0, 0.03, 0.06);
+  capsule.scale.set(0.19 * BUG_SCALE, 0.075 * BUG_SCALE, 0.18 * BUG_SCALE);
+  capsule.position.set(0, 0.03 * BUG_SCALE, 0.06 * BUG_SCALE);
   capsule.castShadow = capsule.receiveShadow = true;
   head.add(capsule);
   const under = new THREE.Mesh(plateGeometry({ n: 2.6, rim: 0.4, dome: 0.6, under: 0.6, shear: 0, arch: 0 }), chitin(0xcfc2a0));
-  under.scale.set(0.15, 0.03, 0.11);
-  under.position.set(0, -0.04, 0.08);
+  under.scale.set(0.15 * BUG_SCALE, 0.03 * BUG_SCALE, 0.11 * BUG_SCALE);
+  under.position.set(0, -0.04 * BUG_SCALE, 0.08 * BUG_SCALE);
   head.add(under);
   const eyeMat = new THREE.MeshStandardMaterial({ map: canvasTexture(eyeCanvas(), true), roughness: 0.45, metalness: 0.1 });
   const eyeGeo = new THREE.SphereGeometry(1, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
   for (const side of [-1, 1]) {
     const e = new THREE.Mesh(eyeGeo, eyeMat);
-    e.scale.set(0.05, 0.022, 0.06);
-    e.position.set(side * 0.135, 0.06, 0.1);
+    e.scale.set(0.05 * BUG_SCALE, 0.022 * BUG_SCALE, 0.06 * BUG_SCALE);
+    e.position.set(side * 0.135 * BUG_SCALE, 0.06 * BUG_SCALE, 0.1 * BUG_SCALE);
     e.rotation.set(0, side * 0.35, -side * 0.9);
     e.castShadow = true;
     head.add(e);

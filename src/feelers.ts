@@ -13,7 +13,7 @@
 import * as THREE from "three";
 import type { AntennalSensing } from "./antenna-sensing.js";
 import type { Body } from "./body.js";
-import { ANTENNA_ARTICLES, BODY, FEELER_ARTICLES_MAX, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "./dimensions.js";
+import { ANTENNA_ARTICLES, BODY, BUG_SCALE, FEELER_ARTICLES_MAX, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "./dimensions.js";
 import type { Chain, FeelerFrame, Feelers } from "./feeler-motion.js";
 import { barkClear, restOnBark, turnFromBark } from "./feeler-bark.js";
 import { lay, moveChain, type Clear, type Floor, type FloorNear, type Rest } from "./feeler-physics.js";
@@ -22,15 +22,15 @@ import type { StoneField } from "./stones.js";
 import { TERRAIN_SLOPE, terrainHeight } from "./terrain.js";
 import { held, setBone } from "./util.js";
 
-const ANT_BASE = 0.13, ANT_TAPER = 0.985, ANT_THICK = 0.0135;
-const ULT_BASE = 0.155, ULT_TAPER = 0.99, ULT_THICK = 0.012;
-const NEAR = 6;                     // rocks further than this from the head or tail are ignored
+const ANT_BASE = 0.13 * BUG_SCALE, ANT_TAPER = 0.985, ANT_THICK = 0.0135 * BUG_SCALE;
+const ULT_BASE = 0.155 * BUG_SCALE, ULT_TAPER = 0.99, ULT_THICK = 0.012 * BUG_SCALE;
+const NEAR = 6 * BUG_SCALE;                     // rocks further than this from the head or tail are ignored
 /** The last segment: where the ultimate legs are socketed, and what the rocks they may meet are near. */
 const TAIL = SEGMENTS - 1;
 const POINT_EVERY = 4;              // every 4th article's end is kept as a touch point
 export const ANTENNA_POINTS = 2 * ANTENNA_ARTICLES / POINT_EVERY;
 /** How far past its own radius a drawn article stays off the ground and the rocks. */
-export const CLEAR_MARGIN = 0.004;
+export const CLEAR_MARGIN = 0.004 * BUG_SCALE;
 const LIFT_HALVINGS = 16;           // how finely the least turn that clears is found
 
 /** Antenna article k's length and radius. */
@@ -152,17 +152,17 @@ interface AtSocket { (chain: Chain, sIdx: number, socket: THREE.Vector3): void }
 
 /** Show each antenna its socket in the head. */
 export function antennaSockets(headMat: THREE.Matrix4, feelers: Feelers, each: AtSocket): void {
-  feelers.antennae.forEach((chain, sIdx) => { each(chain, sIdx, _p.set((2 * sIdx - 1) * 0.07, 0.06, 0.2).applyMatrix4(headMat)); });
+  feelers.antennae.forEach((chain, sIdx) => { each(chain, sIdx, _p.set((2 * sIdx - 1) * 0.07 * BUG_SCALE, 0.06 * BUG_SCALE, 0.2 * BUG_SCALE).applyMatrix4(headMat)); });
 }
 
 /** Show each ultimate leg its socket on the last segment. */
 function ultimateSockets(body: Body, feelers: Feelers, each: AtSocket): void {
   const M = body.segMat(TAIL);
-  feelers.ultimate.forEach((chain, sIdx) => { each(chain, sIdx, _p.set((2 * sIdx - 1) * segWidth(TAIL) * 0.55, BODY.hipY, -0.06).applyMatrix4(M)); });
+  feelers.ultimate.forEach((chain, sIdx) => { each(chain, sIdx, _p.set((2 * sIdx - 1) * segWidth(TAIL) * 0.55, BODY.hipY, -0.06 * BUG_SCALE).applyMatrix4(M)); });
 }
 
 /** How far above where an article would touch its target is held. */
-export const HOVER = 0.02;
+export const HOVER = 0.02 * BUG_SCALE;
 
 /**
  * Article k of a chain's n targets with its elevation raised by its share of `curl` (none at the
