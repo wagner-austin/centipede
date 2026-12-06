@@ -267,7 +267,7 @@ const _bark = newBarkHit();
 const _segA = new THREE.Vector3(), _segB = new THREE.Vector3(), _segRay = new THREE.Ray(), _segHit = new THREE.Vector3();
 const _uvB = { u: NaN, v: NaN };
 
-/** Squared distance between segment [a, b] and non-degenerate triangle edge [c, d] (Ericson 5.1.9). */
+/** Squared distance between non-degenerate segment [a, b] and triangle edge [c, d] (Ericson 5.1.9). */
 function segSegDistSq(
   ax: number, ay: number, az: number, bx: number, by: number, bz: number,
   cx: number, cy: number, cz: number, dx: number, dy: number, dz: number,
@@ -276,20 +276,15 @@ function segSegDistSq(
   const vx = dx - cx, vy = dy - cy, vz = dz - cz;
   const wx = ax - cx, wy = ay - cy, wz = az - cz;
   const a = ux * ux + uy * uy + uz * uz;
+  const b = ux * vx + uy * vy + uz * vz;
+  const c = ux * wx + uy * wy + uz * wz;
   const e = vx * vx + vy * vy + vz * vz;
   const f = vx * wx + vy * wy + vz * wz;
-  let s = 0, t = 0;
-  if (a <= 1e-24) {
-    t = Math.max(0, Math.min(1, f / e));
-  } else {
-    const c = ux * wx + uy * wy + uz * wz;
-    const b = ux * vx + uy * vy + uz * vz;
-    const denom = a * e - b * b;
-    s = denom > 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
-    t = (b * s + f) / e;
-    if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); }
-    else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
-  }
+  const denom = a * e - b * b;
+  let s = denom > 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+  let t = (b * s + f) / e;
+  if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); }
+  else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
   const rx = wx + ux * s - vx * t, ry = wy + uy * s - vy * t, rz = wz + uz * s - vz * t;
   return rx * rx + ry * ry + rz * rz;
 }
@@ -300,14 +295,12 @@ function segTriCloserThan(m: ScanModel, t: number, a: THREE.Vector3, b: THREE.Ve
   _tri.b.fromArray(m.corners, t * 9 + 3);
   _tri.c.fromArray(m.corners, t * 9 + 6);
   if (_tri.closestPointToPoint(a, _q).distanceToSquared(a) < r2) return true;
+  if (len2 <= 1e-24) return false;
   if (_tri.closestPointToPoint(b, _q).distanceToSquared(b) < r2) return true;
-  if (len2 > 1e-24) {
-    _segRay.origin.copy(a);
-    _segRay.direction.subVectors(b, a);
-    if (_segRay.intersectTriangle(_tri.a, _tri.b, _tri.c, false, _segHit) !== null) {
-      const u = _segHit.sub(a).dot(_segRay.direction) / len2;
-      if (u >= 0 && u <= 1) return true;
-    }
+  _segRay.origin.copy(a);
+  _segRay.direction.subVectors(b, a);
+  if (_segRay.intersectTriangle(_tri.a, _tri.b, _tri.c, false, _segHit) !== null) {
+    if (_segHit.sub(a).dot(_segRay.direction) / len2 <= 1) return true;
   }
   if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.a.x, _tri.a.y, _tri.a.z, _tri.b.x, _tri.b.y, _tri.b.z) < r2) return true;
   if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.b.x, _tri.b.y, _tri.b.z, _tri.c.x, _tri.c.y, _tri.c.z) < r2) return true;

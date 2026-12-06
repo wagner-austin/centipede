@@ -165,11 +165,6 @@ function slabDist<P>(f: PartReader<P>, r: number): number {
     n = clipHalfSpace(src, n, dst, _mid.x, _mid.z, part.y, part.sx, part.sz, -1, -part.rise * halfR2);
     src = dst;
   }
-  if (n < 3) {
-    _seg.start.fromArray(src, 0);
-    _seg.end.fromArray(src, (n - 1) * 3);
-    return _seg.closestPointToPoint(_p, true, _q).distanceTo(_p);
-  }
   let best = Infinity;
   _clipTri.a.fromArray(src, 0);
   for (let i = 1; i + 1 < n; i++) {
