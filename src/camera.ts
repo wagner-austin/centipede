@@ -8,7 +8,7 @@ import { TEMPO } from "./centipede.js";
 import { clamp } from "./overlay/CursorState.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 import { terrainHeight } from "./terrain.js";
-import { angleDiff } from "./util.js";
+import { angleDiff, smoothstep } from "./util.js";
 
 /**
  * Behind and above the tail, pulled comfortably back with a low enough elevation that the trees,
@@ -36,6 +36,27 @@ const UP_SMOOTH_RATE = 6;
 export const ORBIT_CLEAR_SHARE = 0.55;
 export const ORBIT_CLEAR_RATE = 2;
 export const ORBIT_MAX_SWING = Math.PI / 2;
+/**
+ * Under a limb the arm's elevation swings over to the other side of the level: unchanged while the
+ * followed surface's way out has a world y of UNDER_START or more (the floor, a trunk and its bulges),
+ * mirrored once it is UNDER_FULL or less (the body hangs upside down, and the camera chosen above it
+ * would sit in the limb's wood, so it stands as far below instead), and eased between.
+ */
+export const UNDER_START = -0.2, UNDER_FULL = -0.7;
+
+/**
+ * The share of its chosen elevation the arm keeps over a surface whose way out has world y `upY`:
+ * 1 down to UNDER_START, -1 from UNDER_FULL down, a smooth step between, level halfway.
+ *
+ * Args:
+ *   upY (number): the world y of the surface's unit way out.
+ *
+ * Returns:
+ *   number: the share, from -1 to 1.
+ */
+export function elevationShare(upY: number): number {
+  return 1 - 2 * smoothstep(UNDER_START, UNDER_FULL, upY);
+}
 const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
@@ -58,6 +79,14 @@ export class OrbitCam {
   /** Smoothed surface normal so per-triangle bark bumps do not jitter open-side orbit or target lift. */
   private readonly smoothUp = new THREE.Vector3(0, 1, 0);
   private hasUp = false;
+  /** The share of `el` the arm stands at this frame (elevationShare of the smoothed way out). */
+  private share = 1;
+  /**
+   * How far below its swung elevation the arm has sunk under a limb whose wood blocked it: it grows
+   * toward straight below while the limb shortens the arm under ORBIT_CLEAR_SHARE of its distance,
+   * stays while the body hangs there, and eases back out once the body is no longer under a limb.
+   */
+  private dip = 0;
   /** Whether the user currently holds a pointer on the view (pauses automatic trunk-avoidance orbit). */
   private dragging = false;
   /** Player-chosen azimuth anchor: automatic trunk avoidance stays within +/-ORBIT_MAX_SWING of this. */
@@ -155,6 +184,7 @@ export class OrbitCam {
     } else {
       this.smoothUp.lerp(goalUp, 1 - Math.exp(-UP_SMOOTH_RATE * dt)).normalize();
     }
+    this.share = elevationShare(this.smoothUp.y);
     const steep = Math.hypot(this.smoothUp.x, this.smoothUp.z) > 0.35;
     if (this.follow && steep) {
       // On a curved sapling trunk or cresting bulge, lift the lagged target continuously onto the
@@ -179,6 +209,14 @@ export class OrbitCam {
       this.arm(_arm);
       clear = this.reach(distance);
     }
+    // under a limb the open side is below: sink toward it while the limb's wood shortens the arm
+    const under = this.share < 0, ease = 1 - Math.exp(-ORBIT_CLEAR_RATE * dt);
+    if (!this.follow || !under) this.dip -= this.dip * (this.follow ? ease : 1);
+    else if (!this.dragging && clear < distance * ORBIT_CLEAR_SHARE) {
+      this.dip += (MAX_EL + this.el * this.share - this.dip) * ease;
+      this.arm(_arm);
+      clear = this.reach(distance);
+    }
     if (!this.follow || Number.isNaN(this.armReach)) this.armReach = clear;
     else {
       const rate = clear < this.armReach ? PULL_IN_RATE : REACH_EASE_RATE;
@@ -188,7 +226,7 @@ export class OrbitCam {
       }
     }
     this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
-    if (this.follow && this.el < 0) {
+    if (this.follow && this.elevation() < 0) {
       const floor = terrainHeight(this.camera.position.x, this.camera.position.z) + 0.4;
       if (this.camera.position.y < floor) this.camera.position.y = floor;
     }
@@ -208,16 +246,25 @@ export class OrbitCam {
     this.camera.lookAt(this.target);
   }
 
-  /** The unit way from the target out to the camera: el above the level, az round world up from +z. */
+  /**
+   * The arm's elevation above the level as of the last update: el, swung to the other side of the
+   * level under a limb (elevationShare) and sunk by what the limb's wood made it sink (dip), never
+   * past MAX_EL below.
+   */
+  elevation(): number {
+    return Math.max(-MAX_EL, this.el * this.share - this.dip);
+  }
+
+  /** The unit way from the target out to the camera: elevation() above the level, az round world up from +z. */
   arm(out: THREE.Vector3): THREE.Vector3 {
-    const c = Math.cos(this.el);
-    return out.set(c * Math.sin(this.az), Math.sin(this.el), c * Math.cos(this.az));
+    const e = this.elevation(), c = Math.cos(e);
+    return out.set(c * Math.sin(this.az), Math.sin(e), c * Math.cos(this.az));
   }
 
   /** The camera's screen-up direction, unit and square to arm and screen-right. */
   screenUp(out: THREE.Vector3): THREE.Vector3 {
-    const s = Math.sin(this.el);
-    return out.set(-s * Math.sin(this.az), Math.cos(this.el), -s * Math.cos(this.az));
+    const e = this.elevation(), s = Math.sin(e);
+    return out.set(-s * Math.sin(this.az), Math.cos(e), -s * Math.cos(this.az));
   }
 
   /**
