@@ -44,7 +44,7 @@ function still(): { g: Game; gait: Gait; leg: Leg; S: number; D: number; adv: nu
 /** One frame of the gait with the body still, and what it counted. */
 function stepStill(gait: Gait, S: number, D: number): BugStats {
   const stats = newStats();
-  gait.update(DT, 0, 0, 0, 0, S, D, stats);
+  gait.update(DT, 0, 0, 0, S, D, stats);
   return stats;
 }
 

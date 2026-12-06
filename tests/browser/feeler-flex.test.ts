@@ -77,7 +77,7 @@ function turned(ultimate: boolean): Response {
     for (const v of [turning.fwd, turning.up, turning.right]) v.applyAxisAngle(axis, angle);
     poseMatrix(tail, tailMat, tailQuat);
     poseMatrix(head, headMat, headQuat);
-    return { head, headQuat, tailQuat, v: 0, rear: 0 };
+    return { head, headQuat, tailQuat, v: 0 };
   };
   settleFeelers(feelers, pose(0), body, headMat);
   const n = ultimate ? ULTIMATE_ARTICLES : ANTENNA_ARTICLES, mesh = sceneObject(g, ultimate ? "ultimate" : "antennae", THREE.InstancedMesh);
@@ -96,7 +96,7 @@ function turned(ultimate: boolean): Response {
     chain.targets.forEach((dir, k) => { if (k >= Math.round(0.75 * n)) along.addScaledVector(dir, length(k)); });
     return { local: chain.targets.map(d => d.clone().applyQuaternion(inverse)), chord: dirYaw(along), lift: chain.lift };
   };
-  const initial = shape({ head, headQuat, tailQuat, v: 0, rear: 0 });
+  const initial = shape({ head, headQuat, tailQuat, v: 0 });
   const difference = (a: TargetShape, b: TargetShape): number => Math.max(...a.local.map((d, k) => d.distanceTo(held(b.local[k], k, b.local.length))));
   const targetTrace: { step: number; cleared: number; sensed: number; changedBySensing: number; clearChord: number; sensedChord: number; lift: number | null }[] = [];
   const prepare = sensing.prepare.bind(sensing);

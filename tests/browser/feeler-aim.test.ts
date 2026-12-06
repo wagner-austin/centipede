@@ -12,7 +12,7 @@ import { eulerPose, heading } from "../pose-fixture.js";
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { ANTENNA_ARTICLES, SEGMENTS, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
+import { ANTENNA_ARTICLES, BUG_SCALE, SEGMENTS, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
 import { ANTENNA_REACH, busy, FEELER_RATE, Feelers, type Reach } from "../../src/feeler-motion.js";
 import type { Game } from "../../src/game.js";
 import { buildModel, type Model } from "../../src/model.js";
@@ -24,8 +24,8 @@ import { referenceAntennae, referenceUltimate } from "./reference-feelers.js";
 
 const DT = 1 / 60;
 
-/** A head, its speed and posture, and how many steps the oscillators have run. */
-interface Case { readonly head: Pose; readonly v: number; readonly rear: number; readonly steps: number }
+/** A head, its speed, and how many steps the oscillators have run. */
+interface Case { readonly head: Pose; readonly v: number; readonly steps: number }
 
 /**
  * 7d94371's reach (reference-feelers.ts: lifted 0.3 at the root and 0.016 less each article on, its
@@ -42,14 +42,12 @@ function aimed(g: Game, c: Case, reach: Reach): Aimed {
   poseMatrix(c.head, headMat, headQuat);
   const tailQuat = held(body.segQuats[SEGMENTS - 1], SEGMENTS - 1, body.segQuats.length).clone();
   const feelers = new Feelers(FEELER_RATE, reach);
-  const frame = { head: c.head, headQuat, tailQuat, v: c.v, rear: c.rear };
+  const frame = { head: c.head, headQuat, tailQuat, v: c.v };
   for (let i = 0; i < c.steps; i++) feelers.aim(DT, frame);
   const t = FEELER_RATE * c.steps * DT, ref = buildModel(new THREE.Scene());
-  body.trail.rear = c.rear;
   const scratch = { points: Array.from({ length: 20 }, () => new THREE.Vector3()), tips: [new THREE.Vector3(), new THREE.Vector3()] };
   referenceAntennae({ mesh: ref.antennae, body, headPose: c.head, headMat, headQuat, t, v: c.v, ...scratch });
   referenceUltimate(ref.ultimate, body, t);
-  body.trail.rear = 0;
   return { feelers, ref, headQuat, t };
 }
 
@@ -64,8 +62,8 @@ function compare(g: Game, c: Case): { readonly worst: number; readonly compared:
   const { feelers, ref } = aimed(g, c, REACH_7D94371);
   let worst = 0, compared = 0, total = 0;
   const pairs = [
-    { chains: feelers.antennae, mesh: ref.antennae, n: ANTENNA_ARTICLES, length: (k: number): number => 0.13 * Math.pow(0.985, k) },
-    { chains: feelers.ultimate, mesh: ref.ultimate, n: ULTIMATE_ARTICLES, length: (k: number): number => 0.155 * Math.pow(0.99, k) },
+    { chains: feelers.antennae, mesh: ref.antennae, n: ANTENNA_ARTICLES, length: (k: number): number => 0.13 * BUG_SCALE * Math.pow(0.985, k) },
+    { chains: feelers.ultimate, mesh: ref.ultimate, n: ULTIMATE_ARTICLES, length: (k: number): number => 0.155 * BUG_SCALE * Math.pow(0.99, k) },
   ];
   for (const { chains, mesh, n, length } of pairs) chains.forEach((chain, s) => {
     chain.targets.forEach((target, k) => {
@@ -80,12 +78,12 @@ function compare(g: Game, c: Case): { readonly worst: number; readonly compared:
 }
 
 describe("the feelers' targets", () => {
-  test("are 7d94371's article directions, with the phases for its clock, walking and running, upright and reared", () => {
+  test("are 7d94371's article directions, with the phases for its clock, walking and running", () => {
     // held well above the ground, so no antenna article reaches it and 7d94371 lifts none
     const g = makeGame(), h = g.bug.headPose, head: Pose = eulerPose(h.x, h.y + 3, h.z, heading(h) + 0.3, 0.15, 0.08);
     for (const c of [
-      { head, v: 1, rear: 0, steps: 1 }, { head, v: 1, rear: 0, steps: 241 },
-      { head, v: 2.5, rear: 0, steps: 37 }, { head, v: 0.8, rear: 0.6, steps: 113 },
+      { head, v: 1, steps: 1 }, { head, v: 1, steps: 241 },
+      { head, v: 2.5, steps: 37 }, { head, v: 0.8, steps: 113 },
     ]) {
       const r = compare(g, c);
       expect(r.compared).toBeGreaterThan(0.9 * r.total);
@@ -98,7 +96,7 @@ describe("the feelers' targets", () => {
   test("the oscillator curves do not contain a second rock-attraction path beside active sensing", () => {
     // Upheld claim 94dede15: AntennalSensing owns obstacle selection. Hold the frame and time fixed
     // while the real world's shared obstacle list changes; aim alone must preserve its curves.
-    const g = makeGame(), head = eulerPose(0, 3, 0, 0, 0, 0), c = { head, v: 1, rear: 0, steps: 59 };
+    const g = makeGame(), head = eulerPose(0, 3, 0, 0, 0, 0), c = { head, v: 1, steps: 59 };
     const before = aimed(g, c, ANTENNA_REACH).feelers.antennae.map(chain => chain.targets.map(d => d.toArray()));
     g.world.rocks.push({ kind: "rock", x: 0.5, y: 0, z: 1, r: 0.2, env: new Float32Array(8).fill(0.5) });
     const after = aimed(g, c, ANTENNA_REACH).feelers.antennae.map(chain => chain.targets.map(d => d.toArray()));
@@ -113,7 +111,7 @@ describe("the feelers' targets", () => {
     for (const rock of g.bug.body.rocks) expect(Math.hypot(rock.x - head.x, rock.z - head.z) - rock.r).toBeGreaterThan(1.8);
     const n = ANTENNA_ARTICLES, along = (k: number): number => k / n;
     for (const steps of [1, 37, 241]) {
-      const { feelers, ref, headQuat, t } = aimed(g, { head, v: 1, rear: 0, steps }, ANTENNA_REACH);
+      const { feelers, ref, headQuat, t } = aimed(g, { head, v: 1, steps }, ANTENNA_REACH);
       const inHead = headQuat.clone().invert();
       /** A direction's yaw and pitch in the head's frame, as 7d94371's aim laid them: (sin y cos p, sin p, cos y cos p). */
       const angles = (d: THREE.Vector3): readonly [number, number] => {

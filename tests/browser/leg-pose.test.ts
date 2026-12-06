@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { LEG, legScale } from "../../src/dimensions.js";
+import { BUG_SCALE, LEG, legScale } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
 import { TARSUS_SLOPE, UP, hipOf, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
@@ -57,7 +57,7 @@ describe("a leg posed on a foothold", () => {
     let close = 0, between = 0, far = 0;
     for (let n = 0; n < 400; n++) {
       // footholds on the ground from right under the hip to well past the leg's reach, all round it
-      const r = 0.02 + rnd() * 1.9, t = rnd() * Math.PI * 2;
+      const r = 0.02 + rnd() * 1.9 * BUG_SCALE, t = rnd() * Math.PI * 2;
       const foot = new THREE.Vector3(hip.x + r * Math.cos(t), 0, hip.z + r * Math.sin(t));
       foot.y = g.world.ground.surface(foot.x, foot.z) + 0.004;
       const free = tarsusOn(leg.i, hip, foot), want = free.ankle.distanceTo(hip);

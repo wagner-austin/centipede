@@ -15,9 +15,9 @@ import { AntennalSensing } from "../../src/antenna-sensing.js";
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { Body } from "../../src/body.js";
-import { ANTENNA_ARTICLES, BODY, BODY_H, SEGMENTS, segWidth } from "../../src/dimensions.js";
+import { ANTENNA_ARTICLES, BODY, BODY_H, BUG_SCALE, SEGMENTS, segWidth } from "../../src/dimensions.js";
 import { ANTENNA_REACH, FEELER_RATE, FEELER_STEP, Feelers, type Chain, type FeelerFrame } from "../../src/feeler-motion.js";
-import { antennaLength, antennaRadius, settleFeelers, stepFeelers, ultimateLength, ultimateRadius, writeAntennae } from "../../src/feelers.js";
+import { CLEAR_MARGIN, HOVER, antennaLength, antennaRadius, settleFeelers, stepFeelers, ultimateLength, ultimateRadius, writeAntennae } from "../../src/feelers.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import type { StoneField } from "../../src/stones.js";
 import { Ground } from "../../src/ground.js";
@@ -31,7 +31,7 @@ import { makeGame } from "./page.js";
 import { clears } from "./plan-clearance.js";
 
 /** The gap a target keeps over an article's own, and the steps of a half turn of curl. */
-const GAP = 0.004 + 0.02, CURLS = 4096;
+const GAP = CLEAR_MARGIN + HOVER, CURLS = 4096;
 
 
 /**
@@ -97,11 +97,11 @@ function frameAt(body: Body, head: Pose): { readonly frame: FeelerFrame; readonl
   const headMat = new THREE.Matrix4(), headQuat = new THREE.Quaternion();
   poseMatrix(head, headMat, headQuat);
   const tailMat = body.segMat(SEGMENTS - 1), tailQuat = held(body.segQuats[SEGMENTS - 1], SEGMENTS - 1, body.segQuats.length);
-  return { frame: { head, headQuat, tailQuat, v: 0.8, rear: 0 }, headMat, tailMat };
+  return { frame: { head, headQuat, tailQuat, v: 0.8 }, headMat, tailMat };
 }
 
-/** Where antenna `side` (-1 left, 1 right) is socketed, as 7d94371 placed it. */
-const antennaSocket = (headMat: THREE.Matrix4, side: number): THREE.Vector3 => new THREE.Vector3(side * 0.07, 0.06, 0.2).applyMatrix4(headMat);
+/** Where antenna `side` (-1 left, 1 right) is socketed. */
+const antennaSocket = (headMat: THREE.Matrix4, side: number): THREE.Vector3 => new THREE.Vector3(side * 0.07 * BUG_SCALE, 0.06 * BUG_SCALE, 0.2 * BUG_SCALE).applyMatrix4(headMat);
 
 test("settling the feelers leaves targets clear as aimed alone, curls the rest by a step that clears, and keeps a miss as aimed; every outcome occurs", () => {
   const g = makeGame(), body = g.bug.body, h = g.bug.headPose, ground = g.world.ground;
@@ -131,7 +131,7 @@ test("settling the feelers leaves targets clear as aimed alone, curls the rest b
       { mine: feelers.antennae, theirs: aimed.antennae, name: "antenna", length: antennaLength, radius: antennaRadius,
         socket: (side: number): THREE.Vector3 => antennaSocket(headMat, side) },
       { mine: feelers.ultimate, theirs: aimed.ultimate, name: "ultimate", length: ultimateLength, radius: ultimateRadius,
-        socket: (side: number): THREE.Vector3 => new THREE.Vector3(side * segWidth(SEGMENTS - 1) * 0.55, BODY.hipY, -0.06).applyMatrix4(tailMat) },
+        socket: (side: number): THREE.Vector3 => new THREE.Vector3(side * segWidth(SEGMENTS - 1) * 0.55, BODY.hipY, -0.06 * BUG_SCALE).applyMatrix4(tailMat) },
     ];
     for (const { mine, theirs, name, length, radius, socket } of pairs) {
       mine.forEach((chain, s) => {

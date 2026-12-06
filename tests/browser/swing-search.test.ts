@@ -69,19 +69,18 @@ function searched(gait: Gait, walk: (ticked: () => void) => void): Tally {
     found.set(step, [...was, { found: shift !== null, touchdown: step.kind === "swinging" && leg.p >= step.end }]);
     return shift;
   };
-  // how each swing ended: touched down, or held up off the ground on a raised front
-  const ended = new Map<Leg["step"], "touchdown" | "aerial">();
+  // how each swing ended: touched down
+  const ended = new Set<Leg["step"]>();
   const last = new Map(gait.legs.map(l => [l, l.step]));
   walk(() => {
     for (const leg of gait.legs) {
       const was = last.get(leg);
-      if (was !== undefined && was.kind === "swinging" && was !== leg.step) ended.set(was, leg.step.kind === "aerial" ? "aerial" : "touchdown");
+      if (was !== undefined && was.kind === "swinging" && was !== leg.step) ended.add(was);
       last.set(leg, leg.step);
     }
   });
   let firstFound = 0, firstMissed = 0, retried = 0;
-  for (const [swing, how] of ended) {
-    if (how !== "touchdown") continue;
+  for (const swing of ended) {
     const tries = found.get(swing) ?? [];
     // one touchdown search, and it is the last
     expect(tries.map(t => t.touchdown)).toStrictEqual([...tries.slice(1).map(() => false), true]);

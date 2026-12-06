@@ -11,16 +11,16 @@
  */
 import * as THREE from "three";
 import type { Body } from "../../src/body.js";
-import { ANTENNA_ARTICLES, BODY, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "../../src/dimensions.js";
+import { ANTENNA_ARTICLES, BODY, BUG_SCALE, SEGMENTS, ULTIMATE_ARTICLES, segWidth } from "../../src/dimensions.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import type { StoneField } from "../../src/stones.js";
 import type { Pose } from "../../src/trail.js";
 import { clamp } from "../../src/overlay/CursorState.js";
 import { held, setBone, smoothstep } from "../../src/util.js";
 
-const ANT_BASE = 0.13, ANT_TAPER = 0.985, ANT_THICK = 0.0135;
-const ULT_BASE = 0.155, ULT_TAPER = 0.99, ULT_THICK = 0.012;
-const NEAR = 6;
+const ANT_BASE = 0.13 * BUG_SCALE, ANT_TAPER = 0.985, ANT_THICK = 0.0135 * BUG_SCALE;
+const ULT_BASE = 0.155 * BUG_SCALE, ULT_TAPER = 0.99, ULT_THICK = 0.012 * BUG_SCALE;
+const NEAR = 6 * BUG_SCALE;
 const FEEL = 1.8;
 const POINT_EVERY = 4;
 
@@ -55,7 +55,6 @@ export function referenceAntennae(a: ReferenceAntennaState): void {
     const d = Math.hypot(r.x - hp.x, r.z - hp.z) - r.r;
     if (d < nearD) { nearD = d; near = r; }
   }
-  const rear = a.body.trail.rear;
   [-1, 1].forEach((side, sIdx) => {
     let yaw = side * (0.45 + 0.15 * stream) + 0.4 * Math.sin(t * 2.4 * busy + side * 1.7)
       + 0.18 * Math.sin(t * 5.1 * busy + 2 * side) + 0.07 * Math.sin(t * 11 * busy + side);
@@ -64,10 +63,9 @@ export function referenceAntennae(a: ReferenceAntennaState): void {
       const relW = Math.atan2(Math.sin(rel), Math.cos(rel));
       if (relW * side > -0.2) yaw += clamp(relW - yaw, -0.6, 0.6) * (1 - nearD / FEEL);
     }
-    yaw += side * 0.3 * rear;
     let pitch = 0.3 + 0.18 * Math.sin(t * 3.0 * busy + side) + 0.08 * Math.sin(t * 7.3 * busy + side * 0.5)
-      + 0.5 * rear - 0.12 * stream;
-    _p.set(side * 0.07, 0.06, 0.2).applyMatrix4(a.headMat);
+      - 0.12 * stream;
+    _p.set(side * 0.07 * BUG_SCALE, 0.06 * BUG_SCALE, 0.2 * BUG_SCALE).applyMatrix4(a.headMat);
     for (let k = 0; k < ANTENNA_ARTICLES; k++) {
       const len = ANT_BASE * Math.pow(ANT_TAPER, k);
       _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(a.headQuat);
@@ -89,11 +87,10 @@ export function referenceAntennae(a: ReferenceAntennaState): void {
 export function referenceUltimate(mesh: THREE.InstancedMesh, body: Body, t: number): void {
   const last = SEGMENTS - 1, M = body.segMat(last), q = held(body.segQuats[last], last, body.segQuats.length), tail = body.seg(last);
   const rocks = nearRocks(body.rocks, tail.x, tail.z);
-  const rear = body.trail.rear;
   [-1, 1].forEach((side, sIdx) => {
-    let yaw = side * (0.3 + 0.25 * rear + 0.05 * Math.sin(t * 1.3 + side));
-    let pitch = 0.16 + 0.35 * rear + 0.04 * Math.sin(t * 1.7 + side);
-    _p.set(side * segWidth(last) * 0.55, BODY.hipY, -0.06).applyMatrix4(M);
+    let yaw = side * (0.3 + 0.05 * Math.sin(t * 1.3 + side));
+    let pitch = 0.16 + 0.04 * Math.sin(t * 1.7 + side);
+    _p.set(side * segWidth(last) * 0.55, BODY.hipY, -0.06 * BUG_SCALE).applyMatrix4(M);
     for (let k = 0; k < ULTIMATE_ARTICLES; k++) {
       const len = ULT_BASE * Math.pow(ULT_TAPER, k);
       _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(q);

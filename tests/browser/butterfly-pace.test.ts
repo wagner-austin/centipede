@@ -6,15 +6,15 @@
  */
 import { describe, expect, test } from "vitest";
 import { Flight, type Butterfly } from "../../src/butterfly.js";
+import { TEMPO } from "../../src/centipede.js";
 import type { Game } from "../../src/game.js";
 import { SPECIES } from "../../src/species.js";
 import { held } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
-// the rules butterfly.ts states, in the centipede's own metres a second, and three of its seconds to
-// each of the wall clock ("triple everything")
-const TEMPO = 3, TOP = 6.4, FLEE = 2.0;
+// the rules butterfly.ts states, in the centipede's own metres a second, scaled by TEMPO
+const TOP = 6.4, FLEE = 2.0;
 // the flutter added after the speed limit: 0.8, 0.6 and 0.8 of the flutter strength along x, y and z
 // (1 for a companion flying about, 0.8 for one fleeing), so a speed is the limit give or take its length
 const flutter = (strength: number): number => strength * Math.hypot(0.8, 0.6, 0.8);

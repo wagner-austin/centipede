@@ -7,12 +7,11 @@
  * landing spot out of reach is drawn in to the landing reach and stood on the ground; a swinging foot
  * heads for where it will land when its swing ends and comes down the moment it does, or with no
  * foothold there swings again from where it is, and lifted from out of its reach is drawn straight
- * back to it; and a raised leg is drawn back within its reach, let
- * down swings from where it was held, and is otherwise left where the body carried it.
+ * back to it.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { LEG, legScale, segS } from "../../src/dimensions.js";
+import { BUG_SCALE, LEG, legScale, segS } from "../../src/dimensions.js";
 import { duty, stride, type Gait, type Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
 import { UP, hipOf, hipOn, legInside, placeTarsus, poseLeg, type LegPose } from "../../src/leg-pose.js";
@@ -28,14 +27,13 @@ const DT = 1 / 60;
 // the rules gait.ts states: a step lands within 0.96 of its reach and a planted foot past 0.995 steps;
 // a foothold folds its leg no tighter than a tenth of the way from folded to straight; a swing takes
 // at least 0.22 s; a step lands ahead of the neutral spot by 0.5 + 0.14 of the stance's travel; a
-// foot's whole reach, and a raised leg's limit, put its ankle 0.97 of femur plus tibia from its hip;
+// a foot's whole reach puts its ankle 0.97 of femur plus tibia from its hip;
 // and a foot finding no foothold swings again over half a swing
-const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, MIN_SWING_TIME = 0.22, REACH_BIAS = 0.14, AERIAL_REACH = 0.97, RESWING = 0.5;
+const LAND = 0.96, STRAIN = 0.995, FOLD = 0.1, MIN_SWING_TIME = 0.22, REACH_BIAS = 0.14, WHOLE_REACH = 0.97, RESWING = 0.5;
 /** How far from its neutral spot gait.ts's left-behind rule, since removed, let a planted foot lie before stepping it early. */
 const leftLimit = (S: number): number => 0.75 * S + 0.06;
 /** The swing's path along the way to its foothold, as gait.ts states it: thrown past it, then pulled back onto it. */
 const swingAlong = (t: number): number => 1 - Math.pow(1 - t, 2.2) + 0.08 * Math.sin(Math.PI * t) * t;
-const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
 
 /** A new centipede, posed once and standing still, with its gait and the stride and duty of standing. */
 function still(): { g: Game; gait: Gait; S: number; D: number } {
@@ -47,7 +45,7 @@ function still(): { g: Game; gait: Gait; S: number; D: number } {
 /** Step the gait one frame with the body still: no gait clock advance, so a planted foot's phase stays put. */
 function stepStill(gait: Gait, S: number, D: number): BugStats {
   const stats = newStats();
-  gait.update(DT, 0, 0, 0, 0, S, D, stats);
+  gait.update(DT, 0, 0, 0, S, D, stats);
   return stats;
 }
 
@@ -142,7 +140,7 @@ describe("a planted foot", () => {
     const { g, gait, S, D } = still();
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg);
     // straight out along the leg, or on the first line beside it where a double meets the strain exactly
-    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, STRAIN);
+    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3 * BUG_SCALE, 5 * BUG_SCALE, STRAIN);
     // out along the leg its foot is not left behind, so the reach alone decides
     const n = gait.neutralFoot(leg.i, leg.side, segS(leg.i), new THREE.Vector3()), foot = along(g, hip, u, edge, w);
     expect(Math.hypot(foot.x - n.x, foot.z - n.z)).toBeLessThan(leftLimit(S) - 0.02);
@@ -156,9 +154,9 @@ describe("a planted foot", () => {
     expect(stepOf(leg)).toStrictEqual({ kind: "planted", cycle: 0 });
     // the gait clock where this leg's wave position is its own phase, so a frame's advance is dPhi itself
     const phi = p - 0.5, stats = newStats();
-    gait.update(DT, 0, phi, 0, 0, S, D, stats);
+    gait.update(DT, phi, 0, 0, S, D, stats);
     expect(stepOf(leg).kind).toBe("planted");
-    gait.update(DT, 0, phi, 1, 0, S, D, stats);
+    gait.update(DT, phi, 1, 0, S, D, stats);
     // a whole cycle on it is back in its stance, but in a cycle it was never set down in, so it steps
     expect(leg.p).toBe(p + 1);
     expect(leg.p % 1).toBeLessThan(D);
@@ -174,10 +172,10 @@ describe("a foot's reach", () => {
     const { g, gait } = still();
     for (const leg of [legAt(g, 0, -1), legAt(g, 8, 1), legAt(g, 13, 1)]) {
       const { hip, u } = outward(g, leg);
-      const { w, c: whole } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, 1);
+      const { w, c: whole } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3 * BUG_SCALE, 5 * BUG_SCALE, 1);
       const t: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
       placeTarsus(leg.i, hip, along(g, hip, u, whole, w), UP, t);
-      expect(t.ankle.distanceTo(hip) / (AERIAL_REACH * (LEG.femur + LEG.tibia) * legScale(leg.i))).toBeCloseTo(1, 12);
+      expect(t.ankle.distanceTo(hip) / (WHOLE_REACH * (LEG.femur + LEG.tibia) * legScale(leg.i))).toBeCloseTo(1, 12);
     }
   });
 });
@@ -186,7 +184,7 @@ describe("a foothold", () => {
   test("is one at exactly the strain reach and none past it", () => {
     const { g, gait } = still();
     const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg);
-    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3, 4, STRAIN);
+    const { w, c: edge } = exactlyAcross(reachAlong(g, gait, leg, hip, u), 0.3 * BUG_SCALE, 5 * BUG_SCALE, STRAIN);
     expect(gait.standable(leg, along(g, hip, u, edge * 0.99, w))).toBe(true);
     expect(gait.standable(leg, along(g, hip, u, edge, w))).toBe(true);
     const past = along(g, hip, u, edge * (1 + 1e-6), w);
@@ -196,14 +194,14 @@ describe("a foothold", () => {
 
   test("is one folded exactly a tenth of the way from folded to straight and none folded tighter", () => {
     const { g, gait } = still();
-    const leg = legAt(g, 8, 1), { hip, u } = outward(g, leg), ls = legScale(leg.i);
+    const leg = legAt(g, 10, 1), { hip, u } = outward(g, leg), ls = legScale(leg.i);
     const a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
     const pose: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
     const foldAt = (w: number) => (d: number): number => (poseLeg(g.bug.body, leg.i, hip, along(g, hip, u, d, w), UP, UP, pose) - folded) / (a + b - folded);
     // out along the leg the fold tightens to nothing about a third of the way out, then opens again:
     // the limit is where it opens past a tenth. A step of one double along a line moves the fold by
     // several doubles of a tenth, so neighbouring lines are tried until one meets it exactly
-    const { w, c: edge } = exactlyAcross(foldAt, 0.35, 1.2, FOLD);
+    const { w, c: edge } = exactlyAcross(foldAt, 0.6, 1.8, FOLD);
     // two thousandths of a unit either side of the fold limit, which open and tighten the fold by about
     // a thousandth of the way, and at it
     const loosen = edge + 2e-3, tighten = edge - 2e-3;
@@ -432,69 +430,5 @@ describe("a swinging foot", () => {
     expect(stepOf(leg).kind).toBe("swinging");
     expect(Math.hypot(leg.foot.x - rock.x, leg.foot.z - rock.z)).toBeCloseTo(0.25, 9);
     expect(gait.reach(leg, leg.foot)).toBeLessThanOrEqual(1 + 1e-9);
-  });
-});
-
-describe("a raised leg", () => {
-  /** A game reared up for a second and a half, and its raised leg farthest back (the longest of them). */
-  function reared(): { g: Game; leg: Leg; aerial: Leg[] } {
-    const g = makeGame();
-    g.press.rear = true;
-    run(g, 1.5);
-    const aerial = g.bug.gait.legs.filter(l => l.step.kind === "aerial");
-    const leg = aerial.reduce<Leg | undefined>((m, l) => (m === undefined || l.i > m.i ? l : m), undefined);
-    if (leg === undefined) throw new Error("rearing raised no leg");
-    return { g, leg, aerial };
-  }
-
-  /** The leg's hip and the ankle the tarsus puts on its foot. */
-  function ankleOf(g: Game, leg: Leg): { hip: THREE.Vector3; ankle: THREE.Vector3 } {
-    const hip = hipOf(g.bug.body, leg.i, leg.side, new THREE.Vector3());
-    const t: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(), out: new THREE.Vector3(), tipEnd: new THREE.Vector3() };
-    placeTarsus(leg.i, hip, leg.foot, UP, t);
-    return { hip, ankle: t.ankle };
-  }
-
-  const ankleReach = (g: Game, leg: Leg): number => { const { hip, ankle } = ankleOf(g, leg); return ankle.distanceTo(hip); };
-
-  test("whose foot is flung out of reach is drawn toward the hip by as much as its ankle lies past 0.97 of femur plus tibia", () => {
-    const { g, leg } = reared();
-    const max = AERIAL_REACH * (LEG.femur + LEG.tibia) * legScale(leg.i);
-    expect(legScale(leg.i)).toBeGreaterThan(1.1);
-    leg.foot.set(leg.foot.x + Math.sign(leg.side) * 3, leg.foot.y + 1, leg.foot.z);
-    // the pull worked by hand: along the line from that ankle to the hip, by its excess over the limit
-    const { hip, ankle } = ankleOf(g, leg), d = ankle.distanceTo(hip);
-    expect(d).toBeGreaterThan(max + 1);
-    const want = leg.foot.clone().add(hip.clone().sub(ankle).multiplyScalar((d - max) / d));
-    // a frame so short neither the body nor the held foot moves by a millionth before the pull
-    g.tick(1e-9);
-    expect(leg.step.kind).toBe("aerial");
-    expect(leg.foot.distanceTo(want)).toBeLessThan(1e-6);
-  });
-
-  test("let down swings from where it was held to a foothold over 0.35 of a step cycle", () => {
-    const { g, gait, S, D } = still();
-    // a leg held up on a body that is no longer raised, as on the frame the front comes down
-    const leg = legAt(g, 3, -1), p = leg.p, held = new THREE.Vector3(leg.foot.x, leg.foot.y + 0.2, leg.foot.z);
-    leg.step = { kind: "aerial" };
-    leg.foot.copy(held);
-    leg.lift.set(0, 0, 0);
-    stepStill(gait, S, D);
-    expect(stepOf(leg)).toStrictEqual({ kind: "swinging", start: p, end: p + 0.35 });
-    expect(leg.lift.toArray()).toStrictEqual(held.toArray());
-  });
-
-  test("within its reach is left where the body carried it, not drawn out to the limit", () => {
-    const { g, aerial } = reared();
-    const before = aerial.map(l => l.foot.clone());
-    g.tick(DT);
-    aerial.forEach((leg, k) => {
-      const max = AERIAL_REACH * (LEG.femur + LEG.tibia) * legScale(leg.i), was = before[k];
-      if (was === undefined) throw new Error("a foot for every raised leg");
-      expect(leg.step.kind).toBe("aerial");
-      expect(ankleReach(g, leg)).toBeLessThan(0.98 * max);
-      // held a little out and forward from its segment, a frame moves the foot only by the body's sway
-      expect(leg.foot.distanceTo(was)).toBeLessThan(0.1);
-    });
   });
 });

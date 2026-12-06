@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { BODY, LEG, TARSUS_BONES, legScale, segWidth } from "../../src/dimensions.js";
+import { BODY, BUG_SCALE, LEG, TARSUS_BONES, legScale, segWidth } from "../../src/dimensions.js";
 import type { Leg } from "../../src/gait.js";
 import type { Game } from "../../src/game.js";
 import { hipOf, placeTarsus, type LegPose } from "../../src/leg-pose.js";
@@ -24,9 +24,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 // the claw tip's length (LEG.tip) laid 0.55 of the way along the ground then curled 0.03 up, kept
 // 0.008 and 0.028 off the ground, the coxa rooted 0.42 of the segment's half-width out, and the
 // tarsus's lower end 0.02 above the claw's foothold and 0.006 out beyond it (leg-pose.ts)
-const COXA = 0.02, FEMUR = 0.0115, TIBIA = 0.0095, KNEE = 0.0125, ANKLE = 0.0095;
-const TAPER0 = 0.0075, TAPER = 0.0012, BOW = 0.05, LAY = 0.55, CURL = 0.03, LIFT3 = 0.008, LIFT4 = 0.028, ROOT = 0.42;
-const CLAW_LIFT = 0.02, CLAW_OUT = 0.006;
+const COXA = 0.02 * BUG_SCALE, FEMUR = 0.0115 * BUG_SCALE, TIBIA = 0.0095 * BUG_SCALE, KNEE = 0.0125 * BUG_SCALE, ANKLE = 0.0095 * BUG_SCALE;
+const TAPER0 = 0.0075 * BUG_SCALE, TAPER = 0.0012 * BUG_SCALE, BOW = 0.05 * BUG_SCALE, LAY = 0.55, CURL = 0.03 * BUG_SCALE, LIFT3 = 0.008 * BUG_SCALE, LIFT4 = 0.028 * BUG_SCALE, ROOT = 0.42;
+const CLAW_LIFT = 0.02 * BUG_SCALE, CLAW_OUT = 0.006 * BUG_SCALE;
 
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
 

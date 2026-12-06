@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { Centipede } from "../../src/centipede.js";
+import { Centipede, TEMPO } from "../../src/centipede.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { writeUltimate } from "../../src/feelers.js";
 import type { Game } from "../../src/game.js";
@@ -22,27 +22,27 @@ function walked(g: Game): number[] {
 }
 
 describe("a frame of the centipede's life", () => {
-  // [wall seconds in a frame, the steps it is lived in], worked by hand: three of its own seconds to
-  // each one of the wall clock, cut into ceil(own * 60) equal steps
+  // [wall seconds in a frame, the steps it is lived in], worked by hand: TEMPO (4) of its own seconds
+  // to each one of the wall clock, cut into ceil(own * 60) equal steps
   const frames: readonly (readonly [number, number])[] = [
-    [1 / 180, 1],    // own 1/60: one whole step
-    [1 / 179, 2],    // own 3/179, just over a sixtieth: two
-    [1 / 120, 2],    // own 1/40: two of 1/80
-    [1 / 60, 3],     // own 1/20: three of 1/60
-    [0.045, 9],      // own 0.135, near the loop's longest frame: 8.1 sixtieths, so nine of 0.015
+    [1 / 240, 1],    // own 1/60: one whole step
+    [1 / 239, 2],    // own 4/239, just over a sixtieth: two
+    [1 / 120, 2],    // own 1/30: two of 1/60
+    [1 / 60, 4],     // own 1/15: four of 1/60
+    [0.045, 11],     // own 0.18, near the loop's longest frame: 10.8 sixtieths, so eleven
   ];
   test.each(frames)("of %f wall seconds is lived in %i equal steps of its own, each a sixtieth or shorter", (wall, n) => {
     const once = makeGame(), split = makeGame();
     for (const g of [once, split]) g.bug.steer.auto = true;
     // a short frame of wall/n is one step of its own on its own, so the split walk takes exactly n steps
     // a frame; two of its own seconds, short enough that rounding in the two step lengths stays unseen
-    const count = Math.round(2 / (3 * wall));
+    const count = Math.round(2 / (TEMPO * wall));
     for (let k = 0; k < count; k++) {
       once.bug.update(wall);
       for (let j = 0; j < n; j++) split.bug.update(wall / n);
     }
     const a = walked(once), b = walked(split);
-    expect(held(a[0], 0, a.length)).toBeCloseTo(count * 3 * wall, 9);
+    expect(held(a[0], 0, a.length)).toBeCloseTo(count * TEMPO * wall, 9);
     expect(held(a[4], 4, a.length)).toBeGreaterThan(0);
     a.forEach((v, k) => { expect(v).toBeCloseTo(held(b[k], k, b.length), 6); });
   });
@@ -56,7 +56,7 @@ describe("a frame of the centipede's life", () => {
     // at -1, has turned 1.3 * 0.6 * 0.5 = 0.39 on the game's clock, not three times that on the centipede's
     const phases = held(bug.feelers.ultimate[0], 0, bug.feelers.ultimate.length).phases;
     expect(held(phases[0], 0, phases.length)).toBeCloseTo(-1 + 0.39, 9);
-    expect(bug.t).toBeCloseTo(1.5, 9);
+    expect(bug.t).toBeCloseTo(0.5 * TEMPO, 9);
     const read = (): number[] => [
       ...model.tergites.instanceMatrix.array, ...model.sternites.instanceMatrix.array,
       ...model.core.geometry.getAttribute("position").array, ...model.ultimate.instanceMatrix.array,

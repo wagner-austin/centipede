@@ -1,6 +1,7 @@
 import type {} from "@vitest/browser-playwright";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
+import { TEMPO } from "../../src/centipede.js";
 import { find } from "../../src/dom.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
@@ -102,22 +103,22 @@ test("Tab reaches controls and a focused action responds to Space", async (): Pr
   expect(game.press.dash).toBe(false);
 });
 
-test("Space activates the native collection button without rearing the animal", async (): Promise<void> => {
+test("Space activates the native collection button and no rear control exists", async (): Promise<void> => {
+  expect(document.querySelector("#rear")).toBeNull();
   find(document, ".coll-chip", HTMLButtonElement).focus();
   await userEvent.keyboard("[Space]");
   expect(find(document, ".coll-panel", HTMLElement).hidden).toBe(false);
   expect(game.held.held.has(" ")).toBe(false);
-  expect(game.press.rear).toBe(false);
 });
 
-test("REAR can be held with Enter and releases on key-up", async (): Promise<void> => {
-  find(document, "#rear", HTMLButtonElement).focus();
+test("DASH can be held with Enter and releases on key-up", async (): Promise<void> => {
+  find(document, "#dash", HTMLButtonElement).focus();
   await userEvent.keyboard("[Enter>]");
-  expect(game.press.rear).toBe(true);
+  expect(game.press.dash).toBe(true);
   game.readControls(1 / 60);
-  expect(game.bug.steer.rearing).toBe(true);
+  expect(game.bug.steer.dash).toBe(true);
   await userEvent.keyboard("[/Enter]");
-  expect(game.press.rear).toBe(false);
+  expect(game.press.dash).toBe(false);
 });
 
 test("typing in a field does not steer the animal", async (): Promise<void> => {
@@ -226,7 +227,7 @@ test("browser shortcuts, unrelated keys and editable text leave movement idle", 
   expect(refuseExternalAction).toThrow("CENTIPEDE_EXTERNAL_ACTION");
 });
 
-test("arrow keys and rear release on focus changes and page exit", async (): Promise<void> => {
+test("arrow keys and dash release on focus changes and page exit", async (): Promise<void> => {
   game.renderer.domElement.tabIndex = 0;
   game.renderer.domElement.focus();
   await userEvent.keyboard("[ArrowUp>]");
@@ -235,13 +236,13 @@ test("arrow keys and rear release on focus changes and page exit", async (): Pro
   expect(game.held.held.size).toBe(0);
   await userEvent.keyboard("[/ArrowUp]");
   game.renderer.domElement.focus();
-  await userEvent.keyboard("[Space>]");
-  expect(game.held.held.has(" ")).toBe(true);
+  await userEvent.keyboard("[ShiftLeft>]");
+  expect(game.held.held.has("shift")).toBe(true);
   game.readControls(1 / 60);
-  expect(game.bug.steer.rearing).toBe(true);
+  expect(game.bug.steer.dash).toBe(true);
   window.dispatchEvent(new Event("pagehide"));
   expect(game.held.held.size).toBe(0);
-  await userEvent.keyboard("[/Space]");
+  await userEvent.keyboard("[/ShiftLeft]");
 });
 
 test("camera limits zoom and elevation and can hold a fixed follow target", async (): Promise<void> => {
@@ -267,7 +268,7 @@ test("following, the camera closes its gap as quickly as the centipede lives, an
   game.cam.follow = true;
   const from = game.cam.target.clone();
   game.cam.update(0.01, from.clone().setX(from.x + 10), game.cam.up);
-  expect(game.cam.target.x - from.x).toBeCloseTo(10 * 2.2 * 3 * 0.01, 9);
+  expect(game.cam.target.x - from.x).toBeCloseTo(10 * 2.2 * TEMPO * 0.01, 9);
   // a step long enough to close more than the whole gap (half a second is 3.3 of it) lands on the goal, never past it
   const goal = game.cam.target.clone().setX(game.cam.target.x + 10);
   game.cam.update(0.5, goal, game.cam.up);

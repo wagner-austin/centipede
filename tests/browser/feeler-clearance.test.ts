@@ -11,7 +11,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { CATCH_ANTENNA, CATCH_HEAD, CATCH_PER_SIZE, type Butterfly } from "../../src/butterfly.js";
 import { ANTENNA_ARTICLES, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
-import { antennaLength, antennaRadius, ultimateLength, ultimateRadius } from "../../src/feelers.js";
+import { CLEAR_MARGIN, HOVER, antennaLength, antennaRadius, ultimateLength, ultimateRadius } from "../../src/feelers.js";
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
@@ -168,7 +168,7 @@ describe("beside a rock, turned hard back and forth", () => {
       for (let s = 1; s <= 12; s++) {
         const q = d.start.clone().lerp(d.end, s / 12);
         const floor = Math.max(g.world.ground.surface(q.x, q.z), ...rocks.map(r => rockTopAt(r, q.x, q.z)));
-        lowest = Math.min(lowest, q.y - floor - (a.r + 0.004 + 0.02));
+        lowest = Math.min(lowest, q.y - floor - (a.r + CLEAR_MARGIN + HOVER));
       }
     }
     // read back from single-precision matrices; and some article does rest on the ground at the start

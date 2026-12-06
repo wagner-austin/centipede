@@ -124,7 +124,7 @@ describe("beside a tall boulder", () => {
     leg.lift.copy(leg.foot);
     leg.step = { kind: "swinging", start: leg.p - 0.2, end: leg.p };
     const stats = newStats();
-    g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
+    g.bug.gait.update(DT, 0, 0, 0, S, D, stats);
     const again = leg.step;
     if (again.kind !== "swinging") throw new Error(`the foot came down: ${again.kind}`);
     expect(stats.missedFootholds).toBe(1);
@@ -133,7 +133,7 @@ describe("beside a tall boulder", () => {
     // the boulder gone, the next swing to end sets the foot down where the drawn leg is clear
     g.world.rocks.splice(g.world.rocks.indexOf(rock), 1);
     g.bug.body.findNearRocks();
-    for (let k = 0; k < 60 && stepOf(leg) !== "planted"; k++) g.bug.gait.update(DT, 0, 0, 0, 0, S, D, stats);
+    for (let k = 0; k < 60 && stepOf(leg) !== "planted"; k++) g.bug.gait.update(DT, 0, 0, 0, S, D, stats);
     expect(stepOf(leg)).toBe("planted");
     expect(stats.missedFootholds).toBe(1);
     expect(unfit(g, leg, leg.foot)).toBe(false);

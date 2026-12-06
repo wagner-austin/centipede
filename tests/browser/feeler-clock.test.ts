@@ -8,6 +8,7 @@
 import { AntennalSensing } from "../../src/antenna-sensing.js";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { TEMPO } from "../../src/centipede.js";
 import { SEGMENTS } from "../../src/dimensions.js";
 import { ANTENNA_REACH, FEELER_RATE, FEELER_STEP, Feelers, type FeelerFrame } from "../../src/feeler-motion.js";
 import { settleFeelers, stepFeelers } from "../../src/feelers.js";
@@ -55,44 +56,35 @@ describe("the feelers' clock", () => {
     // stepped as tempo.test.ts steps them, on the autopilot, over the same two of their own seconds.
     const short = makeGame(), long = makeGame();
     for (const g of [short, long]) g.bug.steer.auto = true;
-    for (let k = 0; k < 40; k++) short.bug.update(1 / 60);
-    for (let k = 0; k < 20; k++) long.bug.update(1 / 30);
+    for (let k = 0; k < 30; k++) short.bug.update(1 / 60);
+    for (let k = 0; k < 15; k++) long.bug.update(1 / 30);
     expect(short.bug.t).toBeCloseTo(2, 9);
     expect(long.bug.t).toBeCloseTo(2, 9);
     const a = drawnFeelers(short), b = drawnFeelers(long);
     a.forEach((v, k) => { expect(v).toBeCloseTo(held(b[k], k, b.length), 6); });
   });
 
-  test("frames of a ninetieth, of a hundred-and-eightieth and uneven ones, every one ending where the centipede's own sub-steps do, leave its feelers as frames of a sixtieth do", () => {
-    // the centipede lives a frame in its own sub-steps of at most a sixtieth (a 180th of the wall
-    // clock); frames of a 90th are two of them, of a 180th one, of a 30th six, so in all of these the
-    // body lives the same sub-steps and stands the same, and the feelers, which take a step of exactly
-    // FEELER_STEP whenever a 60th of the game's clock has passed, take the same steps from the same
-    // head, however the frames fall. Four seconds on the autopilot, as tempo.test.ts steps it.
+  test("frames of a hundred-and-twentieth, of a two-hundred-and-fortieth and uneven ones, every one ending where the centipede's own sub-steps do, leave its feelers as frames of a sixtieth do", () => {
     const run = (frames: readonly number[]): number[] => {
       const g = makeGame();
       g.bug.steer.auto = true;
       for (const dt of frames) g.bug.update(dt);
-      expect(g.bug.t).toBeCloseTo(12, 9);
+      expect(g.bug.t).toBeCloseTo(4 * TEMPO, 9);
       return drawnFeelers(g);
     };
     const even = (dt: number): number[] => Array.from({ length: Math.round(4 / dt) }, () => dt);
-    // a 60th, a 90th, a 180th, a 30th, a 180th, a 30th and a 180th: 3 + 2 + 1 + 6 + 1 + 6 + 1 = 20
-    // 180ths, a ninth of a second, 36 times over
-    const uneven = Array.from({ length: 36 }, () => [1 / 60, 1 / 90, 1 / 180, 1 / 30, 1 / 180, 1 / 30, 1 / 180]).flat();
+    // a 60th, a 120th, a 240th, a 30th, a 240th, a 30th and a 240th: 4 + 2 + 1 + 8 + 1 + 8 + 1 = 25
+    // 240ths; 240/25 = 9.6 -> use 4 + 2 + 1 + 8 + 1 + 4 = 20 240ths = 1/12 s, 48 times over = 4 s
+    const uneven = Array.from({ length: 48 }, () => [1 / 60, 1 / 120, 1 / 240, 1 / 30, 1 / 240, 1 / 60]).flat();
     const sixtieths = run(even(1 / 60));
-    for (const frames of [even(1 / 90), even(1 / 180), uneven]) expect(run(frames)).toStrictEqual(sixtieths);
+    for (const frames of [even(1 / 120), even(1 / 240), uneven]) expect(run(frames)).toStrictEqual(sixtieths);
   });
 
   test("frames of a fiftieth, whose sub-steps a 60th of the game's clock falls inside, step the feelers from the head as it stands at that instant", () => {
-    // a 50th of the wall clock is four of the centipede's own sub-steps of 0.005 of the wall clock's,
-    // so a 60th falls inside the fourth of the first frame, the second of the second, and so on. The
-    // twin game lives the same sub-steps as frames of their own, each ending where the 50ths' sub-steps
-    // end or a 60th falls, so every feeler step falls at the end of one of its frames: the two must
-    // agree, where a step taken at the end of the sub-step it fell due in is that much late
+    // a 50th of the wall clock is five of the centipede's own sub-steps of 0.004 of the wall clock's (4/50 = 0.08 own s, ceil(0.08*60)=5)
     const seconds = 0.5, fiftieths = Array.from({ length: 25 }, () => 1 / 50);
     const marks = [
-      ...Array.from({ length: 100 }, (_, k) => (k + 1) * 0.005),
+      ...Array.from({ length: 125 }, (_, k) => (k + 1) * 0.004),
       ...Array.from({ length: 30 }, (_, m) => (m + 1) / 60),
     ].sort((a, b) => a - b).filter((x, k, all) => k === 0 || x - held(all[k - 1], k - 1, all.length) > 1e-12);
     expect(held(marks[marks.length - 1], marks.length - 1, marks.length)).toBeCloseTo(seconds, 12);
@@ -117,7 +109,7 @@ describe("the feelers' clock", () => {
       const targets = (): number[] => g.bug.feelers.antennae.flatMap(c => c.targets.flatMap(d => d.toArray()));
       const prepare = g.bug.sensing.prepare.bind(g.bug.sensing);
       g.bug.sensing.prepare = (dt, f, body, feelers, matrix): void => {
-        const input = [dt, f.head.x, f.head.y, f.head.z, ...f.headQuat.toArray(), f.v, f.rear, ...targets()];
+        const input = [dt, f.head.x, f.head.y, f.head.z, ...f.headQuat.toArray(), f.v, ...targets()];
         prepare(dt, f, body, feelers, matrix);
         sensing.push({ time: g.bug.t, input, output: [...g.bug.sensing.probeDistances, ...targets()] });
       };
@@ -140,14 +132,14 @@ describe("the feelers' clock", () => {
         g.bug.update(dt);
         // Both schedules end a frame at each fiftieth. Observe those shared boundaries without
         // splitting an update or changing the simulation; the trace explains a final mismatch.
-        const frame = g.bug.t / (3 / 50);
+        const frame = g.bug.t / (TEMPO / 50);
         if (Math.abs(frame - Math.round(frame)) < 1e-9) {
           const h = g.bug.headPose, tr = g.bug.trail;
           snapshots.push({ time: g.bug.t, head: [h.x, h.y, h.z, ...h.fwd.toArray(), ...h.up.toArray()],
             trail: [tr.head.x, tr.head.y, tr.head.z, ...tr.fwd.toArray()], dirs: directions() });
         }
       }
-      expect(g.bug.t).toBeCloseTo(3 * seconds, 9);
+      expect(g.bug.t).toBeCloseTo(TEMPO * seconds, 9);
       return { dirs: directions(), snapshots, surface, advance, sensing };
     };
     const a = run(fiftieths), b = run(own);
@@ -195,16 +187,14 @@ describe("the feelers' clock", () => {
     const g = makeGame(), bug = g.bug, twin = new Feelers(FEELER_RATE, ANTENNA_REACH), sense = new AntennalSensing(), headMat = new THREE.Matrix4(), headQuat = new THREE.Quaternion();
     const frame = (): FeelerFrame => {
       poseMatrix(bug.headPose, headMat, headQuat);
-      return { head: bug.headPose, headQuat, tailQuat: held(bug.body.segQuats[SEGMENTS - 1], SEGMENTS - 1, bug.body.segQuats.length), v: bug.steer.v, rear: bug.body.trail.rear };
+      return { head: bug.headPose, headQuat, tailQuat: held(bug.body.segQuats[SEGMENTS - 1], SEGMENTS - 1, bug.body.segQuats.length), v: bug.steer.v };
     };
     settleFeelers(twin, frame(), bug.body, headMat);
     bug.steer.auto = true;
     let bent = 0;
     for (let k = 0; k < 540; k++) {
-      // reared for the second half, as feeler-aim.test.ts rears a body, so the rear the feelers read is not 0
-      bug.body.trail.rear = k < 270 ? 0 : 0.6;
-      bug.update(1 / 180);
-      if (k % 3 === 2) stepFeelers(twin, FEELER_STEP, frame(), bug.body, headMat, sense);
+      bug.update(1 / (60 * TEMPO));
+      if (k % TEMPO === TEMPO - 1) stepFeelers(twin, FEELER_STEP, frame(), bug.body, headMat, sense);
       bent = Math.max(bent, held(bug.body.segQuats[SEGMENTS - 1], SEGMENTS - 1, bug.body.segQuats.length).angleTo(held(bug.body.segQuats[SEGMENTS - 2], SEGMENTS - 2, bug.body.segQuats.length)));
     }
     // the autopilot curves the body, so the last segment's orientation is not the one before it

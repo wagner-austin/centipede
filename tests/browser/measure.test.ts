@@ -64,21 +64,6 @@ describe("measure", () => {
     expect(resting.kneeInRock).toBe(0);
   });
 
-  test("a raised leg is counted as a raised frame and kept out of the feet's ground clearance, and a planted one is not", () => {
-    const g = walked();
-    const legs = legsOf(g), standing = newStats();
-    measure(standing, g.bug.body, legs, null);
-    expect(standing.aerialFrames).toBe(0);
-    // three legs raised, one of them pushed far into the ground, where a planted foot's clearance would read it
-    for (const k of [0, 1, 2]) held(legs[k], k, legs.length).step = { kind: "aerial" };
-    held(legs[0], 0, legs.length).foot.y -= 5;
-    const raised = newStats();
-    measure(raised, g.bug.body, legs, null);
-    expect(raised.aerialFrames).toBe(3);
-    const ground = g.world.ground;
-    expect(raised.minFootGround).toBe(Math.min(...legs.slice(3).map(l => l.foot.y - ground.surface(l.foot.x, l.foot.z))));
-  });
-
   test("a head off at infinity is counted not finite", () => {
     const g = walked();
     const s = newStats();
@@ -111,8 +96,8 @@ describe("measure", () => {
     held(g.bug.body.segMats[10], 10, g.bug.body.segMats.length).premultiply(new THREE.Matrix4().makeTranslation(0, -1, 0));
     measure(s, g.bug.body, legsOf(g), null);
     expect(s.bellyClip).toBe(1);
-    // the belly rides above the ground, and never as high as the body is tall (0.4)
-    expect(s.maxBellyDepth).toBeGreaterThan(0.6);
+    // the belly rides above the ground, and never as high as the body is tall
+    expect(s.maxBellyDepth).toBeGreaterThan(0.5);
     expect(s.maxBellyDepth).toBeLessThanOrEqual(1);
   });
 });

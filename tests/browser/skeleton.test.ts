@@ -7,7 +7,7 @@
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { BODY, SEGMENTS, TARSUS_BONES, legScale, segS } from "../../src/dimensions.js";
+import { BODY, BUG_SCALE, TAIL_S, TARSUS_BONES, legScale } from "../../src/dimensions.js";
 import { CORE_RADIAL, CORE_RINGS, buildModel } from "../../src/model.js";
 import { writeBody, writeLegs } from "../../src/skeleton.js";
 import { newStats } from "../../src/stats.js";
@@ -15,8 +15,8 @@ import { newPose } from "../../src/trail.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
 
-/** Where along the spine ring r lies: evenly from -0.1 to 0.02 behind the tail, 0.14 behind the last segment. */
-const ringS = (r: number): number => -0.1 + ((segS(SEGMENTS - 1) + 0.14 + 0.02 + 0.1) * r) / (CORE_RINGS - 1);
+/** Where along the spine ring r lies: evenly from -0.1 * BUG_SCALE to 0.02 * BUG_SCALE behind TAIL_S. */
+const ringS = (r: number): number => -0.1 * BUG_SCALE + ((TAIL_S + 0.12 * BUG_SCALE) * r) / (CORE_RINGS - 1);
 
 /** A game whose centipede has walked two seconds on a turn. */
 function walked(): Game {
@@ -33,7 +33,7 @@ test("each back plate stands on its own plate's pose, and each ring of the flank
   const plates = body.plateMats.map((plate, k) => {
     model.tergites.getMatrixAt(k, m);
     at.setFromMatrixPosition(m);
-    const want = new THREE.Vector3(0, BODY.tergiteY, 0.01).applyMatrix4(plate);
+    const want = new THREE.Vector3(0, BODY.tergiteY, 0.01 * BUG_SCALE).applyMatrix4(plate);
     expect(at.distanceTo(want)).toBeLessThan(1e-5);
     return want;
   });
@@ -61,7 +61,7 @@ test("each tarsus is four bones chained from the ankle, tapering 0.0012 a bone f
       m.decompose(start, turn, size);
       // a bone is the unit upright bone turned and stretched onto its span, so it ends size.y along its turn
       expect(start.distanceTo(end)).toBeLessThan(1e-5);
-      expect(size.x).toBeCloseTo((0.0075 - 0.0012 * k) * legScale(leg.i), 6);
+      expect(size.x).toBeCloseTo((0.0075 - 0.0012 * k) * BUG_SCALE * legScale(leg.i), 6);
       end.copy(start).add(new THREE.Vector3(0, size.y, 0).applyQuaternion(turn));
     }
   });

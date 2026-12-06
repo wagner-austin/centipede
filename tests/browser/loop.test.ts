@@ -4,6 +4,7 @@
  * help text fades after seven seconds, and a stopped loop draws nothing more and releases its game.
  */
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { TEMPO } from "../../src/centipede.js";
 import { find } from "../../src/dom.js";
 import { MAX_STEP, start } from "../../src/loop.js";
 import { ORIGIN_START } from "../../src/start.js";
@@ -34,8 +35,8 @@ describe("the frame loop", () => {
     expect(loop.game.bug.stats.frames).toBe(drawn);
     expect(loop.game.t).toBeGreaterThan(0);
     expect(loop.game.t).toBeLessThanOrEqual(drawn * MAX_STEP + 1e-9);
-    // the centipede lives three of its own seconds to each one of the wall clock (the operator's "triple everything")
-    expect(loop.game.bug.t).toBeCloseTo(3 * loop.game.t, 9);
+    // the centipede lives TEMPO of its own seconds to each one of the wall clock
+    expect(loop.game.bug.t).toBeCloseTo(TEMPO * loop.game.t, 9);
     expect(loop.game.renderer.info.render.frame).toBeGreaterThanOrEqual(drawn);
     loop.stop();
     await frames(5);

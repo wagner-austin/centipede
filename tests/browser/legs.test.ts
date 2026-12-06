@@ -1,8 +1,7 @@
 /**
  * The legs at the limits of their reach, on a real game's centipede: a foot set past where the leg can
- * reach is counted as a stretch and the leg drawn reaching straight for it, a raised leg whose foot is
- * flung away is pulled back within reach, the gait's push with no foot on the ground is none, and the
- * grass drawn with nothing pressing it reads no pressers.
+ * reach is counted as a stretch and the leg drawn reaching straight for it, the gait's push with no
+ * foot on the ground is none, and the grass drawn with nothing pressing it reads no pressers.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
@@ -29,21 +28,6 @@ describe("a leg past its reach", () => {
     expect(stats.maxStretch).toBeGreaterThan(1);
     const reach = (LEG.femur + LEG.tibia) * legScale(leg.i);
     expect(leg.ankle.distanceTo(leg.hip)).toBeCloseTo(reach, 9);
-  });
-});
-
-describe("a raised leg", () => {
-  test("whose foot is flung far out is pulled back within the leg's reach in one frame", () => {
-    const g = makeGame();
-    g.press.rear = true;
-    run(g, 1.5);
-    const leg = g.bug.gait.legs.find(l => l.step.kind === "aerial");
-    if (leg === undefined) throw new Error("rearing raised no leg");
-    leg.foot.set(leg.foot.x + Math.sign(leg.side) * 3, leg.foot.y + 1, leg.foot.z);
-    g.tick(DT);
-    const whole = (LEG.femur + LEG.tibia + LEG.tarsus) * legScale(leg.i);
-    expect(leg.step.kind).toBe("aerial");
-    expect(leg.foot.distanceTo(leg.hip)).toBeLessThan(whole);
   });
 });
 

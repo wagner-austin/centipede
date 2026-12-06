@@ -14,14 +14,14 @@
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { SEGMENTS, segS } from "../../src/dimensions.js";
+import { BUG_SCALE, TAIL_S, segS } from "../../src/dimensions.js";
 import { CORE_RADIAL, CORE_RINGS, buildModel } from "../../src/model.js";
 import { writeBody } from "../../src/skeleton.js";
 import { newPose } from "../../src/trail.js";
 import { makeGame } from "./page.js";
 
-/** Where along the spine ring r lies: from -0.1 to 0.02 behind the tail, 0.14 behind the last segment. */
-const ringS = (r: number): number => -0.1 + ((segS(SEGMENTS - 1) + 0.14 + 0.02 + 0.1) * r) / (CORE_RINGS - 1);
+/** Where along the spine ring r lies: evenly from -0.1 * BUG_SCALE to 0.02 * BUG_SCALE behind TAIL_S. */
+const ringS = (r: number): number => -0.1 * BUG_SCALE + ((TAIL_S + 0.12 * BUG_SCALE) * r) / (CORE_RINGS - 1);
 
 /** The tube's attribute by name, which the model builds as a plain buffer attribute. */
 function attribute(geo: THREE.BufferGeometry, name: string): THREE.BufferAttribute {

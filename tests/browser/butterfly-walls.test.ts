@@ -36,7 +36,6 @@ function makeHost(hx: number, hz: number): FlockHost {
     body: {
       plateMats: [new THREE.Matrix4()],
       plateQuats: [new THREE.Quaternion()],
-      trail: { liftAt: () => 0 },
     },
   };
 }

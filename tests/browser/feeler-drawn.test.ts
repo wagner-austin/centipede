@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { ANTENNA_ARTICLES, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
+import { ANTENNA_ARTICLES, BUG_SCALE, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
 import { buildModel } from "../../src/model.js";
 import { poseMatrix } from "../../src/trail.js";
 import { held } from "../../src/util.js";
@@ -28,8 +28,8 @@ describe("the feelers", () => {
       points: Array.from({ length: 20 }, () => new THREE.Vector3()), tips: [new THREE.Vector3(), new THREE.Vector3()] });
     referenceUltimate(ref.ultimate, g.bug.body, 0);
     const pairs = [
-      { mesh: sceneObject(g, "antennae", THREE.InstancedMesh), refMesh: ref.antennae, n: ANTENNA_ARTICLES, length: (k: number): number => 0.13 * Math.pow(0.985, k) },
-      { mesh: sceneObject(g, "ultimate", THREE.InstancedMesh), refMesh: ref.ultimate, n: ULTIMATE_ARTICLES, length: (k: number): number => 0.155 * Math.pow(0.99, k) },
+      { mesh: sceneObject(g, "antennae", THREE.InstancedMesh), refMesh: ref.antennae, n: ANTENNA_ARTICLES, length: (k: number): number => 0.13 * BUG_SCALE * Math.pow(0.985, k) },
+      { mesh: sceneObject(g, "ultimate", THREE.InstancedMesh), refMesh: ref.ultimate, n: ULTIMATE_ARTICLES, length: (k: number): number => 0.155 * BUG_SCALE * Math.pow(0.99, k) },
     ];
     for (const { mesh, refMesh, n, length } of pairs) {
       // each side's first article starts at 7d94371's socket, left and right apart

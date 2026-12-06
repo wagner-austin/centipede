@@ -1,7 +1,7 @@
 /**
  * What a butterfly does, one case at a time, on a real game's centipede and world: a wild one flees
  * the head and settles where its fright ends, one with the head straight over it still gets away, a
- * companion is startled off a plate that rears and gives up landing on one, and a companion the body
+ * companion rides on the body, and a companion the body
  * walks into is pushed clear and the brush counted.
  */
 import * as THREE from "three";
@@ -14,7 +14,6 @@ import { buildButterfly } from "../../src/wings.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
-const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
 
 /** A wild butterfly of the first species beside the head, the game's own flock not stepping it. */
 function wildBeside(g: Game, side: number): Butterfly {
@@ -133,29 +132,6 @@ describe("a companion", () => {
       b.release();
       expect([b.stats.takeoffs - before, b.state, b.wild, b.leaving]).toStrictEqual([takeoffs, Flight.Flee, true, true]);
     }
-  });
-
-  test("perched on a plate that rears up is startled off it", () => {
-    const g = makeGame();
-    const b = held(g.flock.companions[0], 0, g.flock.companions.length);
-    b.state = Flight.Perch; b.plate = 1; b.timer = 30;
-    g.press.rear = true;
-    run(g, 1.5);
-    expect(b.stats.startled).toBe(1);
-    expect(b.stats.takeoffs).toBeGreaterThanOrEqual(1);
-    expect(b.state).not.toBe(Flight.Perch);
-  });
-
-  test("coming down on a plate that is up gives up and flies on", () => {
-    const g = makeGame();
-    g.press.rear = true;
-    run(g, 1.5);
-    const b = held(g.flock.companions[0], 0, g.flock.companions.length);
-    b.state = Flight.Land; b.plate = 1;
-    g.tick(DT);
-    expect(b.state).toBe(Flight.Fly);
-    // two seconds' more flying before it tries another plate
-    expect(b.timer).toBe(2);
   });
 
   test("walked into by the body is pushed up and clear, and the brush is counted", () => {

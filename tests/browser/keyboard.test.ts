@@ -11,7 +11,7 @@ afterEach(async (): Promise<void> => {
   document.body.replaceChildren();
 });
 
-test("disposing one keyboard lets the next receive arrows and Space without stale interception", async (): Promise<void> => {
+test("disposing one keyboard lets the next receive arrows and Shift without capturing Space", async (): Promise<void> => {
   const surface = document.body.appendChild(document.createElement("div"));
   surface.tabIndex = 0;
   surface.focus();
@@ -25,8 +25,8 @@ test("disposing one keyboard lets the next receive arrows and Space without stal
   await userEvent.keyboard("[/ArrowUp]");
   const next = new HeldKeys();
   cleanups.push(wireKeys(window, next));
-  await userEvent.keyboard("[ArrowUp>][Space>]");
-  expect([...next.held].sort()).toEqual([" ", "arrowup"]);
+  await userEvent.keyboard("[ArrowUp>][ShiftLeft>][Space>]");
+  expect([...next.held].sort()).toEqual(["arrowup", "shift"]);
   expect(oldKeys.held.size).toBe(0);
   window.dispatchEvent(new Event("pagehide"));
   expect(next.held.size).toBe(0);

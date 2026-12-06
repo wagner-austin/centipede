@@ -11,6 +11,7 @@ import { expect, test } from "vitest";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { cameraWish } from "../../src/input.js";
 import { climbing, wishAlong } from "../../src/steering.js";
+import { angleDiff } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 /** Ticks drawn as one frame, each 1/60 s of the wall clock. */
@@ -71,6 +72,34 @@ test("W climbs the trunk ahead of the start and S brings it back down onto the s
   expect(climbing(g.bug.trail.head)).toBe(false);
   expect(low).toBeLessThan(foot + 1);
   expect(g.bug.steer.auto).toBe(false);
+  expectWhole(g);
+});
+
+test("holding W up the start sapling climbs straight up without spiraling around the trunk (dc9d41ca)", () => {
+  const g = makeGame();
+  const h0 = g.bug.trail.head;
+  const nearTree = g.world.ground.trees.trees.reduce((best, t) => (
+    Math.hypot(t.x - h0.x, t.z - h0.z) < Math.hypot(best.x - h0.x, best.z - h0.z) ? t : best
+  ));
+  key("keydown", "w");
+  untilBark(g, 150);
+  // Offset the camera 35 degrees off-axis to expose any pitch-induced lateral twist
+  g.cam.az += 0.6;
+  const azAt = (): number => Math.atan2(g.bug.trail.head.x - nearTree.x, g.bug.trail.head.z - nearTree.z);
+  const startY = g.bug.trail.head.y, startAz = azAt();
+  let totalTurn = 0, prevAz = startAz;
+  for (let k = 0; k < 60; k++) {
+    frame(g);
+    expect(climbing(g.bug.trail.head)).toBe(true);
+    const nowAz = azAt();
+    totalTurn += Math.abs(angleDiff(nowAz, prevAz));
+    prevAz = nowAz;
+  }
+  key("keyup", "w");
+  expect(g.bug.trail.head.y - startY).toBeGreaterThan(12);
+  // Previously spiraled ~270 deg (~4.7 rad) around the trunk; straight climb stays well under 1 rad
+  expect(totalTurn).toBeLessThan(1.0);
+  expect(Math.abs(angleDiff(azAt(), startAz))).toBeLessThan(0.6);
   expectWhole(g);
 });
 

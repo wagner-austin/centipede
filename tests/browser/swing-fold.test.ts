@@ -45,7 +45,7 @@ test("a foot swinging under its hip from one side to the other keeps its leg out
     leg.foot.copy(leg.lift);
     leg.step = { kind: "swinging", start: leg.p, end: leg.p + 0.34 };
     for (let frames = 0; leg.step.kind === "swinging" && frames < 200; frames++) {
-      gait.update(DT, 0, 0, 0, 0, S, D, newStats());
+      gait.update(DT, 0, 0, 0, S, D, newStats());
       hipOf(body, i, side, leg.hip);
       const dist = poseLeg(body, i, leg.hip, leg.foot, UP, UP, { knee: leg.knee, ankle: leg.ankle, out, tipEnd });
       measure(stats, body, [leg], null);

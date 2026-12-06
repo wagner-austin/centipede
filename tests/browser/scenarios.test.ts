@@ -2,7 +2,7 @@
  * The whole game played through its real entry points (Game, its stick, buttons and camera) in a real
  * Chromium, checking what a walk must keep and what the player must see: the gait never puts a foot
  * in a rock or a leg in the ground, the stick drives away from the camera at the walking speed, DASH
- * runs and REAR creeps, and a butterfly the head walks into is caught, shown and kept.
+ * runs, and a butterfly the head walks into is caught, shown and kept.
  */
 import { describe, expect, test } from "vitest";
 import { Flight } from "../../src/butterfly.js";
@@ -10,7 +10,7 @@ import { TEMPO } from "../../src/centipede.js";
 import { COMPANIONS } from "../../src/flock.js";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
-import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, climbing } from "../../src/steering.js";
+import { BASE_SPEED, DRIVEN_DASH, DRIVEN_WALK, Pace, climbing } from "../../src/steering.js";
 import { BrowserStore, STORE_KEY } from "../../src/store.js";
 import { angleDiff, held } from "../../src/util.js";
 import { makeGame } from "./page.js";
@@ -52,22 +52,13 @@ describe("the player driving", () => {
     expect(Math.abs(angleDiff(g.bug.trail.heading, 2.8 - Math.PI))).toBeLessThan(0.35);
   });
 
-  test("DASH runs at the driven dash speed and REAR slows it to a creep", () => {
+  test("DASH runs at the driven dash speed with clean leg contact", () => {
     const g = makeGame();
     g.stick.updatePosition(0, -1);
     g.press.dash = true;
     live(g, 3);
     expect(g.bug.steer.state).toBe(Pace.Dash);
     expect(g.bug.steer.v).toBeCloseTo(DRIVEN_DASH, 2);
-    g.press.rear = true;
-    live(g, 2);
-    expect(g.bug.steer.v).toBeLessThanOrEqual(BASE_SPEED * REAR_CREEP + 1e-9);
-    // the raised front's legs are held up off the ground, and come back down when it lowers
-    expect(g.bug.gait.legs.some(l => l.step.kind === "aerial")).toBe(true);
-    g.press.rear = false;
-    live(g, 2);
-    expect(g.bug.gait.legs.some(l => l.step.kind === "aerial")).toBe(false);
-    expect(g.bug.stats.aerialFrames).toBeGreaterThan(0);
     expect(g.bug.stats.legInSurface).toBe(0);
   });
 
