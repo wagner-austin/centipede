@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { AntennalSensing } from "../src/antenna-sensing.js";
 import { Body } from "../src/body.js";
+import { BUG_SCALE } from "../src/dimensions.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../src/feeler-motion.js";
 import { Ground } from "../src/ground.js";
 import type { Obstacle } from "../src/rocks.js";
@@ -21,7 +22,7 @@ function sensed(rocks: readonly Obstacle[]): { targets: number[][]; distances: r
   const feelers = new Feelers(FEELER_RATE, ANTENNA_REACH), head = newPose(), q = new THREE.Quaternion();
   head.y = 2;
   const body = new Body(new Ground(new TreeLayout([])), rocks, ORIGIN_START);
-  const frame = { head, headQuat: q, tailQuat: q, v: 1, rear: 0 };
+  const frame = { head, headQuat: q, tailQuat: q, v: 1 };
   const sense = new AntennalSensing();
   feelers.aim(1 / 60, frame);
   sense.prepare(1 / 60, frame, body, feelers, new THREE.Matrix4().makeTranslation(0, 2, 0));
@@ -33,7 +34,7 @@ test("each antenna selects its own reachable side without the other rock changin
   // same-side offsets (0.43,1) at socket height. Twelve decimals allow floating reconstruction
   // of that circle point, not a different origin. Each rock is outside the opposite overlap.
   const left = rock(-0.5, 1.2), right = rock(0.5, 1.2), both = sensed([left, right]);
-  const distance = Math.hypot(0.43, 1) - 0.2;
+  const distance = Math.hypot(0.5 - 0.07 * BUG_SCALE, 1.2 - 0.2 * BUG_SCALE) - 0.2;
   for (const d of both.distances) expect(d).toBeCloseTo(distance, 12);
   const leftOnly = sensed([left]), rightOnly = sensed([right]);
   expect(leftOnly.distances[0]).toBeCloseTo(distance, 12);
@@ -58,14 +59,15 @@ test("equally near rocks eligible for both sides choose the first listed, with a
   expect(sensed([right, left]).targets).toEqual(both.targets);
   expect(l.targets).not.toEqual(r.targets);
   for (const side of [0, 1]) {
-    const socketX = (2 * side - 1) * 0.07;
+    const socketX = (2 * side - 1) * 0.07 * BUG_SCALE;
+    const socketZ = 0.2 * BUG_SCALE;
     // Binary-exact +/-1/8 offsets remain equal after subtracting this socket. Both are inside
-    // its 0.25 overlap, ahead by 1.2, at socket height, with equal radii and reachable targets.
+    // its 0.25 overlap, ahead by 1.4 - socketZ, at socket height, with equal radii and reachable targets.
     const a = rock(socketX - 0.125, 1.4), b = rock(socketX + 0.125, 1.4);
     expect(a.x - socketX).toBe(-0.125);
     expect(b.x - socketX).toBe(0.125);
     const first = sensed([a]), second = sensed([b]);
-    const distance = Math.hypot(0.125, 1.2) - 0.2;
+    const distance = Math.hypot(0.125, 1.4 - socketZ) - 0.2;
     expect(first.distances[side]).toBeCloseTo(distance, 12);
     expect(second.distances[side]).toBe(first.distances[side]);
     expect(sensed([a, b]).targets[side]).toEqual(first.targets[side]);
@@ -78,7 +80,7 @@ test("targets beyond 1.8 are reachable, but an obstacle behind the head or beyon
   const forward = sensed([rock(0, 2.4)]);
   // Claim 0da12659: from either socket the centre is (0.07,2.2) away in plan. The top is
   // above the socket, so no vertical leg enters this distance; tolerate only float rounding.
-  const distance = Math.hypot(0.07, 2.2) - 0.2;
+  const distance = Math.hypot(0.07 * BUG_SCALE, 2.4 - 0.2 * BUG_SCALE) - 0.2;
   expect(forward.distances[0]).toBeCloseTo(distance, 12);
   expect(forward.distances[1]).toBeCloseTo(distance, 12);
   for (const d of forward.distances) expect(d).toBeGreaterThan(1.8);

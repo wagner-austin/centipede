@@ -26,7 +26,7 @@ function settled(body: Body): Feelers {
   const feelers = new Feelers(FEELER_RATE, ANTENNA_REACH), tail = SEGMENTS - 1;
   settleFeelers(feelers, {
     head: body.seg(0), headQuat: held(body.segQuats[0], 0, body.segQuats.length),
-    tailQuat: held(body.segQuats[tail], tail, body.segQuats.length), v: 0, rear: 0,
+    tailQuat: held(body.segQuats[tail], tail, body.segQuats.length), v: 0,
   }, body, body.segMat(0));
   return feelers;
 }

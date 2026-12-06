@@ -16,7 +16,7 @@ import { seededRandom } from "../src/world/random.js";
 function headFrame(): FeelerFrame {
   const head = newPose();
   head.y = 10;
-  return { head, headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 0, rear: 0 };
+  return { head, headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 0 };
 }
 
 test("a sensory target curve reaches its point smoothly with the first article, lengths and physical state retained", () => {

@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { Body } from "../src/body.js";
 import type { Leg } from "../src/gait.js";
+import { BUG_SCALE } from "../src/dimensions.js";
 import { Ground } from "../src/ground.js";
 import { measure } from "../src/measure.js";
 import type { Obstacle } from "../src/rocks.js";
@@ -79,7 +80,7 @@ describe("measure", () => {
     let expectedRock = Infinity, expectedWall = Infinity, expectedBark = Infinity;
     const hit = newWallHit();
     for (const p of body.segPoses) {
-      expectedRock = Math.min(expectedRock, Math.hypot(p.x - rock.x, p.z - rock.z) - rock.r - 0.28);
+      expectedRock = Math.min(expectedRock, Math.hypot(p.x - rock.x, p.z - rock.z) - rock.r - 0.28 * BUG_SCALE);
       expectedWall = Math.min(expectedWall, ground.trees.wall(p.x, p.z, true, hit).dist);
       expectedBark = Math.min(expectedBark, ground.trees.wall(p.x, p.z, false, hit).dist);
     }

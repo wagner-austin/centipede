@@ -57,7 +57,7 @@ function makeSnap(overrides?: {
       nx: 0, ny: 1, nz: 0, kind: overrides?.kind ?? SurfaceKind.Bark, climbing: overrides?.climbing ?? true,
     },
     camera: { az: 2.8, el: 0.28, dist: 24 },
-    controls: { auto: overrides?.auto ?? false, dash: true, rear: false, driveX: 0, driveY: -1, driveMag: overrides?.driveMag ?? 1 },
+    controls: { auto: overrides?.auto ?? false, dash: true, driveX: 0, driveY: -1, driveMag: overrides?.driveMag ?? 1 },
     stats: {
       frames: 100, planted: overrides?.planted ?? 14, missedFootholds: 12, forcedSteps: 4,
       legInSurface: overrides?.legInSurface ?? 0, bellyClip: overrides?.bellyClip ?? 0, stretchOver: 0,

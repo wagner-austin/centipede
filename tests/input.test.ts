@@ -71,43 +71,62 @@ describe("movement", () => {
     expect(cameraWish(null, orbit(1))).toBeNull();
   });
 
-  it("hands the steering the push and the camera's view plane as they are", () => {
-    const camera = orbit(0.7, 0.66), wish = cameraWish({ x: 0.25, y: -0.5, mag: 0.6 }, camera);
+  it("hands the steering the push and the camera's level azimuth frame", () => {
+    const camera = orbit(0.7), wish = cameraWish({ x: 0.25, y: -0.5, mag: 0.6 }, camera);
     if (wish === null) throw new Error("TEST_WISH_MISSING");
     expect(wish).toStrictEqual({
       x: 0.25, y: -0.5, mag: 0.6,
-      up: { x: Math.cos(0.66) * Math.sin(0.7), y: Math.sin(0.66), z: Math.cos(0.66) * Math.cos(0.7) },
-      ahead: { x: -Math.sin(0.66) * Math.sin(0.7), y: Math.cos(0.66), z: -Math.sin(0.66) * Math.cos(0.7) },
+      up: { x: Math.sin(0.7), y: 0, z: Math.cos(0.7) },
+      ahead: { x: 0, y: 1, z: 0 },
     });
   });
 
-  it("on the floor, rotates screen directions with the camera at any elevation without changing their magnitude", () => {
+  it("on the floor, rotates screen directions with the camera without changing their magnitude", () => {
     // Independent reference: add the camera yaw to the screen vector's polar angle.
     const n = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3();
-    for (const el of [0.06, 0.66, 1.45]) {
-      for (let yaw = -6; yaw <= 6; yaw += 0.5) {
-        for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1]]) {
-          if (x === undefined || y === undefined) throw new Error("TEST_VECTOR_MISSING");
-          const wish = cameraWish({ x, y, mag: 0.4 }, orbit(yaw, el));
-          if (wish === null) throw new Error("TEST_WISH_MISSING");
-          wishAlong(wish, n, along);
-          const angle = Math.atan2(x, y) + yaw;
-          expect(Math.abs(along.y)).toBeLessThan(1e-12);
-          expect(along.x).toBeCloseTo(Math.sin(angle), 12);
-          expect(along.z).toBeCloseTo(Math.cos(angle), 12);
-          expect(wish.mag).toBe(0.4);
-        }
+    for (let yaw = -6; yaw <= 6; yaw += 0.5) {
+      for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1]]) {
+        if (x === undefined || y === undefined) throw new Error("TEST_VECTOR_MISSING");
+        const wish = cameraWish({ x, y, mag: 0.4 }, orbit(yaw));
+        if (wish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(wish, n, along);
+        const angle = Math.atan2(x, y) + yaw;
+        expect(Math.abs(along.y)).toBeLessThan(1e-12);
+        expect(along.x).toBeCloseTo(Math.sin(angle), 12);
+        expect(along.z).toBeCloseTo(Math.cos(angle), 12);
+        expect(wish.mag).toBe(0.4);
+      }
+    }
+  });
+
+  it("on a vertical trunk, holding W points straight up regardless of camera-to-trunk azimuth offset", () => {
+    const along = new THREE.Vector3();
+    for (const camAz of [-2, 0, 1.1, 2.7]) {
+      for (const offsetDeg of [-120, -75, -60, -30, -15, 0, 15, 30, 60, 75, 120]) {
+        const trunkAz = camAz + (offsetDeg * Math.PI) / 180;
+        const n = new THREE.Vector3(Math.sin(trunkAz), 0, Math.cos(trunkAz));
+        const upWish = cameraWish({ x: 0, y: -1, mag: 1 }, orbit(camAz));
+        if (upWish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(upWish, n, along);
+        expect(along.x).toBeCloseTo(0, 12);
+        expect(along.y).toBeCloseTo(1, 12);
+        expect(along.z).toBeCloseTo(0, 12);
+        const rightWish = cameraWish({ x: 1, y: 0, mag: 1 }, orbit(camAz));
+        if (rightWish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(rightWish, n, along);
+        expect(along.y).toBeCloseTo(0, 12);
+        expect(along.x).toBeCloseTo(Math.cos(trunkAz), 12);
+        expect(along.z).toBeCloseTo(-Math.sin(trunkAz), 12);
       }
     }
   });
 });
 
 /**
- * A level world-up orbit camera at yaw az and elevation el: its outward arm and screen-up unit vectors.
+ * A level orbit camera at yaw az: its ground-projected look direction ahead().
  */
-function orbit(az: number, el = 0.66): PushCamera {
+function orbit(az: number): PushCamera {
   return {
-    arm: out => out.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)),
-    screenUp: out => out.set(-Math.sin(el) * Math.sin(az), Math.cos(el), -Math.sin(el) * Math.cos(az)),
+    ahead: out => out.set(-Math.sin(az), 0, -Math.cos(az)),
   };
 }

@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { TreeLayout } from "../src/tree-layout.js";
 import type { Obstacle } from "../src/rocks.js";
-import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, Pace, REAR_CREEP, Steering, slide, type Footing } from "../src/steering.js";
+import { AUTO_DASH, BASE_SPEED, CLEARANCE, DRIVEN_DASH, DRIVEN_WALK, LOOK, Pace, SELF_CLEAR, Steering, slide, type Footing } from "../src/steering.js";
 import { SurfaceKind } from "../src/surface.js";
 import type { Point2, Point3 } from "../src/trail.js";
 import { angleDiff, held } from "../src/util.js";
@@ -80,13 +80,6 @@ describe("the speed each driver asks for", () => {
     st.updateBehaviour(0.1, 4.1);
     expect(st.v).toBeCloseTo(DRIVEN_DASH * 0.5 - 0.9, 12);
     expect(st.state).toBe(Pace.Pause);
-  });
-
-  test("reared up, it creeps at REAR_CREEP of the walk whatever is asked", () => {
-    const st = new Steering([], OPEN, seededRandom(99));
-    st.auto = false; st.drive = headingDrive(0, 1); st.dash = true; st.rearing = true;
-    ease(st, 3);
-    expect(st.v).toBeCloseTo(BASE_SPEED * REAR_CREEP, 12);
   });
 
   test("the autopilot walks six seconds, then pauses or dashes, and DASH held always dashes", () => {
@@ -162,10 +155,10 @@ describe("the turn rate", () => {
   });
 
   test("a boulder dead ahead bends the player's path to one side by the worked amount", () => {
-    const st = new Steering([rock(0, 2, 0.5)], OPEN, seededRandom(99));
+    const st = new Steering([rock(0, 2.5, 0.5)], OPEN, seededRandom(99));
     st.auto = false; st.v = 3; st.drive = headingDrive(0, 1);
-    // distance 2, ring 0.5 + CLEARANCE, edge 0.84 of LOOK 2.2, straight ahead, a third of the autopilot's weight
-    const edge = 2 - (0.5 + CLEARANCE), urgency = (1 - edge / 2.2) ** 2;
+    // distance 2.5, ring 0.5 + CLEARANCE, edge inside LOOK, straight ahead, three tenths of the autopilot's weight
+    const edge = 2.5 - (0.5 + CLEARANCE), urgency = (1 - edge / LOOK) ** 2;
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-urgency * 4 * 0.3, 12);
   });
 
@@ -189,9 +182,9 @@ describe("the turn rate", () => {
  */
 function worked(x: number, z: number, ring: number, weight: number): number {
   const d = Math.hypot(x, z), edge = d - ring, ahead = z / d;
-  if (edge > 2.2 || ahead < -0.15) return 0;
+  if (edge > LOOK || ahead < -0.15) return 0;
   const side = x < 0 ? -1 : 1;
-  return -side * (1 - Math.max(edge, 0) / 2.2) ** 2 * (0.35 + 0.65 * ahead) * 4 * weight;
+  return -side * (1 - Math.max(edge, 0) / LOOK) ** 2 * (0.35 + 0.65 * ahead) * 4 * weight;
 }
 
 /** The autopilot's turn with these rocks and body, less its turn with neither: what they add. */
@@ -211,7 +204,7 @@ function playerAdded(r: Obstacle): number {
 describe("what an obstacle adds to the turn", () => {
   // [x, z] of a rock of radius 0.5, a ring of 0.5 + CLEARANCE, its ring's edge 0.5 or more away: inside
   // 0.5 the autopilot may follow the edge instead, which the next describe checks
-  const clear: [number, number][] = [[0, 2], [1, 1.5], [-1, 1.5], [1.99, -0.2], [-2.9, 0.4], [1.2, 2.2]];
+  const clear: [number, number][] = [[0, 2.2], [1.2, 1.7], [-1.2, 1.7], [1.99, -0.2], [-2.9, 0.4], [1.2, 2.2]];
   // ring edges inside 0.5 and inside the ring itself, where the player's urgency is at its most
   const close: [number, number][] = [[1.6, 0.4], [0.3, 0.9], [-0.2, 0.5]];
 
@@ -230,9 +223,9 @@ describe("what an obstacle adds to the turn", () => {
     expect(autoAdded([rock(2 * Math.sqrt(0.96), -0.4, 0.5)], [])).toBe(0);
   });
 
-  test("a rock whose ring edge is just inside the 2.2 the head looks ahead counts and one just past it does not", () => {
-    expect(autoAdded([rock(0, 2.1 + 0.5 + CLEARANCE, 0.5)], [])).toBeLessThan(0);
-    expect(autoAdded([rock(0, 2.3 + 0.5 + CLEARANCE, 0.5)], [])).toBe(0);
+  test("a rock whose ring edge is just inside LOOK counts and one just past it does not", () => {
+    expect(autoAdded([rock(0, LOOK - 0.1 + 0.5 + CLEARANCE, 0.5)], [])).toBeLessThan(0);
+    expect(autoAdded([rock(0, LOOK + 0.1 + 0.5 + CLEARANCE, 0.5)], [])).toBe(0);
   });
 
   test("the autopilot keeps clear of its body from the seventh segment back, by the worked amount at seven tenths", () => {
@@ -418,13 +411,13 @@ describe("the hard limits", () => {
     expect(st.contacts).toBe(0);
   });
 
-  test("a head on its own body, from the sixth segment back, is put 0.42 off that segment's spine", () => {
+  test("a head on its own body, from the sixth segment back, is put SELF_CLEAR off that segment's spine", () => {
     const st = new Steering([], OPEN, seededRandom(99));
     const body: Point3[] = [...Array.from({ length: 5 }, () => ({ x: 9, y: 0, z: 9 })), { x: 0, y: 0, z: 0.2 }];
     const pos = { x: 0, y: 0, z: 0 };
     st.constrain(pos, 0, body);
     expect(pos.x).toBe(0);
-    expect(pos.z).toBeCloseTo(0.2 - 0.42, 12);
+    expect(pos.z).toBeCloseTo(0.2 - SELF_CLEAR, 12);
     expect(st.selfContacts).toBe(1);
   });
 

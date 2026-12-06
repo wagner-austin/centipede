@@ -36,7 +36,7 @@ describe("the routes among the trees", () => {
     // crossing walks 20 off the bark; the foot route faces the bark from 5 off it, nearer at each step ahead
     expect(gap("crossing")).toBeGreaterThan(19);
     expect(gap("crossing")).toBeLessThan(21);
-    expect(gap("foot")).toBeGreaterThan(WALL_CLEARANCE + 2);
+    expect(gap("foot")).toBeGreaterThan(WALL_CLEARANCE + 1);
     expect(gap("foot")).toBeLessThan(5.5);
     const foot = ROUTES.get("foot");
     if (foot === undefined) throw new Error("no foot route");

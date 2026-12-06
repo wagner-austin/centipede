@@ -118,9 +118,9 @@ describe("over generated hips and feet", () => {
     for (let k = 0; k < 3000; k++) {
       const i = Math.floor(rnd() * 14), fold = 0.05 + rnd() * 0.2;
       const hip = new THREE.Vector3(rnd() * 10 - 5, 0.2 + rnd() * 0.2, rnd() * 10 - 5);
-      // feet within 0.5 of the hip along the ground, from well below it to well above
-      const a = rnd() * 2 * Math.PI, r = 1e-3 + rnd() * 0.5;
-      const foot = new THREE.Vector3(hip.x + Math.cos(a) * r, hip.y - 0.4 + rnd() * 0.7, hip.z + Math.sin(a) * r);
+      // feet within 0.65 of the hip along the ground, from well below it to well above
+      const a = rnd() * 2 * Math.PI, r = 1e-3 + rnd() * 0.65;
+      const foot = new THREE.Vector3(hip.x + Math.cos(a) * r, hip.y - 0.55 + rnd() * 0.9, hip.z + Math.sin(a) * r);
       const before = foot.clone(), ux = before.x - hip.x, uz = before.z - hip.z;
       // how far out along the foot's own bearing from the hip its ankle stands: below 0 is across the hip
       const side = (p: THREE.Vector3): number => ((p.x - hip.x) * ux + (p.z - hip.z) * uz) / Math.hypot(ux, uz);

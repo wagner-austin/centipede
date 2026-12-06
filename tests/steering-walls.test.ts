@@ -6,7 +6,7 @@
  * (tests/tree-fixtures.ts) at the game's scale, so its walls are the contact grid's, cell by cell.
  */
 import { beforeEach, describe, expect, test } from "vitest";
-import { LEG, LEG_SPAN, legScale, segWidth } from "../src/dimensions.js";
+import { BUG_SCALE, LEG, LEG_SPAN, legScale, segWidth } from "../src/dimensions.js";
 import type { Obstacle } from "../src/rocks.js";
 import { CLEARANCE, Steering, WALL_CIRCLE, WALL_CLEARANCE, WALL_PASSES, WALL_ROUNDING } from "../src/steering.js";
 import { ORIGIN_START } from "../src/start.js";
@@ -34,11 +34,11 @@ describe("the clearance kept from walls", () => {
   test("is the widest half-width plus the longest leg laid out straight, and a slack for chords", () => {
     // the trunk is widest, 0.27, from segment 4 to 9; the last walking leg is 1.75 times the first,
     // whose articles are 0.46 + 0.52 + 0.34 + 0.1 = 1.42 long: 0.27 + 2.485
-    expect(segWidth(6)).toBeCloseTo(0.27, 12);
+    expect(segWidth(6)).toBeCloseTo(0.27 * BUG_SCALE, 12);
     expect(legScale(13)).toBeCloseTo(1.75, 12);
-    expect(LEG.femur + LEG.tibia + LEG.tarsus + LEG.tip).toBeCloseTo(1.42, 12);
-    expect(LEG_SPAN).toBeCloseTo(2.755, 12);
-    expect(WALL_CLEARANCE).toBeCloseTo(2.805, 12);
+    expect(LEG.femur + LEG.tibia + LEG.tarsus + LEG.tip).toBeCloseTo(1.42 * BUG_SCALE, 12);
+    expect(LEG_SPAN).toBeCloseTo(2.755 * BUG_SCALE, 12);
+    expect(WALL_CLEARANCE).toBeCloseTo(2.805 * BUG_SCALE, 12);
     expect(WALL_CIRCLE).toBe(40);
   });
 });
@@ -112,7 +112,7 @@ describe("a wall ahead", () => {
     // just off the ramp's low foot: bark is within WALL_CLEARANCE, while its upright back wall is far past look-ahead
     const x = 0.02 * K - 1, z = 0;
     expect(rootTrees.wall(x, z, false, hit).dist).toBeLessThan(WALL_CLEARANCE);
-    expect(rootTrees.wall(x, z, true, hit).dist).toBeGreaterThan(WALL_CLEARANCE + 10);
+    expect(rootTrees.wall(x, z, true, hit).dist).toBeGreaterThan(WALL_CLEARANCE + 8);
     const onRoot = new Steering([], rootTrees, seededRandom(5)), open = new Steering([], OPEN, seededRandom(5));
     for (const s of [onRoot, open]) { s.v = 2; s.drive = headingDrive(Math.PI / 2, 1); }
     expect(onRoot.turnRate(x, z, Math.PI / 2 - 0.2, 1, [])).toBe(open.turnRate(x, z, Math.PI / 2 - 0.2, 1, []));

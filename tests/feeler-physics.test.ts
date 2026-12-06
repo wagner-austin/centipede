@@ -56,7 +56,7 @@ describe.each([[35, 0, false], [80, 3, false], [20, 12, false], [35, 0, true], [
     if (reaching) {
       const endpoint = new THREE.Vector3(LEN * Math.sin(turn), 0, LEN + LEN * Math.cos(turn));
       reachTarget(chain, new THREE.Vector3(), endpoint, () => LEN,
-        { head: newPose(), headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 0, rear: 0 }, 1);
+        { head: newPose(), headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 0 }, 1);
     } else held(chain.targets[1], 1, chain.targets.length).set(Math.sin(turn), 0, Math.cos(turn));
     const k2 = (omega * H) * (omega * H), keep = Math.exp(-air * H);
     // released from rest: the offset from the target is -turn now and was the step before

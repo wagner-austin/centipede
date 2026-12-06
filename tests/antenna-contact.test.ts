@@ -23,7 +23,7 @@ function sensor(): { feelers: Feelers; frame: FeelerFrame; reach: number } {
     chain.dirs.forEach(d => d.set(side, 0, 1 - side));
   });
   const reach = held(feelers.antennae[0], 0, feelers.antennae.length).dirs.reduce((sum, _d, k) => sum + antennaLength(k), 0);
-  return { feelers, reach, frame: { head, headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 1, rear: 0 } };
+  return { feelers, reach, frame: { head, headQuat: new THREE.Quaternion(), tailQuat: new THREE.Quaternion(), v: 1 } };
 }
 
 test("a rock within the geometric shell cannot steer until the physical tip reports contact", () => {

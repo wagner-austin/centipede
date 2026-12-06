@@ -36,7 +36,7 @@ describe("a straight trail", () => {
 
   test("goes on ahead of the head along its heading, and stops at its own end", () => {
     expect(point(-2)).toStrictEqual([0, 2]);
-    expect(point(20)[1]).toBeCloseTo(-13.8, 9);
+    expect(point(20)[1]).toBeCloseTo(-16.8, 9);
     expect(point(1e9)).toStrictEqual(point(20));
   });
 
@@ -63,8 +63,8 @@ describe("a trail on a slope", () => {
     expect(ahead.x).toBe(0);
     expect(ahead.z).toBeCloseTo(2 / run, 9);
     expect(ahead.y).toBeCloseTo(1 / run, 9);
-    expect(end.z).toBeCloseTo(-13.8 / run, 9);
-    expect(end.y).toBeCloseTo(-6.9 / run, 9);
+    expect(end.z).toBeCloseTo(-16.8 / run, 9);
+    expect(end.y).toBeCloseTo(-8.4 / run, 9);
   });
 
   test("lays new points on the surface as the head climbs it, each segment a whole arc length behind", () => {
@@ -165,8 +165,8 @@ describe("a trail over a box", () => {
     expect(trail.head.z).toBeGreaterThan(3);
     expect(trail.head.y).toBe(0);
     expect(trail.heading).toBeCloseTo(0, 9);
-    // every point of the path behind the head is on the surface, to within the chord that cuts each corner
-    for (let s = 0; s <= 12; s += 0.1) expect(Math.abs(box.nearest(...xyz(trail.point(s, newPathPoint())), 1, hit).gap)).toBeLessThan(0.03);
+    // every point of the path behind the head is on the surface, to within the corner chord (PATH_LIFT / 2 at 90 deg)
+    for (let s = 0; s <= 12; s += 0.1) expect(Math.abs(box.nearest(...xyz(trail.point(s, newPathPoint())), 1, hit).gap)).toBeLessThan(PATH_LIFT / 2);
   });
 
   test("turned round on top, comes back down the wall it climbed and walks off on the floor the way it came", () => {
@@ -214,7 +214,7 @@ describe("a trail over a box", () => {
       a += (2 * Math.PI) / round;
       try { t.advance({ x: r - r * Math.cos(a), y: 0.25, z: r * Math.sin(a) }); } catch (e) { refused = String(e); }
     }
-    expect(refused).toMatch(/^Error: TRAIL_JOINT_UNREACHED: joint 15 lies 0\.27 from joint 14, and no point of the path's 13\.7[0-9]+ behind the head lies that far from it$/);
+    expect(refused).toMatch(/^Error: TRAIL_JOINT_UNREACHED: joint 15 lies 0\.3375[0-9]* from joint 14, and no point of the path's 16\.7[0-9]+ behind the head lies that far from it$/);
   });
 });
 
