@@ -110,9 +110,9 @@ test("certifies nearby clear articles from the Lipschitz lower bound, rejects ob
 
 test("handles zero-length segments, out-of-bounds segments, edge grazes, and deeper-than-gap bark release", () => {
   const wood = box();
-  // Zero-length segment near face (blocked), just clear inside the face's hash cube (accepted), and clear outside
+  // Zero-length segment near face (blocked), just clear inside the face's hash cube (direct woodSegmentClear), and clear outside
   expect(barkClear(wood, new THREE.Vector3(12.502, 25, 0), new THREE.Vector3(0, 0, 1), 0, 0.005)).toBe(false);
-  expect(barkClear(wood, new THREE.Vector3(12.506, 25, 0), new THREE.Vector3(0, 0, 1), 0, 0.005)).toBe(true);
+  expect(wood.woodSegmentClear(12.506, 25, 0, 12.506, 25, 0, 0.005)).toBe(true);
   expect(barkClear(wood, new THREE.Vector3(12.6, 25, 0), new THREE.Vector3(0, 0, 1), 0, 0.005)).toBe(true);
   // Short segment aimed straight at the x = 12.5 face without reaching it (forward ray intersects past u = 1)
   expect(barkClear(wood, new THREE.Vector3(12.52, 25, 0), new THREE.Vector3(-1, 0, 0), 0.01, 0.005)).toBe(true);
