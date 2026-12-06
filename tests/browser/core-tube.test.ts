@@ -7,10 +7,13 @@
  * The rings lie evenly along the spine from 0.1 ahead of the head (s = -0.1) to 0.02 behind the tail,
  * which ends 0.14 behind the last segment, with one texture tile a segment pitch long, centred on the
  * first segment; that is worked here from dimensions.ts's segment places. The normals are judged against three's
- * computeVertexNormals on the same positions, an independent average of the faces round each point:
- * the two weigh a point's neighbours differently, and are held within what shading cannot tell apart,
- * ten degrees at any point and one on average. Each must also be of unit length and face out from the
- * spine.
+ * computeVertexNormals on the same positions, an independent average of the faces round each point,
+ * taken over both ways of cutting each quad of the grid into triangles and summed. One cut alone leans
+ * every point's average toward the diagonal it was cut along, by up to half a step round the ring (ten
+ * degrees of the twenty between its eighteen points) where a ring is drawn in to close the tube's end;
+ * measured on this walk on 2026-12-06 that lean alone read 6.26 degrees on the open tube and 11.23 on
+ * the closed one, against 0.75 and 3.83 with both cuts. The two are held within five degrees at any
+ * point and a fifth of one on average. Each must also be of unit length and face out from the spine.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
@@ -55,7 +58,20 @@ test("the normals of a walked, turning body are unit, face out from the spine, l
   const mine = normal.clone(), pos = geo.getAttribute("position");
   geo.deleteAttribute("normal");
   geo.computeVertexNormals();
-  const ref = geo.getAttribute("normal"), n = new THREE.Vector3(), m = new THREE.Vector3(), p = new THREE.Vector3();
+  const ref = attribute(geo, "normal").clone(), n = new THREE.Vector3(), m = new THREE.Vector3(), p = new THREE.Vector3();
+  // the same quads cut along their other diagonal, and the two face averages summed
+  const other: number[] = [];
+  for (let r = 0; r < CORE_RINGS - 1; r++) for (let k = 0; k < CORE_RADIAL; k++) {
+    const a = r * CORE_RADIAL + k, b = r * CORE_RADIAL + (k + 1) % CORE_RADIAL, c = a + CORE_RADIAL, d = b + CORE_RADIAL;
+    other.push(a, c, d, a, d, b);
+  }
+  geo.setIndex(other);
+  geo.computeVertexNormals();
+  const second = attribute(geo, "normal");
+  for (let i = 0; i < ref.count; i++) {
+    n.fromBufferAttribute(ref, i).add(m.fromBufferAttribute(second, i)).normalize();
+    ref.setXYZ(i, n.x, n.y, n.z);
+  }
   const centre = newPose();
   let sum = 0, worst = 0;
   for (let r = 0; r < CORE_RINGS; r++) {
@@ -71,6 +87,7 @@ test("the normals of a walked, turning body are unit, face out from the spine, l
       worst = Math.max(worst, degrees);
     }
   }
-  expect(worst).toBeLessThan(10);
-  expect(sum / (CORE_RINGS * CORE_RADIAL)).toBeLessThan(1);
+  // measured on this walk in Chromium on 2026-12-06: 3.83 degrees at worst, at a cap's second ring, and 0.104 on average
+  expect(worst).toBeLessThan(5);
+  expect(sum / (CORE_RINGS * CORE_RADIAL)).toBeLessThan(0.2);
 });
