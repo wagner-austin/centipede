@@ -78,6 +78,13 @@ let _seen = new Uint8Array(0);
 const _touched: number[] = [];
 let _touchedCount = 0;
 
+/** Clear previously marked triangle IDs and grow the mark array to cover `tris` triangles. */
+function resetSeen(tris: number): void {
+  for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
+  _touchedCount = 0;
+  if (_seen.length < tris) _seen = new Uint8Array(tris);
+}
+
 /** closest's triangle, the point it is asked about, and its answer; a triangle's sphere and normal. */
 const _tri = new THREE.Triangle(), _from = new THREE.Vector3(), _q = new THREE.Vector3(), _sphere = new THREE.Vector4(), _face = new THREE.Vector3();
 
@@ -168,9 +175,7 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
   let best = r, side = NaN, square = -Infinity, bu = NaN, bh = NaN, bv = NaN, ou = NaN, oh = NaN, ov = NaN;
   let tri = -1, wu = NaN, wh = NaN, wv = NaN;
   const { start, end, items } = m.hash;
-  for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
-  _touchedCount = 0;
-  if (_seen.length < m.spheres.length / 4) _seen = new Uint8Array(m.spheres.length / 4);
+  resetSeen(m.spheres.length / 4);
   const i0 = cell(u), j0 = cell(h), k0 = cell(v);
   const ilo = cell(u - r), ihi = cell(u + r), jlo = cell(h - r), jhi = cell(h + r), klo = cell(v - r), khi = cell(v + r);
   const maxShell = Math.max(i0 - ilo, ihi - i0, j0 - jlo, jhi - j0, k0 - klo, khi - k0);
@@ -327,9 +332,7 @@ export function barkSegmentClear(
   _segB.set(ub.u, hb, ub.v);
   const du = ub.u - ua.u, dh = hb - ha, dv = ub.v - ua.v, len2 = du * du + dh * dh + dv * dv;
   const { start, end, items } = m.hash;
-  for (let i = 0; i < _touchedCount; i++) _seen[held(_touched[i], i, _touched.length)] = 0;
-  _touchedCount = 0;
-  if (_seen.length < m.spheres.length / 4) _seen = new Uint8Array(m.spheres.length / 4);
+  resetSeen(m.spheres.length / 4);
   const ilo = cell(Math.max(minU, lu)), ihi = cell(Math.min(maxU, hu));
   const jlo = cell(Math.max(minH, lh)), jhi = cell(Math.min(maxH, hh));
   const klo = cell(Math.max(minV, lv)), khi = cell(Math.min(maxV, hv));
