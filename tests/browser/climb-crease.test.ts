@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { OrbitCam } from "../../src/camera.js";
 import { Centipede } from "../../src/centipede.js";
+import { BUG_SCALE } from "../../src/dimensions.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { Ground } from "../../src/ground.js";
 import { cameraWish } from "../../src/input.js";
@@ -44,7 +45,7 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
     }
     cam.update(TICKS * DT, bug.centre(c), bug.groundUp(u));
     const h = bug.trail.head;
-    if (climbing(h) && Math.abs(h.x - FACE_X) < 0.5 && Math.abs(h.z - ARM_Z) < 2) { alongCrease++; top = Math.max(top, h.y); }
+    if (climbing(h) && Math.abs(h.x - FACE_X) < 0.5 && Math.abs(h.z - ARM_Z) < 2 * BUG_SCALE) { alongCrease++; top = Math.max(top, h.y); }
   }
   const s = bug.stats;
   console.log(`CREASE alongCrease ${String(alongCrease)} top ${top.toFixed(1)} in ${String(s.legInSurface)} over ${String(s.stretchOver)} missed ${String(s.missedFootholds)} forced ${String(s.forcedSteps)} nf ${String(s.nonFinite)}`);

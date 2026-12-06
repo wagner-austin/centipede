@@ -132,14 +132,14 @@ function risingLeg(tan: number): {
 } {
   const g = makeGame();
   g.bug.update(1e-6);
-  const ls = legScale(8), a = LEG.femur * ls, b = LEG.tibia * ls, T = LEG.tarsus * ls, L = 0.7;
+  const ls = legScale(8), a = LEG.femur * ls, b = LEG.tibia * ls, T = LEG.tarsus * ls, L = 0.7 * BUG_SCALE;
   const th = Math.atan(tan), s = Math.hypot(TARSUS_SLOPE, 1);
   // the hip three units over the body's middle, clear of the ground, and the foot that puts the
-  // ankle L from it at angle th: the tarsus runs up from the claw's end (0.02 up, 0.006 out) along
-  // (-TARSUS_SLOPE out, 1 up) normalised, for its length T
-  const mid = g.bug.body.seg(7), hip = new THREE.Vector3(mid.x, g.world.ground.surface(mid.x, mid.z) + 3, mid.z);
+  // ankle L from it at angle th: the tarsus runs up from the claw's end (0.02 up, 0.006 out, scaled)
+  // along (-TARSUS_SLOPE out, 1 up) normalised, for its length T
+  const mid = g.bug.body.seg(7), hip = new THREE.Vector3(mid.x, g.world.ground.surface(mid.x, mid.z) + 3 * BUG_SCALE, mid.z);
   const ankle = new THREE.Vector3(hip.x + L * Math.sin(th), hip.y + L * Math.cos(th), hip.z);
-  const foot = new THREE.Vector3(ankle.x - 0.006 + TARSUS_SLOPE * T / s, ankle.y - 0.02 - T / s, hip.z);
+  const foot = new THREE.Vector3(ankle.x - 0.006 * BUG_SCALE + TARSUS_SLOPE * T / s, ankle.y - 0.02 * BUG_SCALE - T / s, hip.z);
   expect(tarsusOn(8, hip, foot).ankle.distanceTo(ankle)).toBeLessThan(1e-12);
   const outDown = new THREE.Vector3(Math.cos(th), -Math.sin(th), 0);
   const kneeOf = (w: number): THREE.Vector3 => {
@@ -155,7 +155,7 @@ describe("a leg dipping into a boulder", () => {
     g.bug.update(1e-6);
     const leg = legAt(g, 8, 1), hip = hipOf(g.bug.body, 8, 1, new THREE.Vector3());
     // far out, so the femur slopes and its tested points stand apart: square under the hip it would be near upright
-    const foot = new THREE.Vector3(hip.x + 1.4, 0, hip.z);
+    const foot = new THREE.Vector3(hip.x + 1.4 * BUG_SCALE, 0, hip.z);
     foot.y = g.world.ground.surface(foot.x, foot.z) + 0.004;
     const p = newPose();
     poseLeg(g.bug.body, leg.i, hip, foot, UP, UP, p);
