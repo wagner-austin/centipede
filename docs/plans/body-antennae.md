@@ -120,11 +120,36 @@ rebuilds texel by texel from this section and requires the delivered maps to mat
   The roughness map is grey at the roughness times 255, rounded. Both are opaque and go through
   canvasTexture(..., false), with no colour space.
 - **Material.** normalScale (1, 1) and roughness 1, so the map's green is the roughness. Kept from
-  917fdeb: white, the colour map (plateCanvas(11), sRGB), clearcoat 0.55, clearcoat roughness 0.3,
-  environment intensity 0.6.
+  917fdeb: white, the colour map's painter (plateCanvas(11), sRGB; its tones are the next section's),
+  clearcoat 0.55, clearcoat roughness 0.3, environment intensity 0.6.
 - **Why Gaussian.** A first version at relief 6 with larger hard-edged pits read as craters in a
   close render and was toned down; its hard edges and branches also made mutants no render could
   tell apart, so the profiles are Gaussian.
+
+## The back's colour
+
+Added 2026-12-06 for board task 769764c0, after the operator asked whether the model can look more
+lifelike. The plates drew cobalt where the photograph src/model.ts names shows slate.
+
+- **The measure.** A plate pixel belongs to the blue field when its hue is 170 to 250 degrees and
+  its saturation (HSV) is over 0.15, which leaves out the cream marks, the dark margins and glints.
+  The field's mean colour is read as a hue and a saturation.
+- **The photograph.** In the article's picture as its page draws it (640 by 600,
+  IMG_3822-768x720.jpg), over the pixels within 13 of the body's line from (222, 259) to (470, 332),
+  the blue field's mean is red 57, green 71, blue 83: hue 207.7 degrees, saturation 0.313.
+- **Before.** 917fdeb's tones (ground #34445e, sheen 70,100,150, side shade 14,18,32, blots
+  10,12,26, pale punctation 150,180,220), in tests/browser/body-texture.test.ts's shot under the
+  game's sky, sun and tone mapping: hue 221.5, saturation 0.545. The sky's light and the clear coat's
+  reflection of it add about 11 degrees and 0.1 to the map's own colour.
+- **The slate tones.** Ground #4a5a60, sheen 100,124,134, side shade 16,20,26, blots 12,14,20, pale
+  punctation 160,180,200, and the head's sheen 108,130,140. The same shot then draws hue 210.1 and
+  saturation 0.331; from five fixed poses of the game's own orbit camera on route open (above, beside,
+  behind, close and the starting view) the field reads hue 212 to 214 and saturation 0.34 to 0.40,
+  where 917fdeb's tones read 218 to 222 and 0.45 to 0.58. The marks, the margin, the breathing
+  slit, the dark punctation and the material are unchanged, as is everything else the painter does.
+- **Held by.** The delivered colour map equals 917fdeb's painter in these tones pixel for pixel, and
+  the drawn plates stand within 8 degrees and 0.08 of the photograph's hue and saturation while
+  917fdeb's tones in the same frame do not.
 
 ## Tests
 
@@ -158,6 +183,7 @@ gate, and the Makefile provides targeted mutation only as an optional diagnostic
 - **Texture**, with a fixed body mask, pose, camera, light, exposure and DPR:
   - the rendered body differs from the pinned pre-change render;
   - neutralising the normal map, and separately the roughness map, each measurably changes it, so
-    both are proved to reach the screen.
+    both are proved to reach the screen;
+  - the plates' blue field draws the photograph's hue and saturation (The back's colour).
 - **S23:** the operator reviews the normal view and a close-up. The frame time is compared with the
   published build's.
