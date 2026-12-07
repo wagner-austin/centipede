@@ -81,7 +81,9 @@ export class AntennalSensing {
     const walking = smoothstep(0.2, 0.6, f.v);
     antennaSockets(headMat, feelers, (chain, side, socket) => {
       const sign = side * 2 - 1;
-      const reaction = Math.max(0, held(this.contactReactions[side], side, this.contactReactions.length) - dt * 2.2);
+      const touchingObstacle = held(this.contacts[side], side, this.contacts.length) !== null;
+      const prevReaction = held(this.contactReactions[side], side, this.contactReactions.length);
+      const reaction = touchingObstacle ? Math.min(1, prevReaction + dt * 6) : Math.max(0, prevReaction - dt * 1.8);
       this.contactReactions[side] = reaction;
       const tapWave = Math.sin(this.phase + side * Math.PI);
       const spans = chain.reaches(antennaLength);
@@ -120,8 +122,8 @@ export class AntennalSensing {
         }
       }
       // Positive right-axis rotation presses down; opposite phases lift the other side.
-      goal.tap = (0.16 * walking + 0.12 * this.search) * tapWave - 0.14 * reaction;
-      goal.spread = sign * ((0.85 + 0.15 * Math.sin(this.phase * 1.5 + side * Math.PI)) * this.search + 0.22 * reaction);
+      goal.tap = (0.16 * walking + 0.12 * this.search) * tapWave - 0.06 * reaction;
+      goal.spread = sign * ((0.85 + 0.15 * Math.sin(this.phase * 1.5 + side * Math.PI)) * this.search + 0.1 * reaction);
     });
     feelers.explore(f, this.goals, antennaLength);
   }
@@ -211,7 +213,6 @@ export class AntennalSensing {
         if (rockClears(r, p, this.toward, shell, shell, 0)) continue;
         const normal = this.toward.clone().negate();
         this.contacts[side] = { point: p.clone(), normal, bark: false };
-        this.contactReactions[side] = 1;
         this.turn += this.away(f, p, normal, side);
         break;
       }
@@ -221,7 +222,6 @@ export class AntennalSensing {
         if (normal.dot(h.ground) > 0.7) this.grounded[side] = true;
         if (normal.dot(h.fwd) < -0.1) {
           this.contacts[side] = { point: p.clone(), normal, bark: true };
-          this.contactReactions[side] = 1;
           this.barkTurn += this.away(f, p, normal, side);
         }
       }
