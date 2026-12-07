@@ -3,8 +3,9 @@
  * every leg): the soil, and the trees' wood above it, as well as a nearby boulder's top. The trunk is a
  * real box solid (tests/tree-fixtures.ts) stood at the game's scale in a real Ground, 200 units off the
  * body, so its sides stand 28 units from its axis and it rises 112 units over its foot. Beside under
- * stand the two questions a whole leg is judged by (board task 106f2db8): woodAbout, whether wood may
- * come near a ball, and underOffWood, under with the wood not asked.
+ * stand the bounds a whole leg is judged by (board task 106f2db8): woodAbout, whether wood may come
+ * near a ball; floorAbout, a height the floor stands under all about one; and underBy, under worked
+ * only as far as those two leave it open.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
@@ -15,11 +16,17 @@ import { terrainHeight } from "../src/terrain.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, WOOD_REACH, standTree } from "../src/tree-shape.js";
 import type { Obstacle } from "../src/rocks.js";
+import { stoneShape } from "../src/stones.js";
+import { seededRandom } from "../src/world/random.js";
+import { R, plateau } from "./cast-fixtures.js";
+import { SOIL_SLOPE } from "./terrain-hand.js";
 import { box, openTrees } from "./tree-fixtures.js";
 
 const SCALE = 4.2, SIDE = 0.05 * SCALE * METRE, AT = 200;
 const over = (x: number, up: number): THREE.Vector3 => new THREE.Vector3(x, terrainHeight(x, 0) + up, 0);
 const boxAt = (): Ground => new Ground(new TreeLayout([{ i: 0, j: 0, x: AT, y: terrainHeight(AT, 0), z: 0, shape: standTree(box(), SCALE, 0) }]));
+/** A boulder 3 high and 1.5 wide stood 2 along x from the body's start. */
+const ROCK: Obstacle = { kind: "rock", x: 2, z: 0, y: terrainHeight(2, 0), r: 1.5, env: Float32Array.of(3, 3, 3) };
 
 test("wood may be about a ball its bark reaches into, not one clear of it, and always one wider than the trees answer for", () => {
   const body = new Body(boxAt(), [], ORIGIN_START);
@@ -35,15 +42,54 @@ test("wood may be about a ball its bark reaches into, not one clear of it, and a
   expect(new Body(new Ground(openTrees()), [], ORIGIN_START).woodAbout(over(0, 5), 1e9)).toBe(false);
 });
 
-test("under with the wood not asked is under by soil and boulder alone", () => {
-  // a boulder 3 high and 1.5 wide stood 2 along x from the body's start
-  const rock: Obstacle = { kind: "rock", x: 2, z: 0, y: terrainHeight(2, 0), r: 1.5, env: Float32Array.of(3, 3, 3) };
-  const body = new Body(boxAt(), [rock], ORIGIN_START);
+test("under by a ball's bounds works only what they leave open, and is under where they leave it all", () => {
+  const body = new Body(boxAt(), [ROCK], ORIGIN_START);
   // in the box's wood 50 over the soil; under the soil beside the box and far from it; over the bare
   // soil; under the boulder's top and over it
   const points = [over(AT + SIDE - 5, 50), over(AT + SIDE + 1, -0.5), over(0, -0.5), over(0, 0.5), over(2, 1), over(2, 3.5)];
-  expect(points.map(p => body.under(p))).toStrictEqual([true, true, true, false, true, false]);
-  expect(points.map(p => body.underOffWood(p))).toStrictEqual([false, true, true, false, true, false]);
+  const under = [true, true, true, false, true, false];
+  expect(points.map(p => body.under(p))).toStrictEqual(under);
+  // nothing known, a floor no point is over (or one that is not a number) and wood that may be about:
+  // the whole question
+  expect(points.map(p => body.underBy(p, Infinity, true))).toStrictEqual(under);
+  expect(points.map(p => body.underBy(p, Number.NaN, true))).toStrictEqual(under);
+  // no wood about: the soil and the boulder alone, so the point in the wood is not found
+  expect(points.map(p => body.underBy(p, Infinity, false))).toStrictEqual([false, true, true, false, true, false]);
+  // every point at or over the floor given: the wood alone, and with no wood about nothing at all
+  expect(points.map(p => body.underBy(p, -Infinity, true))).toStrictEqual([true, false, false, false, false, false]);
+  expect(points.map(p => body.underBy(p, -Infinity, false))).toStrictEqual([false, false, false, false, false, false]);
+  // a point exactly at the floor given is over it; one the least under it is asked about the soil
+  const sunk = over(0, -0.5);
+  expect([body.underBy(sunk, sunk.y, false), body.underBy(sunk, sunk.y + 2 ** -40, false)]).toStrictEqual([false, true]);
+});
+
+test("the floor about a ball is the soil at its middle risen by its steepest slope, or a boulder's top it reaches, and under's whisker", () => {
+  const body = new Body(new Ground(openTrees()), [ROCK], ORIGIN_START);
+  // 8 from the boulder, bare soil: the soil there, 0.1423 of the radius 0.5 and the whisker 0.006
+  expect(body.floorAbout(over(10, 1), 0.5)).toBeCloseTo(terrainHeight(10, 0) + SOIL_SLOPE * 0.5 + 0.006, 8);
+  // 0.5 off the boulder's footprint (its middle at 2, 1.5 wide): a ball of 1 reaches it and stands
+  // under its top, 3 over its base, and one of 0.4 does not
+  expect(body.floorAbout(over(4, 1), 1)).toBeCloseTo(terrainHeight(2, 0) + 3 + 0.006, 8);
+  expect(body.floorAbout(over(4, 1), 0.4)).toBeCloseTo(terrainHeight(4, 0) + SOIL_SLOPE * 0.4 + 0.006, 8);
+  // a radius that is not a number gives a floor that is not one, which no point is over
+  expect(body.floorAbout(over(4, 1), Number.NaN)).toBeNaN();
+});
+
+test("no point of a ball at its floor is under soil, stone or boulder, over generated balls about forty stones and a boulder", () => {
+  const ground = new Ground(openTrees()), rng = seededRandom(41), shape = stoneShape(plateau, R);
+  // plateaus 0.15 high and 0.4 wide scattered on the soil 3 about the body's start, the boulder among them
+  for (let n = 0; n < 40; n++) { const x = 6 * rng() - 3, z = 6 * rng() - 3; ground.stones.add(shape, x, terrainHeight(x, z), z); }
+  const body = new Body(ground, [ROCK], ORIGIN_START);
+  let raised = 0;
+  for (let n = 0; n < 3000; n++) {
+    const p = new THREE.Vector3(7 * rng() - 3, 0, 6 * rng() - 3), about = 0.05 + 1.5 * rng(), floor = body.floorAbout(p, about);
+    const far = about * Math.sqrt(rng()), round = 2 * Math.PI * rng();
+    // a point of the ball at the floor's height is asked the whole of the floor, and is not under it
+    expect(body.underBy(new THREE.Vector3(p.x + far * Math.cos(round), floor, p.z + far * Math.sin(round)), Infinity, false)).toBe(false);
+    if (floor > terrainHeight(p.x, p.z) + SOIL_SLOPE * about + 0.01) raised++;
+  }
+  // not vacuous: a stone or the boulder raised the floor over the bare soil's often
+  expect(raised).toBeGreaterThan(1000);
 });
 
 test("is under a point in a trunk's wood high over the soil, and not under one just outside its side", () => {
