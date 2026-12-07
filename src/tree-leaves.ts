@@ -281,7 +281,7 @@ export class LeafField {
           const wj = ((cj % REACH_N) + REACH_N) % REACH_N;
           const idx = wj * REACH_N + wi;
           const cell = held(this.grid[idx], idx, this.grid.length);
-          if (!cell.includes(leaf)) cell.push(leaf);
+          cell.push(leaf);
           if (lowY < held(this.cellMinY[idx], idx, this.cellMinY.length)) this.cellMinY[idx] = lowY;
         }
       }
