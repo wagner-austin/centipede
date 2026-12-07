@@ -9,12 +9,12 @@ import { ORIGIN_START } from "../src/start.js";
 
 describe("the routes", () => {
   test("are the four the plan names, each read from the address", () => {
-    // the values of docs/plans/trees.md's route table, revision 5
+    // the values of docs/plans/trees.md's route table, revision 9
     expect([...ROUTES.keys()]).toStrictEqual(["open", "foot", "between", "crossing"]);
-    expect(routeStart("?route=open")).toStrictEqual({ x: 240, z: -250, heading: 0 });
-    expect(routeStart("?fps&route=foot")).toStrictEqual({ x: 5.7, z: 71.6, heading: -2.952 });
-    expect(routeStart("?route=between")).toStrictEqual({ x: 740.6, z: 911.2, heading: 0.085 });
-    expect(routeStart("?route=crossing&fps")).toStrictEqual({ x: 36.2, z: 50, heading: 3.22 });
+    expect(routeStart("?route=open")).toStrictEqual({ x: 240, z: -310, heading: 0 });
+    expect(routeStart("?fps&route=foot")).toStrictEqual({ x: 3, z: 66, heading: 3.05 });
+    expect(routeStart("?route=between")).toStrictEqual({ x: -419.8, z: -506, heading: -1.925 });
+    expect(routeStart("?route=crossing&fps")).toStrictEqual({ x: 34.4, z: 50, heading: -3.062 });
   });
 
   test("give the game's own start when none is named", () => {

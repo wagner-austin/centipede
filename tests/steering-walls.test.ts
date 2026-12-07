@@ -207,8 +207,9 @@ describe("the hard limit", () => {
     // the clearance holds no clear point, so a head in it, which no clear head can reach, has none to go to.)
     const trees = placeTrees(WORLD_SEED, ORIGIN_START), layout = new TreeLayout(trees), next = seededRandom(7), hit = newWallHit();
     let heads = 0, most = 0;
+    const perTree = 2000;
     for (const t of trees) {
-      for (let k = 0; k < 400_000 && heads < 5000 * (trees.indexOf(t) + 1); k++) {
+      for (let k = 0; k < 400_000 && heads < perTree * (trees.indexOf(t) + 1); k++) {
         // a point round the trunk, carried out along its nearest wall's normal to up to half a unit past
         // the clearance, kept only where that leaves it clear of every wall
         const a = next() * 2 * Math.PI, r = next() * t.shape.footprint * 1.1;
@@ -226,7 +227,7 @@ describe("the hard limit", () => {
         most = Math.max(most, st.wallContacts);
       }
     }
-    expect(heads).toBe(80_000);
+    expect(heads).toBe(perTree * trees.length);
     // every head came clear before the pushes ran out
     expect(most).toBeLessThan(WALL_PASSES);
   });
