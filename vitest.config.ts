@@ -23,7 +23,7 @@ const walkCosts = new Map(([
   ["foothold-walks-1", 91], ["tree-contact", 83], ["foothold-walks-4", 76], ["foothold-walks-8", 72],
   ["foothold-walks-2", 70], ["foothold-walks-6", 70], ["foothold-walks-5", 64], ["foothold-walks-3", 64],
   ["foothold-walks-7", 64], ["frame-cost", 55], ["tree-world", 52], ["reported-path", 45],
-  ["feeler-clearance", 45], ["tree-culling", 25], ["climb-trunk-spacing", 23], ["climb-controls", 55],
+  ["feeler-clearance", 45], ["tree-culling", 25], ["inverted-limb", 24], ["climb-trunk-spacing", 23], ["climb-controls", 55],
   ["feeler-clock", 18], ["swing-search", 15], ["climb-floor-spacing", 12], ["autopilot-walk", 12],
   ["tree-contact-fixtures", 7], ["near-rocks", 7], ["wrap", 5], ["camera-bark", 1],
 ] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
