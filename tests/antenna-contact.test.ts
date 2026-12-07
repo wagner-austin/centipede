@@ -106,3 +106,12 @@ test("tapping antenna probes climbed bark beneath the head when head is on bark"
   expect(sense.probeKinds[1]).toBe(ProbeKind.None);
   expect(sense.probeDistances[0]).toBeGreaterThan(0);
 });
+
+test("skips bark ray fan safely when an antenna socket grazes inside solid bark instead of throwing SURFACE_CAST_INSIDE", () => {
+  const { feelers, frame } = sensor(), sense = new AntennalSensing();
+  const solid = tree(standTree(buildScan("enclosing bark", boxMesh(-0.5, 0.5, -0.1, 0.5, -0.5, 0.5)), 0.75, 0));
+  const body = new Body(new Ground(new TreeLayout([{ ...solid, x: 100, z: 100 }])), [], ORIGIN_START);
+  feelers.aim(0, frame);
+  sense.prepare(1 / 60, frame, body, feelers, new THREE.Matrix4().makeTranslation(100, 2, 100));
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+});
