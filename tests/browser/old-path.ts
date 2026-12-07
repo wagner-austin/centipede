@@ -20,6 +20,6 @@ export function takeOldPath(bug: Centipede): void {
     step(...args);
   };
   const off = body.offRocks, within = body.offRocksWithin, everyObstacle = { nearRocks: body.rocks };
-  body.offRocks = (p): void => off.call(everyObstacle, p);
+  body.offRocks = (p, from): void => off.call(everyObstacle, p, from);
   body.offRocksWithin = (p, hip, reach): void => within.call(everyObstacle, p, hip, reach);
 }
