@@ -25,7 +25,7 @@ const walkCosts = new Map(([
   ["foothold-walks-7", 64], ["frame-cost", 55], ["tree-world", 52], ["reported-path", 45],
   ["feeler-clearance", 45], ["tree-culling", 25], ["inverted-limb", 18], ["climb-trunk-spacing", 23], ["climb-controls", 55],
   ["feeler-clock", 18], ["swing-search", 15], ["climb-floor-spacing", 12], ["autopilot-walk", 12],
-  ["tree-contact-fixtures", 7], ["near-rocks", 7], ["wrap", 5], ["camera-bark", 1], ["rock-turn-sweep", 15],
+  ["tree-contact-fixtures", 7], ["near-rocks", 7], ["wrap", 5], ["camera-bark", 1], ["rock-turn-sweep", 15], ["chunk-budget", 10],
 ] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
 const walkTests = [...walkCosts.keys()];
 // Longest-first estimates for the node and browser coverage stages from fleet runs 5202c53f and
