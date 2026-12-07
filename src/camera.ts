@@ -14,9 +14,9 @@ import { angleDiff, smoothstep } from "./util.js";
  * Behind and above the tail, pulled comfortably back with a low enough elevation that the trees,
  * horizon and blue skybox sit in view from the first frame.
  */
-export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2.8, el: 0.28, dist: 24 };
+export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2.8, el: 0.28, dist: 36 };
 export const MIN_DIST = 0.8;
-export const MAX_DIST = 34;   // furthest pinch-out: wide view of the clearing and surrounding saplings
+export const MAX_DIST = 72;   // furthest pinch-out: wide view of the clearing and surrounding saplings
 const MIN_EL = -0.75, MAX_EL = 1.45;
 /** The camera keeps this far clear of a tree's bark, measured along its arm. */
 export const BARK_MARGIN = 0.25;
