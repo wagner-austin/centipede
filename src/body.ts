@@ -179,8 +179,8 @@ export class Body {
    */
   over(p: THREE.Vector3, up: THREE.Vector3, rise: number): number {
     const ray = this.ray, ground = this.ground;
-    // on the level floor with no wood or leaves within reach along up, the vertical ray meets only soil or stones
-    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise) && !ground.leaves.mayHoldLeaf(p.x, p.y, p.z, rise)) {
+    // on the level floor with no wood within reach along up, the vertical ray meets only soil or stones
+    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise)) {
       const h = p.y - ground.stones.surface(p.x, p.z);
       return h > rise ? Infinity : h;
     }
@@ -206,7 +206,7 @@ export class Body {
    */
   liftOver(p: THREE.Vector3, up: THREE.Vector3, rise: number, need: number): number {
     const ground = this.ground;
-    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise) && !ground.leaves.mayHoldLeaf(p.x, p.y, p.z, rise)) {
+    if (up.y === 1 && !ground.trees.mayHoldWood(p.x, p.y, p.z, rise)) {
       const h = p.y - ground.stones.surface(p.x, p.z);
       return h > rise ? 0 : Math.max(0, need - h);
     }

@@ -10,7 +10,6 @@
 import * as THREE from "three";
 import { treeParts, type PartPlan } from "./tree-mesh.js";
 import type { PlacedTree, TreeLayout } from "./tree-layout.js";
-import { buildTreeLeafMesh, leafBladeGeometry, writeLeafMatrix, type LeafField, type TreeLeaf } from "./tree-leaves.js";
 import { WORLD_SIZE } from "./terrain.js";
 
 /**
@@ -31,25 +30,17 @@ export interface TreeInstance {
   /** Parts still to build, in order. */
   readonly pending: PartPlan[];
   readonly meshes: THREE.Mesh[];
-  /** Dynamic canopy leaf InstancedMesh for trees (null for boulders or tests without leaves). */
-  readonly leavesMesh: THREE.InstancedMesh | null;
-  readonly leaves: readonly TreeLeaf[];
 }
 
 /** How many trees were built and dropped, parts built, and times the world wrapped. */
 export interface TreeStats { built: number; unloaded: number; parts: number; shifts: number }
 
-const NO_LEAVES: readonly TreeLeaf[] = [];
 const keyOf = (t: PlacedTree, a: number, b: number): string => `${t.i},${t.j},${a},${b}`;
 
 export class TreeField {
   private readonly scene: THREE.Scene;
   readonly layout: TreeLayout;
   private readonly bark: ReadonlyMap<string, THREE.MeshStandardMaterial>;
-  private readonly leaves: LeafField | null;
-  private readonly leafMat: THREE.MeshStandardMaterial | null;
-  private readonly leafGeo: THREE.BufferGeometry | null;
-  private readonly leafM = new THREE.Matrix4();
   readonly instances = new Map<string, TreeInstance>();
   readonly stats: TreeStats = { built: 0, unloaded: 0, parts: 0, shifts: 0 };
 
@@ -58,22 +49,11 @@ export class TreeField {
    *   scene (THREE.Scene): where trees are added.
    *   layout (TreeLayout): the world's trees.
    *   bark (ReadonlyMap<string, THREE.MeshStandardMaterial>): each scan's bark (tree-bark.ts).
-   *   leaves (LeafField | null): optional dynamic canopy leaf field for trees.
-   *   leafMat (THREE.MeshStandardMaterial | null): shared leaf blade material when leaves are drawn.
    */
-  constructor(
-    scene: THREE.Scene,
-    layout: TreeLayout,
-    bark: ReadonlyMap<string, THREE.MeshStandardMaterial>,
-    leaves: LeafField | null = null,
-    leafMat: THREE.MeshStandardMaterial | null = null,
-  ) {
+  constructor(scene: THREE.Scene, layout: TreeLayout, bark: ReadonlyMap<string, THREE.MeshStandardMaterial>) {
     this.scene = scene;
     this.layout = layout;
     this.bark = bark;
-    this.leaves = leaves;
-    this.leafMat = leafMat;
-    this.leafGeo = leaves !== null && leafMat !== null ? leafBladeGeometry() : null;
   }
 
   /** How far the focus is outside twin (a, b) of tree t's footprint. */
@@ -90,16 +70,8 @@ export class TreeField {
       if (this.gap(t, a, b, fx, fz) > LOAD_MARGIN || this.instances.has(keyOf(t, a, b))) continue;
       const group = new THREE.Group();
       group.position.set(t.x + a * WORLD_SIZE, t.y, t.z + b * WORLD_SIZE);
-      const treeLeaves = this.leaves !== null ? (this.leaves.byTree.get(t) ?? NO_LEAVES) : NO_LEAVES;
-      const leavesMesh = treeLeaves.length > 0 && this.leafGeo !== null && this.leafMat !== null
-        ? buildTreeLeafMesh(t, treeLeaves, this.leafGeo, this.leafMat)
-        : null;
-      if (leavesMesh !== null) group.add(leavesMesh);
       this.scene.add(group);
-      this.instances.set(keyOf(t, a, b), {
-        tree: t, a, b, group, meshes: [], leavesMesh, leaves: treeLeaves,
-        pending: treeParts(t.shape, `tree:${t.i},${t.j}`),
-      });
+      this.instances.set(keyOf(t, a, b), { tree: t, a, b, group, meshes: [], pending: treeParts(t.shape, `tree:${t.i},${t.j}`) });
       this.stats.built++;
     }
   }
@@ -137,28 +109,8 @@ export class TreeField {
   private unload(key: string, inst: TreeInstance): void {
     this.scene.remove(inst.group);
     for (const m of inst.meshes) m.geometry.dispose();
-    if (inst.leavesMesh !== null) inst.leavesMesh.dispose();
     this.instances.delete(key);
     this.stats.unloaded++;
-  }
-
-  /** Push updated matrices of any bent or recovering canopy leaves to loaded InstancedMeshes. */
-  syncLeaves(): void {
-    const cleared: TreeLeaf[] = [];
-    for (const inst of this.instances.values()) {
-      const mesh = inst.leavesMesh;
-      if (mesh === null) continue;
-      let dirty = false;
-      for (const leaf of inst.leaves) {
-        if (!leaf.meshDirty) continue;
-        writeLeafMatrix(leaf, this.leafM);
-        mesh.setMatrixAt(leaf.slot, this.leafM);
-        cleared.push(leaf);
-        dirty = true;
-      }
-      if (dirty) mesh.instanceMatrix.needsUpdate = true;
-    }
-    for (const leaf of cleared) leaf.meshDirty = false;
   }
 
   /**

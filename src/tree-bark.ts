@@ -9,6 +9,7 @@
  */
 import * as THREE from "three";
 import { barkShader, type BarkMaps } from "./bark-shader.js";
+import type { OcclusionUniforms } from "./occlusion.js";
 
 /** The close-up bark every scan shares, its maps trees/<DETAIL_ID>_diff.jpg and _nor.jpg. */
 export const DETAIL_ID = "bark_brown_02";
@@ -46,12 +47,19 @@ function load(loader: THREE.TextureLoader, url: string, colour: boolean, anisotr
  * Returns:
  *   THREE.MeshStandardMaterial: the bark.
  */
-export function scanBark(loader: THREE.TextureLoader, base: string, id: string, anisotropy: number, maps: BarkMaps): THREE.MeshStandardMaterial {
+export function scanBark(
+  loader: THREE.TextureLoader,
+  base: string,
+  id: string,
+  anisotropy: number,
+  maps: BarkMaps,
+  occlusion: OcclusionUniforms,
+): THREE.MeshStandardMaterial {
   const map = (name: string, colour: boolean): THREE.Texture => load(loader, `${base}trees/${id}_${name}.jpg`, colour, anisotropy, false);
   const arm = map("arm", false);
   const bark = new THREE.MeshStandardMaterial({ map: map("diff", true), normalMap: map("nor", false), aoMap: arm, roughnessMap: arm, metalnessMap: arm,
     roughness: 1, metalness: 1, side: THREE.FrontSide });
-  bark.onBeforeCompile = (shader): void => { barkShader(shader, maps); };
+  bark.onBeforeCompile = (shader): void => { barkShader(shader, maps, occlusion); };
   return bark;
 }
 
@@ -78,7 +86,13 @@ export interface BarkSet {
  * Returns:
  *   BarkSet: each scan's material by its name, and when their textures are in.
  */
-export function barkSet(ids: readonly string[], base: string, anisotropy: number, soil: THREE.Texture): BarkSet {
+export function barkSet(
+  ids: readonly string[],
+  base: string,
+  anisotropy: number,
+  soil: THREE.Texture,
+  occlusion: OcclusionUniforms,
+): BarkSet {
   const failed: string[] = [], manager = new THREE.LoadingManager(undefined, undefined, url => { failed.push(url); });
   // a failed file ends its item too, so the manager's onLoad follows every onError, once all are done; it
   // is set before any file is asked for, the promise's executor running at once
@@ -88,5 +102,5 @@ export function barkSet(ids: readonly string[], base: string, anisotropy: number
   const loader = new THREE.TextureLoader(manager);
   const detail = (name: string, colour: boolean): THREE.Texture => load(loader, `${base}trees/${DETAIL_ID}_${name}.jpg`, colour, anisotropy, true);
   const maps: BarkMaps = { detail: detail("diff", true), detailNormal: detail("nor", false), soil };
-  return { materials: new Map(ids.map(id => [id, scanBark(loader, base, id, anisotropy, maps)])), loaded };
+  return { materials: new Map(ids.map(id => [id, scanBark(loader, base, id, anisotropy, maps, occlusion)])), loaded };
 }

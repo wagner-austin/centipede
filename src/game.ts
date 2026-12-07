@@ -227,7 +227,6 @@ export class Game {
     this.world.chunks.fill(midX, midZ);
     this.world.trees.fill(midX, midZ);
     this.bug.reset(target);
-    this.world.trees.syncLeaves();
     this.lastSafePose = target;
     this.idle = 0;
     this.bug.centre(this.cam.target);
@@ -294,7 +293,6 @@ export class Game {
     this.bug.advance(dt);
     this.wrapRound();
     this.bug.draw();
-    this.world.trees.syncLeaves();
     this.lastTimings.bugMs = perf.now() - tBug0;
     this.flock.update(dt);
     // keep the chunks and trees round the body's middle, and build one queued piece of each

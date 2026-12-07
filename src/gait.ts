@@ -12,7 +12,6 @@ import {
 } from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
 import { holdContact, isClimbSurface, newContact, type CastHit, type Contact } from "./surface.js";
-import { leafNormal, leafPointNear } from "./tree-leaves.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { fract, held, lerp, wrapHalf } from "./util.js";
@@ -167,19 +166,6 @@ export class Gait {
   shift(dx: number, dz: number): void {
     for (const leg of this.legs) {
       for (const v of [leg.foot, leg.lift, leg.knee, leg.hip, leg.ankle]) { v.x += dx; v.z += dz; }
-    }
-  }
-
-  /** Carry every planted foot standing on a moved canopy leaf in leaf-local (u, v) coordinates. */
-  carryLeaves(): void {
-    for (const leg of this.legs) {
-      const leaf = leg.contact.leaf;
-      if (leg.step.kind !== "planted" || leaf === null || !leaf.moved) continue;
-      leafNormal(leaf, leg.contact);
-      leafPointNear(leaf, leg.contact.leafU, leg.contact.leafV, leg.foot.x, leg.foot.z, leg.foot);
-      leg.foot.x += leg.contact.nx * FOOT_LIFT;
-      leg.foot.y += leg.contact.ny * FOOT_LIFT;
-      leg.foot.z += leg.contact.nz * FOOT_LIFT;
     }
   }
 

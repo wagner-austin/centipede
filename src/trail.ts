@@ -14,7 +14,6 @@
 import * as THREE from "three";
 import { BODY_H, BUG_SCALE, HEAD_TO_SEG0, SEGMENTS, SPACING, segS } from "./dimensions.js";
 import { SurfaceKind, newSurfaceHit, type SurfaceHit } from "./surface.js";
-import { leafNormal, leafPointNear, type TreeLeaf } from "./tree-leaves.js";
 import { firstAtLeast, held, smoothstep } from "./util.js";
 
 /** How far apart the path's points are laid, as the balls that set them down are. */
@@ -57,11 +56,8 @@ export interface Point2 { x: number; z: number }
 /** A point in the world. */
 export interface Point3 { x: number; y: number; z: number }
 
-/** A point on the path, the unit way out of the surface there, what the surface is, and any canopy leaf anchor. */
-export interface PathPoint extends Point3 {
-  nx: number; ny: number; nz: number; kind: SurfaceKind;
-  leaf: TreeLeaf | null; leafU: number; leafV: number;
-}
+/** A point on the path, the unit way out of the surface there, and what the surface is. */
+export interface PathPoint extends Point3 { nx: number; ny: number; nz: number; kind: SurfaceKind }
 
 /**
  * A body pose: where it is, and its frame, each a unit vector: forward along the body, up out of the
@@ -80,10 +76,7 @@ export interface PathSurface {
 }
 
 /** A fresh path point at the origin, on level ground. */
-export const newPathPoint = (): PathPoint => ({
-  x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil,
-  leaf: null, leafU: 0, leafV: 0,
-});
+export const newPathPoint = (): PathPoint => ({ x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil });
 
 /** A fresh pose at the origin, facing +z on level ground. */
 export const newPose = (): Pose => ({
@@ -206,7 +199,6 @@ export class Trail {
   private setDown(c: THREE.Vector3, out: PathPoint): PathPoint {
     const s = this.surface.nearest(c.x, c.y, c.z, PATH_REACH, this.hit);
     out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = s.kind;
-    out.leaf = s.leaf; out.leafU = s.leafU; out.leafV = s.leafV;
     return out;
   }
 
@@ -236,53 +228,23 @@ export class Trail {
       centreOf(first, _at);
       const d = _at.distanceTo(_ahead);
       if (d <= STEP) break;
-      let step = STEP;
-      let next = this.setDown(_at.lerp(_ahead, step / d), newPathPoint());
-      while (centreOf(next, _at).distanceTo(_ahead) >= d - 1e-6 && step < d) {
-        step = Math.min(d, step * 2);
-        centreOf(first, _at);
-        next = this.setDown(_at.lerp(_ahead, step / d), next);
-      }
-      if (centreOf(next, _at).distanceTo(_ahead) >= d - 1e-6) break;
-      this.pts.unshift(next);
-      first = next;
+      first = this.setDown(_at.lerp(_ahead, STEP / d), newPathPoint());
+      this.pts.unshift(first);
     }
     if (this.pts.length > MAX_POINTS) this.pts.length = MAX_POINTS;
     this.recompute();
   }
 
-  /** Move the head and every point by (dx, dz): the world wrapped round under the centipede. */
+  /**
+   * Move the head and every point by (dx, dz): the world wrapped round under the centipede.
+   *
+   * Args:
+   *   dx (number): along x.
+   *   dz (number): along z.
+   */
   shift(dx: number, dz: number): void {
     this.head.x += dx; this.head.z += dz;
     for (const p of this.pts) { p.x += dx; p.z += dz; }
-  }
-
-  /**
-   * Carry every path point anchored on a bent canopy leaf to its updated leaf-local (u, v) world
-   * position and normal, parallel-transporting head forward when the head itself rides a moving leaf.
-   */
-  carryLeaves(): boolean {
-    let moved = false;
-    const h = this.head;
-    if (h.leaf !== null && h.leaf.moved) {
-      normalOf(h, _was);
-      leafPointNear(h.leaf, h.leafU, h.leafV, h.x, h.z, _at);
-      h.x = _at.x; h.y = _at.y; h.z = _at.z;
-      leafNormal(h.leaf, h);
-      this.fwd.applyQuaternion(_carry.setFromUnitVectors(_was, normalOf(h, _now)));
-      this.fwd.addScaledVector(_now, -this.fwd.dot(_now)).normalize();
-      moved = true;
-    }
-    for (const p of this.pts) {
-      if (p.leaf !== null && p.leaf.moved) {
-        leafPointNear(p.leaf, p.leafU, p.leafV, p.x, p.z, _at);
-        p.x = _at.x; p.y = _at.y; p.z = _at.z;
-        leafNormal(p.leaf, p);
-        moved = true;
-      }
-    }
-    if (moved) this.recompute();
-    return moved;
   }
 
   /**
@@ -377,7 +339,6 @@ export class Trail {
     if (s <= 0) {
       out.x = h.x - this.fwd.x * s; out.y = h.y - this.fwd.y * s; out.z = h.z - this.fwd.z * s;
       out.nx = h.nx; out.ny = h.ny; out.nz = h.nz; out.kind = h.kind;
-      out.leaf = h.leaf; out.leafU = h.leafU; out.leafV = h.leafV;
       return out;
     }
     const cum = this.cum, n = this.pts.length;
@@ -393,9 +354,7 @@ export class Trail {
     out.nx = prev.nx + (p.nx - prev.nx) * f;
     out.ny = prev.ny + (p.ny - prev.ny) * f;
     out.nz = prev.nz + (p.nz - prev.nz) * f;
-    const near = f < 0.5 ? prev : p;
-    out.kind = near.kind;
-    out.leaf = near.leaf; out.leafU = near.leafU; out.leafV = near.leafV;
+    out.kind = f < 0.5 ? prev.kind : p.kind;
     return out;
   }
 

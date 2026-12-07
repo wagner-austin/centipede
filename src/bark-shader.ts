@@ -1,6 +1,6 @@
 /**
  * The bark's shader: three.js's standard material, its scan maps as they are, with three things added
- * (docs/plans/trees.md, revisions 4 and 5):
+ * (docs/plans/trees.md, revisions 4, 5, and 11):
  *
  * - Close-up bark. The scan's one texture is stretched over a sapling trunk at half its scan size,
  *   still coarse beside a centipede 4 units long. A tiling bark photograph is laid over it at its own
@@ -11,20 +11,15 @@
  *   Mipmaps average both away at a distance, the luminance ratio to 1 and the normals to the surface's.
  * - Bark into soil. Within SOIL_CREEP of the soil the bark takes the soil's own colour (soil.ts), the
  *   edge broken by the photograph's luminance, so a trunk stands in the dirt, not on it.
- * - Its own haze. The scene's haze hides the edge of the ground drawn round the centipede and would
- *   leave a trunk a few lengths off a pale wall; bark is hazed at BARK_FOG_DENSITY, so a tree is
- *   BARK_LOST hidden at LOAD_MARGIN, where it is built, and comes out of the haze.
+ * - Camera occlusion cut-out (occlusion.ts). Bark strictly between the camera and the centipede
+ *   dithers open in a soft 4x4 Bayer window so the centipede stays visible without yanking the camera.
  */
 import * as THREE from "three";
+import { occlusionShader, type OcclusionUniforms } from "./occlusion.js";
 import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
 import { TERRAIN_GLSL, glslFloat } from "./terrain.js";
-import { LOAD_MARGIN } from "./tree-field.js";
 import { METRE } from "./tree-shape.js";
 
-/** How much of a tree the haze hides at LOAD_MARGIN, where it is built. */
-export const BARK_LOST = 0.98;
-/** The bark's exponential-squared haze density: 1 - exp(-(density x LOAD_MARGIN)^2) = BARK_LOST. */
-export const BARK_FOG_DENSITY = Math.sqrt(-Math.log(1 - BARK_LOST)) / LOAD_MARGIN;
 /** The close-up bark's repeat: its photographed 1 m patch at its own size, in units. */
 export const DETAIL_TILE = METRE;
 /** The close-up bark's mean linear luminance (Rec. 709 weights), measured over its 2048 x 2048 colour map. */
@@ -45,7 +40,7 @@ export interface BarkMaps {
 interface Shader { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }
 
 const HOOKS = ["#include <common>", "#include <begin_vertex>"] as const;
-const FRAGMENT_HOOKS = ["#include <common>", "#include <map_fragment>", "#include <normal_fragment_maps>", "#include <fog_fragment>"] as const;
+const FRAGMENT_HOOKS = ["#include <common>", "#include <map_fragment>", "#include <normal_fragment_maps>"] as const;
 
 const VARYINGS = "varying vec3 vBarkPos;\nvarying vec3 vBarkNormal;\nvarying vec2 vSoilXZ;\nvarying float vSoilRise;";
 
@@ -63,11 +58,12 @@ function hook(source: string, at: string, by: string): string {
  * Args:
  *   shader (Shader): what onBeforeCompile is given.
  *   maps (BarkMaps): the close-up bark's colour and normals, and the soil's texture.
+ *   occlusion (OcclusionUniforms): shared camera-to-centipede occlusion cut-out uniforms.
  *
  * Raises:
  *   Error: BARK_SHADER_UNHOOKED when the shader lacks a chunk the bark replaces.
  */
-export function barkShader(shader: Shader, maps: BarkMaps): void {
+export function barkShader(shader: Shader, maps: BarkMaps, occlusion: OcclusionUniforms): void {
   shader.uniforms["barkDetail"] = { value: maps.detail };
   shader.uniforms["barkDetailNormal"] = { value: maps.detailNormal };
   shader.uniforms["barkSoil"] = { value: maps.soil };
@@ -116,6 +112,6 @@ if ( bw.z > 0.0 ) { vec3 n = texture2D( barkDetailNormal, bZ ).xyz * 2.0 - 1.0; 
 barkNormal = normalize( barkNormal );
 // the grain's tilt from the surface, in view space, added to the scan's mapped normal
 normal = normalize( normal + mat3( viewMatrix ) * ( barkNormal - bN ) );`);
-  f = hook(f, FRAGMENT_HOOKS[3], THREE.ShaderChunk.fog_fragment.replaceAll("fogDensity", glslFloat(BARK_FOG_DENSITY)));
   shader.fragmentShader = f;
+  occlusionShader(shader, occlusion);
 }

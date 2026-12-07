@@ -136,8 +136,8 @@ export class AntennalSensing {
     let distance = reach, kind = ProbeKind.None;
     // Roots and climbed bark ridges can stand below the head's forward plane. Sample downward as
     // well as ahead and to the side, using the same surface cast; outer bearings sweep between taps.
-    // Skip the bark-only ray fan when no tree's wood can reach within `reach` of the socket.
-    if (body.ground.trees.mayHoldWood(this.point.x, this.point.y, this.point.z, reach)) {
+    // Skip the bark-only ray fan when the antenna socket itself grazes inside bark/ground or no wood can reach within `reach`.
+    if (!body.ground.inside(this.point, 0) && body.ground.trees.mayHoldWood(this.point.x, this.point.y, this.point.z, reach)) {
       for (const bearing of [0, 0.3, 0.6]) {
         const sweep = bearing === 0 ? 0 : 0.12 * Math.sin(this.phase);
         for (const down of [0, 0.15, 0.3]) {

@@ -8,23 +8,17 @@
 import type * as THREE from "three";
 import { StoneField } from "./stones.js";
 import { terrainHeight } from "./terrain.js";
-import { LeafField } from "./tree-leaves.js";
 import type { TreeLayout } from "./tree-layout.js";
 
 export class Ground {
   readonly stones = new StoneField();
   readonly trees: TreeLayout;
-  readonly leaves: LeafField;
 
   /**
    * Args:
    *   trees (TreeLayout): the world's trees.
-   *   leaves (LeafField): the trees' dynamic canopy leaves (empty when omitted).
    */
-  constructor(trees: TreeLayout, leaves: LeafField = new LeafField([])) {
-    this.trees = trees;
-    this.leaves = leaves;
-  }
+  constructor(trees: TreeLayout) { this.trees = trees; }
 
   /** What a foot stands on at (x, z): soil, a stone's top or walkable bark. */
   surface(x: number, z: number): number {
