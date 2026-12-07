@@ -1,9 +1,11 @@
 /** Active sensing in real games: visible tips, a stop, and an obstacle beyond the old sensing radius. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { ProbeKind } from "../../src/antenna-sensing.js";
 import { ANTENNA_ARTICLES } from "../../src/dimensions.js";
 import { antennaLength, antennaRadius, CLEAR_MARGIN } from "../../src/feelers.js";
 import { rockClears } from "../../src/rocks.js";
+import { SPECIES } from "../../src/species.js";
 import { terrainHeight } from "../../src/terrain.js";
 import { held } from "../../src/util.js";
 import { drawn } from "./feeler-measure.js";
@@ -56,7 +58,7 @@ test("probes a rock beyond 1.8, then a physical contact contributes steering bef
   const g = makeGame(), h = g.bug.headPose, mesh = sceneObject(g, "antennae", THREE.InstancedMesh);
   const rock = { kind: "rock" as const, x: h.x + 0.6, z: h.z + 3.2, y: terrainHeight(h.x + 0.6, h.z + 3.2), r: 0.45, env: new Float32Array(8).fill(0.7) };
   g.world.rocks.push(rock);
-  let far = 0, contacts = 0, turns = 0, changed = 0, pathTurns = 0;
+  let far = 0, contacts = 0, turns = 0, changed = 0, pathTurns = 0, maxReaction = 0;
   let closestTip = Infinity, physicalTips = 0;
   let closestPhysical = Infinity;
   const nearest: { frame: number; side: number; gap: number; above: number; touching: boolean; point: number[];
@@ -69,6 +71,7 @@ test("probes a rock beyond 1.8, then a physical contact contributes steering bef
     if (contactTurn * Math.atan2(Math.sin(angle), Math.cos(angle)) > 1e-6) pathTurns++;
     const s = g.bug.sensing;
     far = Math.max(far, ...s.probeDistances);
+    maxReaction = Math.max(maxReaction, ...s.contactReactions);
     for (const [side, chain] of g.bug.feelers.antennae.entries()) {
       const touching = held(chain.touching[chain.touching.length - 1], chain.touching.length - 1, chain.touching.length);
       if (touching) physicalTips++;
@@ -121,5 +124,33 @@ test("probes a rock beyond 1.8, then a physical contact contributes steering bef
   expect(turns, context).toBeGreaterThan(0);
   expect(changed, context).toBeGreaterThan(0);
   expect(pathTurns, context).toBeGreaterThan(0);
+  expect(maxReaction, context).toBeGreaterThan(0.5);
   expect(g.bug.steer.contacts).toBe(0);
+});
+
+test("reaches out to inspect a wild butterfly fluttering ahead of the head", () => {
+  const g = makeGame(), twin = makeGame();
+  const h = g.bug.headPose;
+  const target = new THREE.Vector3(h.x + 0.5, h.y + 0.25, h.z + 2.4);
+  const butterfly = g.flock.spawnAt(target.x, target.z, held(SPECIES[0], 0, SPECIES.length));
+  butterfly.pos.copy(target);
+  butterfly.home.copy(target);
+  g.flock.wild.push(butterfly);
+  const meshG = sceneObject(g, "antennae", THREE.InstancedMesh);
+  const meshT = sceneObject(twin, "antennae", THREE.InstancedMesh);
+  let sawProbe = false, bestGain = -Infinity;
+  for (let i = 0; i < 45; i++) {
+    g.stick.updatePosition(0, 0);
+    twin.stick.updatePosition(0, 0);
+    g.tick(DT);
+    twin.tick(DT);
+    if (g.bug.sensing.probeKinds[1] === ProbeKind.Butterfly) {
+      sawProbe = true;
+      const tipG = drawn(meshG, 2 * ANTENNA_ARTICLES - 1).end;
+      const tipT = drawn(meshT, 2 * ANTENNA_ARTICLES - 1).end;
+      bestGain = Math.max(bestGain, tipT.distanceTo(butterfly.pos) - tipG.distanceTo(butterfly.pos));
+    }
+  }
+  expect(sawProbe).toBe(true);
+  expect(bestGain).toBeGreaterThan(0.15);
 });

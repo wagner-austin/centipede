@@ -4,12 +4,14 @@
  * never wrapped: one game is carried a whole world past an edge, everything in it (centipede,
  * butterflies, camera, chunks) together, and from its next tick on it must play exactly as its twin.
  */
+import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { ANTENNA_ARTICLES, PLATES, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
 import { SurfaceKind } from "../../src/surface.js";
 import { WORLD_HALF, WORLD_SIZE } from "../../src/terrain.js";
 import { held } from "../../src/util.js";
-import { makeGame } from "./page.js";
+import { makeGame, sceneObject } from "./page.js";
 
 const DT = 1 / 60;
 const run = (g: Game, seconds: number): void => { for (let k = 0; k < Math.round(seconds / DT); k++) g.tick(DT); };
@@ -84,5 +86,42 @@ describe("the world wrapping round", () => {
     expect(contacts(g)).toStrictEqual(contacts(twin));
     expectSame(twin.bug.gait.legs.flatMap(l => [l.contact.nx, l.contact.ny, l.contact.nz]), g.bug.gait.legs.flatMap(l => [l.contact.nx, l.contact.ny, l.contact.nz]));
     expectSame(snapshot(twin), snapshot(g));
+  });
+
+  test("on the wrapping tick itself, every centipede mesh is drawn at the wrapped pose and stats count the frame once", () => {
+    const twin = makeGame(), g = makeGame();
+    g.idle = twin.idle = 10;
+    run(twin, 2); run(g, 2);
+
+    const framesBefore = g.bug.stats.frames;
+    const legFramesBefore = g.bug.stats.legFrames;
+    g.carry(-WORLD_SIZE, 0);
+    g.world.chunks.shift(-WORLD_SIZE, 0);
+    twin.tick(DT);
+    g.tick(DT);
+
+    expect(g.wraps).toBe(1);
+    expect(g.bug.stats.frames).toBe(framesBefore + 1);
+    expect(g.bug.stats.legFrames).toBe(legFramesBefore + 1);
+
+    const matA = new THREE.Matrix4(), matB = new THREE.Matrix4();
+    const posA = new THREE.Vector3(), posB = new THREE.Vector3();
+    for (const [name, count] of [["tergites", PLATES], ["antennae", 2 * ANTENNA_ARTICLES], ["ultimate", 2 * ULTIMATE_ARTICLES]] as const) {
+      const meshG = sceneObject(g, name, THREE.InstancedMesh);
+      const meshT = sceneObject(twin, name, THREE.InstancedMesh);
+      for (let i = 0; i < count; i++) {
+        meshG.getMatrixAt(i, matA);
+        meshT.getMatrixAt(i, matB);
+        posA.setFromMatrixPosition(matA);
+        posB.setFromMatrixPosition(matB);
+        expect(Math.hypot(posA.x - g.cam.target.x, posA.z - g.cam.target.z)).toBeLessThan(25);
+        expect(posA.distanceTo(posB)).toBeLessThan(1e-5);
+      }
+    }
+    const heads = g.scene.children.filter((c): c is THREE.Group => c instanceof THREE.Group && !c.matrixAutoUpdate);
+    expect(heads.length).toBe(1);
+    const headPos = posA.setFromMatrixPosition(held(heads[0], 0, heads.length).matrix);
+    expect(Math.hypot(headPos.x - g.cam.target.x, headPos.z - g.cam.target.z)).toBeLessThan(25);
+    expect(Math.hypot(headPos.x - g.bug.headPose.x, headPos.z - g.bug.headPose.z)).toBeLessThan(1e-5);
   });
 });

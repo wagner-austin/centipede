@@ -1,11 +1,12 @@
 /** Visible exploration and early trunk touch, measured from the real game's delivered geometry. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { ProbeKind } from "../../src/antenna-sensing.js";
 import { ANTENNA_ARTICLES } from "../../src/dimensions.js";
 import { antennaLength, antennaRadius } from "../../src/feelers.js";
 import { ROUTES } from "../../src/routes.js";
 import { WALL_CLEARANCE } from "../../src/steering.js";
-import type { CastHit } from "../../src/surface.js";
+import { SurfaceKind, type CastHit } from "../../src/surface.js";
 import { newWallHit } from "../../src/tree-shape.js";
 import { SOIL_LOW } from "../terrain-hand.js";
 import { BarkOracle } from "./bark-oracle.js";
@@ -109,4 +110,34 @@ test("a drawn tip touches a scanned trunk while the head is still beyond its cle
   expect(far, context).toBeGreaterThan(1.8);
   expect(touched, context).toBe(true);
   expect(headRoom, context).toBeGreaterThan(WALL_CLEARANCE);
+});
+
+test("actively taps and probes climbed bark on a trunk while keeping every drawn article clear", () => {
+  const start = ROUTES.get("foot");
+  if (start === undefined) throw new Error("MISSING_FOOT_ROUTE");
+  const g = makeGame(undefined, start), mesh = sceneObject(g, "antennae", THREE.InstancedMesh), oracle = new BarkOracle();
+  let barkProbes = 0, barkTouches = 0, climbedFrames = 0;
+  for (let k = 0; k < 540; k++) {
+    g.stick.updatePosition(0, -1);
+    g.tick(DT);
+    oracle.index(g.world.trees.meshes());
+    const h = g.bug.trail.head;
+    if (h.kind === SurfaceKind.Bark && h.y > 4) {
+      climbedFrames++;
+      if (g.bug.sensing.probeKinds.includes(ProbeKind.Bark)) barkProbes++;
+      if (g.bug.sensing.grounded[0] || g.bug.sensing.grounded[1] || g.bug.sensing.contacts.some(c => c !== null && c.bark)) barkTouches++;
+      if (climbedFrames % 10 === 0) {
+        for (let i = 0; i < 2 * ANTENNA_ARTICLES; i++) {
+          const a = drawn(mesh, i), radius = antennaRadius(i % ANTENNA_ARTICLES);
+          for (let s = 0; s <= 4; s++) {
+            const p = a.start.clone().lerp(a.end, s / 4);
+            for (const near of oracle.nearest(p, 2, -Infinity)) expect(near.signed).toBeGreaterThanOrEqual(radius - 0.001);
+          }
+        }
+      }
+    }
+  }
+  expect(climbedFrames).toBeGreaterThan(60);
+  expect(barkProbes).toBeGreaterThan(10);
+  expect(barkTouches).toBeGreaterThan(5);
 });
