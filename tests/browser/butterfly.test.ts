@@ -256,6 +256,19 @@ describe("wild rarity, scale transition, tree habitat and 2-3 companion cap", ()
     expect(startComp.state).toBe(Flight.Perch);
     expect(startComp.timer).toBeCloseTo(0.6, 5);
 
+    // Flying companion whose randomly chosen back plate is already occupied stays in Flight.Fly with timer = 1
+    let deferred = false;
+    for (let tries = 0; tries < 200 && !deferred; tries++) {
+      startComp.state = Flight.Fly;
+      startComp.timer = 0;
+      startComp.update(DT);
+      if (startComp.state === Flight.Fly) {
+        expect(startComp.timer).toBe(1);
+        deferred = true;
+      }
+    }
+    expect(deferred).toBe(true);
+
     // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
     floorWild.release();
     g.flock.companions.pop();
