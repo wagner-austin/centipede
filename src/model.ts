@@ -16,7 +16,13 @@ import { articleGeometry, boneGeometry, held, lerp, plateGeometry, smoothstep, t
 import { LEG_SPINES, spinedBone } from "./leg-parts.js";
 import { seededRandom } from "./world/random.js";
 
-const SLATE = "#34445e", CREAM = "226,214,176", NAVY = "38,40,72"; // CREAM and NAVY as r,g,b, to take an alpha
+/**
+ * The back's tones, set against the photograph (docs/plans/body-antennae.md, "The back's colour"):
+ * the plates' ground, the sheen down their middle, the shade at their sides, their blots and their
+ * pale punctation. All but the ground are r,g,b, to take an alpha, as CREAM and NAVY are.
+ */
+const SLATE = "#4a5a60", SHEEN = "100,124,134", SHADE = "16,20,26", BLOT = "12,14,20", GLINT = "160,180,200";
+const CREAM = "226,214,176", NAVY = "38,40,72";
 const AMBER = 0xa8784a;
 /** The belly plates and leg bases: a dull cream that keeps its shading in full sun. */
 const PALE = 0xa3966f;
@@ -34,15 +40,15 @@ function plateCanvas(seed: number): HTMLCanvasElement {
   const rng = seededRandom(seed);
   const n = 256, { canvas, g } = paint(n, n);
   g.fillStyle = SLATE; g.fillRect(0, 0, n, n);
-  // a blue sheen down the middle, darkening to the sides
+  // a sheen down the middle, darkening to the sides
   const across = g.createLinearGradient(0, 0, n, 0);
-  across.addColorStop(0, "rgba(14,18,32,0.55)"); across.addColorStop(0.35, "rgba(70,100,150,0.25)");
-  across.addColorStop(0.65, "rgba(70,100,150,0.25)"); across.addColorStop(1, "rgba(14,18,32,0.55)");
+  across.addColorStop(0, rgba(SHADE, 0.55)); across.addColorStop(0.35, rgba(SHEEN, 0.25));
+  across.addColorStop(0.65, rgba(SHEEN, 0.25)); across.addColorStop(1, rgba(SHADE, 0.55));
   g.fillStyle = across; g.fillRect(0, 0, n, n);
   for (let i = 0; i < 18; i++) {
     const x = rng() * n, y = rng() * n, r = 14 + rng() * 26;
     const blot = g.createRadialGradient(x, y, 0, x, y, r);
-    blot.addColorStop(0, `rgba(10,12,26,${0.12 + rng() * 0.14})`); blot.addColorStop(1, "rgba(10,12,26,0)");
+    blot.addColorStop(0, rgba(BLOT, 0.12 + rng() * 0.14)); blot.addColorStop(1, rgba(BLOT, 0));
     g.fillStyle = blot; g.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
   const mark = (u: number, v: number, ru: number, rv: number, a: number, rot: number): void => {
@@ -68,7 +74,7 @@ function plateCanvas(seed: number): HTMLCanvasElement {
   g.fillStyle = "#0c0e18";
   g.beginPath(); g.ellipse(n * 0.5, n * 0.07, n * 0.035, n * 0.014, 0, 0, TURN); g.fill();
   for (let i = 0; i < 1500; i++) {
-    g.fillStyle = rng() < 0.6 ? `rgba(10,12,22,${0.06 + rng() * 0.16})` : `rgba(150,180,220,${0.03 + rng() * 0.08})`;
+    g.fillStyle = rng() < 0.6 ? `rgba(10,12,22,${0.06 + rng() * 0.16})` : rgba(GLINT, 0.03 + rng() * 0.08);
     g.beginPath(); g.arc(rng() * n, rng() * n, 0.35 + rng() * 0.7, 0, TURN); g.fill();
   }
   return canvas;
@@ -317,12 +323,12 @@ function eyeCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-/** The head's top: slate blue with a bluer sheen, two small cream spots and a pale midline. */
+/** The head's top: the plates' slate with a paler sheen, two small cream spots and a pale midline. */
 function headCanvas(): HTMLCanvasElement {
   const n = 128, { canvas, g } = paint(n, n);
   g.fillStyle = SLATE; g.fillRect(0, 0, n, n);
   const grad = g.createRadialGradient(n * 0.5, n * 0.55, 4, n * 0.5, n * 0.55, n * 0.4);
-  grad.addColorStop(0, "rgba(80,110,160,0.5)"); grad.addColorStop(1, "rgba(14,18,32,0.4)");
+  grad.addColorStop(0, "rgba(108,130,140,0.5)"); grad.addColorStop(1, rgba(SHADE, 0.4));
   g.fillStyle = grad; g.fillRect(0, 0, n, n);
   g.fillStyle = rgba(CREAM, 0.85);
   for (const s of [-1, 1]) { g.beginPath(); g.ellipse(n * (0.5 + s * 0.14), n * 0.5, n * 0.05, n * 0.07, 0, 0, Math.PI * 2); g.fill(); }
