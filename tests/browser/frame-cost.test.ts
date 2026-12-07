@@ -68,6 +68,19 @@ function walk(path: "now" | "47bda65", x: number, y: number): Walked {
     n.solidBarkWork += n.barkWork - before;
     return result;
   };
+  // a leg's point is one solid query whether its leg's bounds leave the whole question open, which
+  // Body.underBy hands to Ground.inside, counted above, or only the soil's half or the wood's (board
+  // task 106f2db8): a query that did not reach Ground.inside is counted here, with its bark work
+  const body = g.bug.body, underBy = body.underBy.bind(body);
+  body.underBy = (p, floor, wood): boolean => {
+    const asked = n.inside, before = n.barkWork;
+    const result = underBy(p, floor, wood);
+    if (n.inside === asked) {
+      n.inside++;
+      n.solidBarkWork += n.barkWork - before;
+    }
+    return result;
+  };
   trees.woodNearest = (px, py, pz, reach, field, hit): BarkHit => {
     const found = nearest(px, py, pz, reach, field, hit);
     n.barkWork += found.cubes + found.read + found.measured;
