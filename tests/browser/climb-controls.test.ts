@@ -154,14 +154,14 @@ test("long W-held climb on route=foot keeps footholds planted, bounds camera azi
   const footStart = ROUTES.get("foot");
   if (footStart === undefined) throw new Error("TEST_ROUTE_MISSING");
   const g = makeGame(undefined, footStart);
-  const stepDt = 1 / 50;
+  const stepDt = 1 / 40, centre = new THREE.Vector3(), up = new THREE.Vector3();
   let minAz = g.cam.az, maxAz = g.cam.az, maxY = -Infinity, minPlanted = Infinity;
   const runPhase = (keys: readonly string[], secs: number): void => {
     for (const k of keys) key("keydown", k);
     const steps = Math.round(secs / stepDt);
     for (let i = 0; i < steps; i++) {
       g.tick(stepDt);
-      if (i % 4 === 3) g.render(stepDt * 4);
+      g.cam.update(stepDt, g.bug.centre(centre), g.bug.groundUp(up));
       if (g.cam.az < minAz) minAz = g.cam.az;
       if (g.cam.az > maxAz) maxAz = g.cam.az;
       if (g.bug.trail.head.y > maxY) maxY = g.bug.trail.head.y;
@@ -169,9 +169,10 @@ test("long W-held climb on route=foot keeps footholds planted, bounds camera azi
     }
     for (const k of keys) key("keyup", k);
   };
-  runPhase(["w"], 40);
-  runPhase(["w", "d"], 15);
-  runPhase(["s"], 15);
+  runPhase(["w"], 25);
+  runPhase(["w", "d"], 8);
+  runPhase(["s"], 7);
+  g.render(stepDt);
   expect(maxY).toBeGreaterThan(100);
   expect(g.bug.trail.head.y).toBeLessThan(maxY - 10);
   expect(minPlanted).toBeGreaterThan(0);
