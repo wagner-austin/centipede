@@ -175,7 +175,7 @@ export class Gait {
     for (const leg of this.legs) {
       const leaf = leg.contact.leaf;
       if (leg.step.kind !== "planted" || leaf === null || !leaf.moved) continue;
-      leafNormal(leaf, leg.contact.leafSide, leg.contact);
+      leafNormal(leaf, leg.contact);
       leafPointNear(leaf, leg.contact.leafU, leg.contact.leafV, leg.foot.x, leg.foot.z, leg.foot);
       leg.foot.x += leg.contact.nx * FOOT_LIFT;
       leg.foot.y += leg.contact.ny * FOOT_LIFT;

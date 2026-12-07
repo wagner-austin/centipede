@@ -81,17 +81,16 @@ export interface SurfacePoint {
 export interface SurfaceHit extends SurfacePoint {
   /** The distance from the point to (x, y, z), negative where the point is inside the solid. */
   gap: number;
-  /** The canopy leaf and leaf-local coordinates, for kind Leaf; null and 0/0/1 otherwise. */
+  /** The canopy leaf and leaf-local coordinates, for kind Leaf; null and 0/0 otherwise. */
   leaf: TreeLeaf | null;
   leafU: number;
   leafV: number;
-  leafSide: number;
 }
 
 /** A SurfaceHit with nothing found yet. */
 export const newSurfaceHit = (): SurfaceHit => ({
   gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, kind: SurfaceKind.Soil,
-  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+  leaf: null, leafU: 0, leafV: 0,
 });
 
 /**
@@ -108,24 +107,23 @@ export interface Contact {
   /** The tree and the triangle of its mesh, for a contact of kind Bark or Boulder; null and -1 otherwise. */
   tree: PlacedTree | null;
   tri: number;
-  /** The canopy leaf and leaf-local coordinates, for a contact of kind Leaf; null and 0/0/1 otherwise. */
+  /** The canopy leaf and leaf-local coordinates, for a contact of kind Leaf; null and 0/0 otherwise. */
   leaf: TreeLeaf | null;
   leafU: number;
   leafV: number;
-  leafSide: number;
 }
 
 /** A contact on level soil, as a foot is before it is first set down. */
 export const newContact = (): Contact => ({
   nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil, stone: null, tree: null, tri: -1,
-  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+  leaf: null, leafU: 0, leafV: 0,
 });
 
 /** Copy a contact (or a cast's entry, which is one) into out, and return out. */
 export function holdContact(from: Contact, out: Contact): Contact {
   out.nx = from.nx; out.ny = from.ny; out.nz = from.nz;
   out.kind = from.kind; out.stone = from.stone; out.tree = from.tree; out.tri = from.tri;
-  out.leaf = from.leaf; out.leafU = from.leafU; out.leafV = from.leafV; out.leafSide = from.leafSide;
+  out.leaf = from.leaf; out.leafU = from.leafU; out.leafV = from.leafV;
   return out;
 }
 
@@ -145,7 +143,7 @@ export interface CastHit extends SurfacePoint, Contact {
 /** A CastHit with nothing found yet. */
 export const newCastHit = (): CastHit => ({
   t: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, kind: SurfaceKind.Soil, stone: null, tree: null, tri: -1,
-  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+  leaf: null, leafU: 0, leafV: 0,
   soilSteps: 0, woodCubes: 0, woodTested: 0,
 });
 
@@ -262,13 +260,13 @@ export class Surface {
     const solid = Math.min(soil, bark);
     const leafReach = Math.min(reach, solid);
     const lf = !inside && this.ground.leaves.mayHoldLeaf(x, y, z, leafReach)
-      ? this.ground.leaves.nearest(x, y, z, leafReach, this.leafHit)
+      ? this.ground.leaves.nearest(x, y, z, leafReach, this.leafHit, solid > reach)
       : null;
-    out.leaf = null; out.leafU = 0; out.leafV = 0; out.leafSide = 1;
+    out.leaf = null; out.leafU = 0; out.leafV = 0;
     if (lf !== null && lf.leaf !== null && lf.gap < solid) {
       out.x = lf.x; out.y = lf.y; out.z = lf.z; out.nx = lf.nx; out.ny = lf.ny; out.nz = lf.nz;
       out.kind = SurfaceKind.Leaf;
-      out.leaf = lf.leaf; out.leafU = lf.leafU; out.leafV = lf.leafV; out.leafSide = lf.leafSide;
+      out.leaf = lf.leaf; out.leafU = lf.leafU; out.leafV = lf.leafV;
     } else if (soil <= bark && soil !== Infinity) {
       out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = SurfaceKind.Soil;
     } else if (bark !== Infinity) {
@@ -374,7 +372,7 @@ export class Surface {
     ray.at(out.t, this.at);
     out.x = this.at.x; out.y = this.at.y; out.z = this.at.z;
     out.stone = null; out.tree = null; out.tri = -1;
-    out.leaf = null; out.leafU = 0; out.leafV = 0; out.leafSide = 1;
+    out.leaf = null; out.leafU = 0; out.leafV = 0;
     if (out.t === soilAt) {
       // on the soil itself: the trace stopped within CAST_TOLERANCE over it, and its height is the soil's own
       out.y = terrainHeight(out.x, out.z);
@@ -393,7 +391,7 @@ export class Surface {
       out.nx = this.leafCast.nx; out.ny = this.leafCast.ny; out.nz = this.leafCast.nz;
       out.kind = SurfaceKind.Leaf;
       out.leaf = this.leafCast.leaf; out.leafU = this.leafCast.leafU;
-      out.leafV = this.leafCast.leafV; out.leafSide = this.leafCast.leafSide;
+      out.leafV = this.leafCast.leafV;
     }
     return out;
   }

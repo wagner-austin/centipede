@@ -25,34 +25,64 @@ export const LEAF_BEND_PER_LOAD = 0.32;
 export const LEAF_OMEGA = 10;
 /** Rest snap threshold below which an unloaded leaf becomes inactive (radians / rad/s). */
 export const LEAF_REST_EPS = 1e-5;
-/** Leaf blade length and half-width ranges (units, matching docs/plans/trees.md 13..20 unit leaf scale). */
-export const LEAF_LENGTH = { lo: 14, hi: 18 } as const;
-export const LEAF_HALF_WIDTH = { lo: 3.4, hi: 4.5 } as const;
+/** Leaf blade length and half-width ranges (units, scaled proportionally to the 0.38..0.48 tree crowns). */
+export const LEAF_LENGTH = { lo: 8, hi: 11 } as const;
+export const LEAF_HALF_WIDTH = { lo: 2.2, hi: 3.0 } as const;
 /** Number of leaves anchored per tree crown. */
-export const LEAVES_PER_TREE = 56;
-/** Margin along a leaf's blade width profile near the stem so a foot stepping off bark meets solid petiole width. */
-const STEM_MIN_WIDTH = 0.38;
+export const LEAVES_PER_TREE = 40;
+/** Margin along a leaf's blade width profile near the stem so every stem point stays within PATH_REACH of bark. */
+export const STEM_MIN_WIDTH = 0.12;
 
 const REACH_N = WORLD_SIZE / REACH_CELL;
 const NO_LEAVES: readonly TreeLeaf[] = [];
 const crownCache = new WeakMap<ScanModel, readonly number[]>();
 
-/** Cached indices of upper sunlit branch vertices for a scan (shared across all trees of that species). */
+/**
+ * Cached indices of evenly spaced upper sunlit branch vertices for a scan (shared across all trees
+ * of that species). Greedy farthest-point sampling spreads leaves across every branch of the crown
+ * instead of clustering them on dense mesh strips.
+ */
 function crownCandidates(scan: ScanModel): readonly number[] {
   const cached = crownCache.get(scan);
   if (cached !== undefined) return cached;
   const pos = scan.mesh.positions;
   const nrm = scan.mesh.normals;
   const nVerts = pos.length / 3;
-  const minScanY = scan.hi[1] * 0.78;
-  const list: number[] = [];
+  const minScanY = scan.hi[1] * 0.80;
+  const raw: number[] = [];
   for (let v = 0; v < nVerts; v++) {
     const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
     const ny = held(nrm[v * 3 + 1], v * 3 + 1, nrm.length);
-    if (sy >= minScanY && ny >= 0.15) list.push(v);
+    if (sy >= minScanY && ny >= 0.45) raw.push(v);
   }
-  crownCache.set(scan, list);
-  return list;
+  const count = Math.min(LEAVES_PER_TREE, raw.length);
+  const picked: number[] = [];
+  const minD2 = new Float64Array(raw.length);
+  minD2.fill(Infinity);
+  let bestIdx = 0;
+  for (let k = 0; k < count; k++) {
+    const v = held(raw[bestIdx], bestIdx, raw.length);
+    picked.push(v);
+    const bx = held(pos[v * 3], v * 3, pos.length);
+    const by = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
+    const bz = held(pos[v * 3 + 2], v * 3 + 2, pos.length);
+    let farD2 = -1;
+    let nextIdx = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const rv = held(raw[i], i, raw.length);
+      const dx = held(pos[rv * 3], rv * 3, pos.length) - bx;
+      const dy = held(pos[rv * 3 + 1], rv * 3 + 1, pos.length) - by;
+      const dz = held(pos[rv * 3 + 2], rv * 3 + 2, pos.length) - bz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      const prev = held(minD2[i], i, minD2.length);
+      const cur = d2 < prev ? d2 : prev;
+      minD2[i] = cur;
+      if (cur > farD2) { farD2 = cur; nextIdx = i; }
+    }
+    bestIdx = nextIdx;
+  }
+  crownCache.set(scan, picked);
+  return picked;
 }
 
 /**
@@ -117,12 +147,11 @@ export interface LeafHit {
   leaf: TreeLeaf | null;
   leafU: number;
   leafV: number;
-  leafSide: number;
 }
 
 export const newLeafHit = (): LeafHit => ({
   gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN,
-  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+  leaf: null, leafU: 0, leafV: 0,
 });
 
 /** Reusable hit structure for LeafField.cast. */
@@ -133,12 +162,11 @@ export interface LeafCastHit {
   leaf: TreeLeaf | null;
   leafU: number;
   leafV: number;
-  leafSide: number;
 }
 
 export const newLeafCastHit = (): LeafCastHit => ({
   t: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN,
-  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+  leaf: null, leafU: 0, leafV: 0,
 });
 
 const _frame: LeafFrame = { fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 };
@@ -175,12 +203,12 @@ export function leafPointNear(leaf: TreeLeaf, u: number, v: number, refX: number
   );
 }
 
-/** Evaluate live outward unit normal of a leaf on its top (side = +1) or underside (side = -1). */
-export function leafNormal(leaf: TreeLeaf, side: number, out: { nx: number; ny: number; nz: number }): void {
+/** Evaluate live outward unit normal of a leaf's walkable top surface. */
+export function leafNormal(leaf: TreeLeaf, out: { nx: number; ny: number; nz: number }): void {
   const f = leafFrame(leaf, _frame);
-  out.nx = f.ux * side;
-  out.ny = f.uy * side;
-  out.nz = f.uz * side;
+  out.nx = f.ux;
+  out.ny = f.uy;
+  out.nz = f.uz;
 }
 
 /** Write the 4x4 local-to-tree-group matrix for a leaf's InstancedMesh slot. */
@@ -209,26 +237,20 @@ export function buildTreeLeaves(tree: PlacedTree, startId: number): TreeLeaf[] {
   const rng = seededRandom(fnv1a32(`leaves:${tree.i}:${tree.j}`));
   const leaves: TreeLeaf[] = [];
   const tmp = { x: 0, y: 0, z: 0 };
-  const stride = Math.max(1, Math.floor(candidates.length / LEAVES_PER_TREE));
-  const offset = Math.floor(rng() * stride);
 
   for (let slot = 0; slot < LEAVES_PER_TREE; slot++) {
-    const pick = (offset + slot * stride) % candidates.length;
+    const pick = slot % candidates.length;
     const v = held(candidates[pick], pick, candidates.length);
     const su = held(pos[v * 3], v * 3, pos.length);
     const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
     const sv = held(pos[v * 3 + 2], v * 3 + 2, pos.length);
     fromScan(tree.shape, su, sy, sv, tmp);
 
-    // Outward direction from branch surface normal (turned with the tree), pitched gently upward
-    const nu = held(nrm[v * 3], v * 3, nrm.length);
+    // Radiate outward from the tree's central axis into sunlit air, level to gently drooping
     const ny = held(nrm[v * 3 + 1], v * 3 + 1, nrm.length);
-    const nv = held(nrm[v * 3 + 2], v * 3 + 2, nrm.length);
-    const wx = tree.shape.cos * nu - tree.shape.sin * nv;
-    const wz = tree.shape.sin * nu + tree.shape.cos * nv;
-    const horiz = Math.hypot(wx, wz);
-    const yaw = horiz > 0.15 ? Math.atan2(wx, wz) : rng() * Math.PI * 2;
-    const pitch = clamp(ny * 0.22 + (rng() - 0.2) * 0.18, 0.02, 0.28);
+    const radial = Math.hypot(tmp.x, tmp.z);
+    const yaw = radial > 0.5 ? Math.atan2(tmp.x, tmp.z) + (rng() - 0.5) * 0.85 : rng() * Math.PI * 2;
+    const pitch = clamp(ny * 0.12 - 0.10 + (rng() - 0.5) * 0.14, -0.14, 0.06);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const fx = Math.sin(yaw) * cp, fy = sp, fz = Math.cos(yaw) * cp;
     // Right = normalize(worldUp x fwd) = (cos(yaw), 0, -sin(yaw))
@@ -386,8 +408,12 @@ export class LeafField {
     this.movedList.length = 0;
   }
 
-  /** Nearest point on any live deformed leaf within reach of (x, y, z). */
-  nearest(x: number, y: number, z: number, reach: number, out: LeafHit): LeafHit {
+  /**
+   * Nearest point on any live deformed leaf within reach of (x, y, z).
+   * When allowEdgeClamp is false (a supporting solid is already within reach), only points directly
+   * over a leaf's blade are considered so the centipede steps off any leaf edge cleanly onto bark.
+   */
+  nearest(x: number, y: number, z: number, reach: number, out: LeafHit, allowEdgeClamp = true): LeafHit {
     out.gap = Infinity;
     out.leaf = null;
     const list = this.near(x, z);
@@ -401,11 +427,13 @@ export class LeafField {
       const dz0 = wrapCoord(z - leaf.stemZ);
       if (dx0 * dx0 + dy0 * dy0 + dz0 * dz0 > (bound + best) * (bound + best)) continue;
       const f = leafFrame(leaf, _frame);
+      const h = dx0 * f.ux + dy0 * f.uy + dz0 * f.uz;
+      if (h < 0) continue;
       const u = dx0 * f.fx + dy0 * f.fy + dz0 * f.fz;
       const v = dx0 * leaf.rx + dy0 * leaf.ry + dz0 * leaf.rz;
-      const h = dx0 * f.ux + dy0 * f.uy + dz0 * f.uz;
       const uc = clamp(u, 0, leaf.length);
       const maxW = leafHalfWidthAt(leaf, uc);
+      if (!allowEdgeClamp && (u < 0 || u > leaf.length || Math.abs(v) > maxW)) continue;
       const vc = clamp(v, -maxW, maxW);
       const qx = f.fx * uc + leaf.rx * vc;
       const qy = f.fy * uc + leaf.ry * vc;
@@ -413,23 +441,21 @@ export class LeafField {
       const d = Math.hypot(dx0 - qx, dy0 - qy, dz0 - qz);
       if (d > best) continue;
       best = d;
-      const side = h >= 0 ? 1 : -1;
       out.gap = d;
       out.x = x - dx0 + qx;
       out.y = leaf.stemY + qy;
       out.z = z - dz0 + qz;
-      out.nx = f.ux * side;
-      out.ny = f.uy * side;
-      out.nz = f.uz * side;
+      out.nx = f.ux;
+      out.ny = f.uy;
+      out.nz = f.uz;
       out.leaf = leaf;
       out.leafU = uc;
       out.leafV = vc;
-      out.leafSide = side;
     }
     return out;
   }
 
-  /** First intersection of ray with any live deformed leaf within [0, far]. */
+  /** First top-surface intersection of ray with any live deformed leaf within [0, far]. */
   cast(ray: THREE.Ray, far: number, out: LeafCastHit): LeafCastHit {
     out.t = Infinity;
     out.leaf = null;
@@ -446,7 +472,7 @@ export class LeafField {
       if (dx0 * dx0 + dy0 * dy0 + dz0 * dz0 > maxDist * maxDist) continue;
       const f = leafFrame(leaf, _frame);
       const denom = d.x * f.ux + d.y * f.uy + d.z * f.uz;
-      if (Math.abs(denom) <= 1e-9) continue;
+      if (denom >= -1e-9) continue;
       const h0 = dx0 * f.ux + dy0 * f.uy + dz0 * f.uz;
       const t = -h0 / denom;
       if (t < 0 || t > bestT) continue;
@@ -456,18 +482,16 @@ export class LeafField {
       const v = rx * leaf.rx + ry * leaf.ry + rz * leaf.rz;
       if (Math.abs(v) > leafHalfWidthAt(leaf, u)) continue;
       bestT = t;
-      const side = denom < 0 ? 1 : -1;
       out.t = t;
       out.x = o.x + d.x * t;
       out.y = o.y + d.y * t;
       out.z = o.z + d.z * t;
-      out.nx = f.ux * side;
-      out.ny = f.uy * side;
-      out.nz = f.uz * side;
+      out.nx = f.ux;
+      out.ny = f.uy;
+      out.nz = f.uz;
       out.leaf = leaf;
       out.leafU = u;
       out.leafV = v;
-      out.leafSide = side;
     }
     return out;
   }
