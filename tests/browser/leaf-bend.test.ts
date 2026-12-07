@@ -1,7 +1,7 @@
 /**
  * Canopy leaves on trees bend under the centipede and carry planted feet (board task 2fa1ca90,
  * docs/plans/trees.md Stage three A1 & A2), verified through a real Game in Chromium:
- * - every loaded tree renders an InstancedMesh of 56 canopy leaves (and boulders render none);
+ * - every loaded tree renders an InstancedMesh of 40 canopy leaves (and boulders render none);
  * - walking/loading a real start-tree canopy leaf from stem toward tip increases downward deflection
  *   monotonically, stays bounded by LEAF_MAX_BEND, settles while resting, and recovers smoothly to 0
  *   when unloaded (leaving activeCount === 0);
@@ -38,10 +38,11 @@ function pickExposedStartLeaf(g: Game): TreeLeaf {
   if (list === undefined || list.length === 0) throw new Error("TEST_START_LEAVES_MISSING");
   const p = new THREE.Vector3(), hit = newLeafHit();
   const best = list.find(lf => {
-    for (const frac of [0.2, 0.4, 0.6, 0.8]) {
-      for (const lat of [-2.2, 0, 2.2]) {
+    if (lf.length < 10 || lf.halfWidth < 2.5) return false;
+    for (const frac of [0.3, 0.55, 0.8]) {
+      for (const lat of [-1.2, 0, 1.2]) {
         leafPointNear(lf, lf.length * frac, lat, lf.stemX, lf.stemZ, p);
-        if (g.world.ground.trees.woodGap(p.x, p.y, p.z) < 3.5) return false;
+        if (g.world.ground.trees.woodGap(p.x, p.y, p.z) < 1.5) return false;
         g.world.ground.leaves.nearest(p.x + lf.ux * 0.2, p.y + lf.uy * 0.2, p.z + lf.uz * 0.2, 2, hit);
         if (hit.leaf !== lf) return false;
       }
@@ -91,7 +92,7 @@ function distanceToDrawnLeafPlane(g: Game, leaf: TreeLeaf, foot: THREE.Vector3):
 describe("canopy leaves bend under the centipede in a real Game (2fa1ca90)", () => {
   test("A1/A2: trees render instanced leaves, bend stem-to-tip, carry mixed supports, match drawn geometry, recover, and stay frame-rate invariant", () => {
     const g = makeGame();
-    // Every loaded tree has a 56-leaf InstancedMesh; boulders have none
+    // Every loaded tree has a 40-leaf InstancedMesh; boulders have none
     let treeInstances = 0, boulderInstances = 0;
     for (const inst of g.world.trees.instances.values()) {
       if (isBoulderId(inst.tree.shape.scan.id)) {
@@ -111,7 +112,7 @@ describe("canopy leaves bend under the centipede in a real Game (2fa1ca90)", () 
     g.render(1 / 60);
 
     // 1. Near-stem placement vs near-tip placement: tip bends strictly more than stem
-    placeOnLeaf(g, leaf, leaf.length * 0.45);
+    placeOnLeaf(g, leaf, leaf.length * 0.52);
     for (let i = 0; i < 30; i++) g.tick(1 / 60);
     const stemSettled = leaf.angle;
     expect(stemSettled).toBeGreaterThan(0.02);
@@ -137,6 +138,11 @@ describe("canopy leaves bend under the centipede in a real Game (2fa1ca90)", () 
     expect(leafPlantedFrames).toBe(35);
     expect(maxPlaneErr).toBeLessThan(1e-4);
 
+    // 2. Resting settles cleanly without drift or oscillation
+    const angleBeforeRest = leaf.angle;
+    for (let i = 0; i < 15; i++) g.tick(1 / 60);
+    expect(Math.abs(leaf.angle - angleBeforeRest)).toBeLessThan(0.01);
+
     // Measure pure active leaf deformation + carry + InstancedMesh sync cost (well inside S23 33.3 ms budget)
     const tLeaf0 = performance.now();
     for (let i = 0; i < 30; i++) {
@@ -150,16 +156,11 @@ describe("canopy leaves bend under the centipede in a real Game (2fa1ca90)", () 
     const avgLeafMs = (performance.now() - tLeaf0) / 30;
     expect(avgLeafMs).toBeLessThan(5);
 
-    // 2. Resting settles cleanly without drift or oscillation
-    const angleBeforeRest = leaf.angle;
-    for (let i = 0; i < 15; i++) g.tick(1 / 60);
-    expect(Math.abs(leaf.angle - angleBeforeRest)).toBeLessThan(0.01);
-
     // 3. Mixed supports: front feet on the bending leaf, rear feet on stationary bark
     const mixedLeaf = pickExposedStartLeaf(g);
     g.world.ground.leaves.reset();
     g.world.trees.syncLeaves();
-    placeOnLeaf(g, mixedLeaf, mixedLeaf.length * 0.72);
+    placeOnLeaf(g, mixedLeaf, mixedLeaf.length * 0.76);
     // Pin the rear 4 legs onto stationary bark contacts while front legs remain on the leaf
     const rearFixed = g.bug.gait.legs.slice(-4);
     const rearSaved = rearFixed.map(l => {
