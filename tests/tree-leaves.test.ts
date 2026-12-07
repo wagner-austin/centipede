@@ -49,8 +49,10 @@ function downwardScanTree(): PlacedTree {
   return { i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(scan, 1, 0) };
 }
 
+let cachedFlatTopTree: PlacedTree | null = null;
 /** Build a synthetic tree whose upper shoulder has straight-up normals (radial <= 0.5 branch). */
 function flatTopScanTree(): PlacedTree {
+  if (cachedFlatTopTree !== null) return cachedFlatTopTree;
   const positions = new Float32Array([
     -1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1,
     -0.1, 2, -0.1, 0.1, 2, -0.1, 0.1, 2, 0.1, -0.1, 2, 0.1,
@@ -69,7 +71,8 @@ function flatTopScanTree(): PlacedTree {
   ]);
   const uvs = new Float32Array((positions.length / 3) * 2);
   const scan = buildScan("flat_top_test", { positions, normals, uvs, indices });
-  return { i: 1, j: 1, x: 10, y: 0, z: 10, shape: standTree(scan, 1, 0) };
+  cachedFlatTopTree = { i: 1, j: 1, x: 10, y: 0, z: 10, shape: standTree(scan, 1, 0) };
+  return cachedFlatTopTree;
 }
 
 describe("canopy leaf geometry, frame, and placement", () => {
