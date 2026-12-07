@@ -1,13 +1,14 @@
 /** A contact observation must depend on the physical constraint, and player bark entry stays available. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { AntennalSensing } from "../src/antenna-sensing.js";
+import { AntennalSensing, ProbeKind } from "../src/antenna-sensing.js";
 import { Body } from "../src/body.js";
 import { ANTENNA_REACH, Feelers, type FeelerFrame } from "../src/feeler-motion.js";
 import { antennaLength } from "../src/feelers.js";
 import { Ground } from "../src/ground.js";
 import type { Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
+import { SurfaceKind } from "../src/surface.js";
 import { newPose } from "../src/trail.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { buildScan, standTree } from "../src/tree-shape.js";
@@ -52,6 +53,55 @@ test("a trunk is probed beyond 1.8 and its touch can turn an autonomous animal w
   left.touching[left.touching.length - 1] = true;
   sense.observe(frame, body, feelers);
   expect(sense.contacts[0]?.bark).toBe(true);
+  expect(sense.contactReactions[0]).toBe(1);
   expect(sense.response(false)).toBe(0);
   expect(Math.abs(sense.response(true))).toBeGreaterThan(0);
+
+  // World wrap shifts stored contact points while leaving null sides untouched.
+  const beforeX = sense.contacts[0]?.point.x ?? 0;
+  const beforeZ = sense.contacts[0]?.point.z ?? 0;
+  sense.shift(-2000, 1000);
+  expect(sense.contacts[0]?.point.x).toBeCloseTo(beforeX - 2000, 9);
+  expect(sense.contacts[0]?.point.z).toBeCloseTo(beforeZ + 1000, 9);
+  expect(sense.contacts[1]).toBeNull();
+});
+
+test("probes a reachable butterfly ahead, ignores out-of-range or behind butterflies, and never steers from a probe", () => {
+  const { feelers, frame, reach } = sensor(), sense = new AntennalSensing();
+  const body = new Body(new Ground(new TreeLayout([])), [], ORIGIN_START);
+  const headMat = new THREE.Matrix4().makeTranslation(0, 2, 0);
+  feelers.aim(0, frame);
+  // Out of range, behind head, wrong side, and beyond freeReach (article 0 aimed backward).
+  sense.setButterflies([
+    new THREE.Vector3(0, 2, reach + 5),
+    new THREE.Vector3(0, 2, -1),
+    new THREE.Vector3(-2, 2, 0.6),
+    new THREE.Vector3(0.4, 2, 2.2),
+  ]);
+  sense.prepare(1 / 60, frame, body, feelers, headMat);
+  expect(sense.probeKinds[1]).toBe(ProbeKind.Butterfly);
+  expect(sense.probeDistances[1]).toBeGreaterThan(1.5);
+  expect(sense.contacts).toEqual([null, null]);
+  expect(sense.response(true)).toBe(0);
+
+  // Flip first article backward so a point within total reach exceeds freeReach.
+  for (const chain of feelers.antennae) for (const d of chain.targets) d.set(0, 0, -1);
+  sense.setButterflies([new THREE.Vector3(0, 2, reach - 0.05)]);
+  sense.prepare(1 / 60, frame, body, feelers, headMat);
+  expect(sense.probeKinds).toEqual([ProbeKind.None, ProbeKind.None]);
+});
+
+test("tapping antenna probes climbed bark beneath the head when head is on bark", () => {
+  const { feelers, frame } = sensor(), sense = new AntennalSensing();
+  // Horizontal bark slab just below head height y=2 so downward rays hit upward-facing bark (normal.y = +1).
+  const slab = tree(standTree(buildScan("bark slab", boxMesh(-0.5, 0.5, 0, 0.014, -0.5, 0.5)), 0.75, 0));
+  const body = new Body(new Ground(new TreeLayout([{ ...slab, x: 0, z: 4 }])), [], ORIGIN_START);
+  body.trail.head.kind = SurfaceKind.Bark;
+  const headMat = new THREE.Matrix4().makeTranslation(0, 2, 0);
+  feelers.aim(0, frame);
+  sense.prepare(1 / 60, frame, body, feelers, headMat);
+  // Only the side whose tapWave > 0 probes the climbed bark surface ahead.
+  expect(sense.probeKinds[0]).toBe(ProbeKind.Bark);
+  expect(sense.probeKinds[1]).toBe(ProbeKind.None);
+  expect(sense.probeDistances[0]).toBeGreaterThan(0);
 });
