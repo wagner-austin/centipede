@@ -98,8 +98,69 @@ the S23 as a reported figure, not a gate.
 | 5a5b2e32 | in progress (2026-12-06) | bark-first `Surface.nearest` (bounding soil cone by `min(reach, bark) * FIELD_CONE` so `Body.drop(..., Infinity)` high in trees skips `fieldNearest`: `island_tree_01` frame 396 dropped `234.9 -> 13.9 ms`, `Surface.nearest` `221.5 -> 1.0 ms` across 110 calls); elevated flat-bark 3D steering + `Body.findNearRocks` height filter; 0-planted bark rescue creep; opposed-normal `wishTurn` guard; live frame/phase/anomaly telemetry ring buffer (`src/telemetry.ts`) and "Stuck?" spawn-reset button | full fleet `make check`, push to `main`, live deploy |
 | e92fc919 | landed on main at 712b8e5 (2026-12-06) | climbing tick optimization (`HASH_CELL = 0.02` decoupled from `WOOD_REACH = 0.10`, expanding-shell + macro-cube `barkNearest`, single-pass `barkSegmentClear`, slab-clipped `seamNearest` + early `slide`, 32-slot `signedBalls` with certified empty balls, `Body.liftOver` + `Surface.cast` `woodSignedLower` pruning): bundled V8 climb avg `23.45 -> 6.91 ms/f` (max `40.64 -> 13.55 ms`); headless Chromium `route=foot` climb median `27.6 -> 11.0 ms` (triangles `36,561 -> 4,039/tick`, `woodNearest` `4,427 -> 717/tick`); fleet job `a8f5413e` on `lavender` passed (2,730 + 71 tests, 100% coverage) | closed `done` |
 | a77014ca | landed on main at ef82ad7 after review 43075c04 reopened it | f4b1140 (the aim and the near-rock push-offs) with the tests 25a2ca3, d14593e and fd2e240, on main at fd2e240; then 5adb00a (Gait.landingShift public), 4ee6c7b (the tube's grid normals), 06ad856 (frame-time, swing-search and core-tube cases), b2c11de and 69b7955 (the timing case under its own config), ccd822e (CORE_NEIGHBOURS) and ef82ad7; fleet job 4bdfe2bf passed make check at ef82ad7, 1492 tests and mutation 0 of 64 surviving | its audit |
+| 106f2db8 | closed 2026-12-06, its A2 met and its A1 part met (see "The check's time and the climbing tick") | exact cuts only, each answering as the full work answers: rock queries ended before their distances (bdce4dd), the stone bucket read last kept (7d5bc19), far rocks passed in one look (c3809ea), the wood asked once a leg (9186dbb), the floor worked once a leg and one question a point, `Body.underBy`, with `src/floor.ts` lifted from feelers.ts (ed0d13e), a posed leg judged once, `poseLegJudged` (72fce71); main at d62fe99, fleet job d068ceeb 251 s of 300 | the unseen swing arcs, below, for the rest of the climbing tick |
 | 819fce0f | open | nothing yet | spread a chunk's build over frames, measured on an unloaded node and the S23 |
 | 4dfb2793 | open | nothing yet | give Steering.constrain and Body.offRocks a direction for a point exactly at an obstacle's centre |
+
+## The check's time and the climbing tick (board task 106f2db8)
+
+Two criteria: `make check` within 270 s of its 300 s budget on a fleet node at the pushed tip, and
+the climbing tick at most 6 ms on ziggurat over the stick-driven walk of
+`tests/browser/inverted-route.ts` (1202 ticks), where it measured 8.02 ms at 5bb2ecc.
+
+| tip (repo centipede) | fleet job, node lavender | `make check` |
+|---|---|---|
+| e5e9174 | 3c0da279 | 294 s |
+| e155c06 | (the first two cuts) | 283 s |
+| 27f1f0e | bcb76582 | 271 s |
+| 31dc97c (seven commits on e6feeae, not pushed) | 738bc9a4 | 246 s |
+| a5173cd (the same seven on 8b3724d) | c1c9f26b | 284 s |
+| d62fe99 (main) | d068ceeb | 251 s |
+
+The spread between 246 s and 284 s for the same seven commits is the node's own and the base's: that
+284 s run's slowest files each ran a fifth slower than in the runs beside it.
+
+The climbing tick, timed on ziggurat in headless Chromium by a scratch probe with a CPU profiler
+attached (as the 8.02 ms was), three runs each, interleaved, at a load average of 2.4 to 5.0: the
+5bb2ecc build 8.10, 8.08 and 8.24 ms; the build of d62fe99's source 7.01, 6.98 and 6.90 ms. So some
+14 parts in 100 are cut of the 25 the criterion asks for, and the criterion is not met.
+
+Every cut was held to ending three rehearsal walks bit for bit where the code before it ended them
+(the floor walk idle and driven, and the climb), and to the plain answer by generated cases:
+`tests/leg-inside.test.ts`, `tests/body.test.ts`, `tests/leg-judged.test.ts`, `tests/measure.test.ts`.
+`tests/browser/frame-cost.test.ts` counts a leg's point as one query by whichever road it is asked,
+its assertions as written.
+
+### What is next: the swing arcs nothing sees
+
+Where a climbing tick's time is at d62fe99 (shares of the tick): the gait's swing 36, of which the
+target each step (`spotAt`, `landingShift`) is 12 and the arc that follows 24 (`stepClearance` 11,
+the two `liftOver` 4, `keepOut` 3, the pose loop 5); the feelers 19; the world's chunk work 7;
+`writeLegs` 6; `measure` 6; `writeBody` 6; the antennae's drawing 5; a planted leg's `standable` 4.
+
+`Centipede.advance` lives a 1/60 s frame as four sub-steps (TEMPO 4, OWN_STEP 1/60), and `Gait.swing`
+works a swinging foot's whole arc in each, though each writes `leg.foot` afresh from `leg.lift` and
+the target. Nothing reads a swinging foot between sub-steps but the swing itself, in one place: a
+swing that ends with no foothold starts the next from where the foot is (`leg.lift.copy(leg.foot)`).
+`pressers`, `writeLegs` and `measure` read the feet after the last sub-step. So the arcs of the
+first three sub-steps are unseen, some 15 parts in 100 of the tick, unless the next sub-step ends
+that swing. What was worked out and must hold for the cut to be exact:
+
+- The target cannot be skipped with the arc. `spotAt` writes `leg.contact` only where it finds a
+  surface, so a step that finds none keeps the contact of the step before it, and a skipped step
+  would break that chain.
+- Whether the next sub-step ends a swing is not known when this one runs: the gait clock's advance
+  depends on how far the body then moves. It is bounded at the top of the next `Centipede.step`,
+  after `updateBehaviour` and before the trail turns: the clock advances by at most `freq * dt`, a
+  leg's own share by at most 1.45 of that or `dt * (1 - D) / MIN_SWING_TIME`, and each of those is
+  monotone in floating point. The trail and the body's poses still stand as the last sub-step left
+  them there, so a foot left behind can be brought up exactly then (its target worked again by
+  `spotAt`, which leaves the same contact, then its arc), for the legs whose swing could end.
+- The last sub-step of a frame works every arc, so every foot is as now when the frame is drawn,
+  wrapped or measured, and `Gait.update` called directly stays whole.
+
+Smaller, after it: `writeLegs` poses each leg again that the last sub-step's `standable` or swing
+posed from the same hip, foot and stance (some 2 parts in 100).
 
 ## Still to measure
 
