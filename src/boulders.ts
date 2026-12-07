@@ -176,7 +176,7 @@ const START_BOULDERS: readonly { readonly specIndex: number; readonly scale: num
   { specIndex: 0, scale: 0.46, angle: -0.95, dist: 38, turn: 0.7 },
   { specIndex: 2, scale: 0.48, angle: 0.96, dist: 46, turn: 2.1 },
   { specIndex: 3, scale: 0.52, angle: -1.25, dist: 74, turn: 4.3 },
-  { specIndex: 1, scale: 0.50, angle: 1.80, dist: 54, turn: 1.2 },
+  { specIndex: 1, scale: 0.50, angle: 1.48, dist: 76, turn: 1.2 },
 ];
 
 /**
