@@ -43,7 +43,8 @@ function downwardScanTree(): PlacedTree {
   const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0]);
   const normals = new Float32Array([0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0]);
   const indices = new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
-  const scan = buildScan("downward_test", { positions, normals, indices }, 1, 0, 0);
+  const uvs = new Float32Array((positions.length / 3) * 2);
+  const scan = buildScan("downward_test", { positions, normals, uvs, indices });
   return { i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(scan, 1, 0) };
 }
 
@@ -62,7 +63,8 @@ function flatTopScanTree(): PlacedTree {
     0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
     2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
   ]);
-  const scan = buildScan("flat_top_test", { positions, normals, indices }, 1, 0, 0);
+  const uvs = new Float32Array((positions.length / 3) * 2);
+  const scan = buildScan("flat_top_test", { positions, normals, uvs, indices });
   return { i: 1, j: 1, x: 10, y: 0, z: 10, shape: standTree(scan, 1, 0) };
 }
 
