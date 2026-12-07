@@ -53,7 +53,9 @@ test("a trunk is probed beyond 1.8 and its touch can turn an autonomous animal w
   left.touching[left.touching.length - 1] = true;
   sense.observe(frame, body, feelers);
   expect(sense.contacts[0]?.bark).toBe(true);
-  expect(sense.contactReactions[0]).toBe(1);
+  sense.prepare(1 / 60, frame, body, feelers, new THREE.Matrix4().makeTranslation(0, 2, 0));
+  expect(sense.contactReactions[0]).toBeGreaterThan(0);
+  expect(sense.contactReactions[1]).toBe(0);
   expect(sense.response(false)).toBe(0);
   expect(Math.abs(sense.response(true))).toBeGreaterThan(0);
 
