@@ -554,38 +554,33 @@ inverted, then back and down. It includes:
   leg past its reach; the camera never in the wood, never nearer than 18.7 units while inverted,
   its sight line clear.
 
-## Stage three: leaves that yield under the centipede (board task 2fa1ca90)
+## Revision 11: calm climbing camera with occlusion cut-out, fog-free sky, flat leaves removed (board task 5e85ed20)
 
-Stage three attaches dynamic canopy leaves to the upper sunlit crown of every scanned tree (boulders
-carry none). Leaves attached to the branches bend and droop modestly at their stem under the
-centipede's position and lever-arm load, settle while it stays, and spring back smoothly when it
-steps off. This is game behaviour, not a claim about how far a real leaf deflects; the deflection
-target is set modestly and stated.
+Following operator live playtesting on `centipede.austinwagner.org`:
+- **Flat procedural leaves removed:** The flat 10-triangle procedural blades from `2fa1ca90` were
+  removed (`src/tree-leaves.ts`, `SurfaceKind.Leaf`) so trees remain clean photogrammetry bark with
+  no flat leaf snags. Any future canopy foliage should use real curved foliage meshes rather than
+  flat procedural cards.
+- **Fog removed:** Exponential scene fog (`FogExp2`) in `src/world.ts` and bark haze in
+  `src/bark-shader.ts` were removed (`scene.fog = null`) so trees, boulders, and the daylight skybox
+  render crisp without haze washout.
+- **Calm orbit camera + Bayer-dithered occlusion cut-out (`src/camera.ts`, `src/occlusion.ts`):**
+  Removed the aggressive climbing camera collision reactions (sightline arm-yank, auto-azimuth whip,
+  and under-limb dip) that caused camera jitter around twisted branches. `OrbitCam` now keeps the
+  player's azimuth and full zoom distance steady whenever the camera eye itself is in open air, only
+  stepping inward via `eyeClearDistance` if the eye lands inside solid bark or rock. Intervening
+  tree bark (`src/bark-shader.ts`) and boulders (`src/boulders.ts`) strictly between the camera and
+  the centipede (stopping `CUTOUT_STOP_SHORT = 0.45` units ahead of the centipede so footing stays
+  solid) are smoothly opened by a branchless 4x4 Bayer ordered dither cut-out (`CUTOUT_RADIUS = 3.2`)
+  updated each rendered frame in `World.place` (`tests/occlusion.test.ts`,
+  `tests/browser/occlusion-cutout.test.ts`).
 
-### Delivered parameters and single-source contract (revision 10, board task 2fa1ca90)
+## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
-- **Crown placement (`src/tree-leaves.ts`):** `LEAVES_PER_TREE = 40` deterministic leaves per tree
-  distributed across upper sunlit branch vertices (`sy >= 0.80 * scan.hi[1]`, `ny >= 0.45`) via
-  per-species cached single-pass 3D voxel de-clustering, radiating outward level to gently drooping
-  (`pitch` in `-0.14..0.06` rad) while keeping bare lower limbs (including `LIMB_ROUTE`) completely
-  clear. Blade dimensions are `LEAF_LENGTH = 8..11` units, `LEAF_HALF_WIDTH = 2.2..3.0` units, and
-  `STEM_MIN_WIDTH = 0.12` (petiole half-width `<= 0.36`, guaranteeing every stem point stays within
-  `PATH_REACH = 1.0` of supporting bark by triangle inequality). `leafWidthProfile` is shared
-  identically by `leafBladeGeometry()` and contact/cast queries.
-- **Dynamics (`LeafField.step`):** cantilever stem pivot around each leaf's horizontal right axis
-  with `LEAF_MAX_BEND = 0.34` rad (~19.5°), `LEAF_BEND_PER_LOAD = 0.32` rad, and critically damped
-  spring-damper `LEAF_OMEGA = 10` rad/s (`ζ = 1.0`, `LEAF_REST_EPS = 1e-5`), integrated with the
-  exact closed-form analytical solution over only the `active` set so settling and recovery are
-  frame-rate invariant across `1/30`, `1/60`, and `1/120` s and resting leaves cost zero CPU.
-- **Single-source geometry, contact, and carry:** `SurfaceKind.Leaf` participates in `Surface.nearest`
-  and `Surface.cast` on the walkable top face behind an O(1) per-cell `cellMinY` height guard
-  (`LeafField.mayHoldLeaf`, sparse `Map` grid). When a supporting solid is within `reach`
-  (`allowEdgeClamp = false`), leaves yield past their blade boundary so the centipede steps cleanly
-  off any leaf edge onto bark; `Trail.advance` doubles interpolation step across sharp bark-to-leaf
-  seams. Planted feet (`Gait.carryLeaves`) and trail points (`Trail.carryLeaves`) store leaf-local
-  `(u, v)` coordinates and transport every sub-step from `leafPointNear` and `leafNormal`;
-  `TreeField.syncLeaves` writes the exact same `writeLeafMatrix` into each tree's single
-  `InstancedMesh` (+1 draw call, 400 triangles per loaded tree).
+Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
+position and weight, settle while it stays, and spring back smoothly when it steps off. This is
+game behaviour, not a claim about how far a real leaf deflects; the deflection target is set
+modestly and stated.
 
 The drawn, deformed leaf and the surface the feet stand on agree every frame. A planted foot rides
 the leaf's deformation, neither hovering nor sliding through. A shader-only bend over static
@@ -644,7 +639,7 @@ targeted mutation is an optional diagnostic, outside the required check.
 - **Floor suites:** every existing floor-walking suite passes unchanged.
 
 **Stage three:**
-- A foot's contact moves with the leaf from stem to tip (`tests/tree-leaves.test.ts`, `tests/browser/leaf-bend.test.ts`).
-- Stepping between branch and leaf, with some supports still and some moving (`tests/browser/leaf-bend.test.ts`).
-- Resting on the leaf, stepping off and the leaf recovering, at varied frame rates (`1/30`, `1/60`, `1/120` s).
-- The drawn leaf (`InstancedMesh` matrices read back from delivered geometry) and the contact surface agree every frame within `1e-4` of `FOOT_LIFT`.
+- A foot's contact moves with the leaf from stem to tip.
+- Stepping between branch and leaf, with some supports still and some moving.
+- Resting on the leaf, stepping off and the leaf recovering, at varied frame rates.
+- The drawn leaf and the contact surface agree every frame.
