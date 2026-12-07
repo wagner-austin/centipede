@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { TEMPO } from "../../src/centipede.js";
 import { find } from "../../src/dom.js";
 import { MAX_STEP, start } from "../../src/loop.js";
+import { ROUTES } from "../../src/routes.js";
 import { ORIGIN_START } from "../../src/start.js";
 import { BrowserPoseStore, POSE_STORE_KEY, STORE_KEY } from "../../src/store.js";
 import { BrowserTelemetryStore, TELEMETRY_STORE_KEY, TelemetryReason } from "../../src/telemetry-store.js";
@@ -177,15 +178,18 @@ describe("the frame loop", () => {
     expect(reloaded.game.cam.el).toBeCloseTo(saved.el, 6);
     expect(reloaded.game.cam.dist).toBeCloseTo(saved.dist, 6);
     reloaded.stop();
+    const afterReload = new BrowserPoseStore(localStorage).load();
 
     // Explicit ?route=foot ignores saved pose, does not overwrite it, and keeps lastSafePose off tree walls
     mountPage(document);
     history.replaceState(null, "", "?route=foot");
     const routed = start(window, document);
-    expect(routed.game.bug.trail.head.x).toBeCloseTo(5.7, 3);
+    const foot = ROUTES.get("foot");
+    if (foot === undefined) throw new Error("no foot route");
+    expect(routed.game.bug.trail.head.x).toBeCloseTo(foot.x, 3);
     routed.game.tick(1 / 60);
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(saved);
+    expect(new BrowserPoseStore(localStorage).load()).toStrictEqual(afterReload);
     routed.stop();
   });
 

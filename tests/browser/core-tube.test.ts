@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { BUG_SCALE, TAIL_S, segS } from "../../src/dimensions.js";
 import { CORE_RADIAL, CORE_RINGS, buildModel } from "../../src/model.js";
+import { ROUTES } from "../../src/routes.js";
 import { writeBody } from "../../src/skeleton.js";
 import { newPose } from "../../src/trail.js";
 import { makeGame } from "./page.js";
@@ -48,7 +49,7 @@ test("the texture coordinates are each point's share of the way round and its ri
 });
 
 test("the normals of a walked, turning body are unit, face out from the spine, lie close to three's face average, and are sent each frame", () => {
-  const g = makeGame();
+  const g = makeGame(undefined, ROUTES.get("open"));
   g.stick.updatePosition(0.6, -1);
   for (let k = 0; k < 600; k++) g.tick(1 / 60);
   const model = buildModel(new THREE.Scene()), geo = model.core.geometry, normal = attribute(geo, "normal");
