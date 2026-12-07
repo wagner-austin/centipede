@@ -526,6 +526,28 @@ inverted, then back and down. It includes:
 - the convex edge over a limb's top;
 - times when the front is climbing while the rear feet are still on the floor.
 
+### The inverted walk, as delivered (2026-12-06)
+
+- **The camera under a limb.** With the body upside down, the elevation the player chose above it
+  put the camera 0.67 units from the body, inside the limb. The arm's elevation now swings to the
+  other side of the level as the followed surface's way out turns from world y -0.2 to -0.7
+  (elevationShare), and sinks further toward straight below at ORBIT_CLEAR_RATE while the limb
+  still shortens the arm under ORBIT_CLEAR_SHARE of its distance; the sink holds while the body
+  hangs, pauses while the player drags, and eases out off the limb. Near the soil the swung camera
+  is held above the ground. The smoothed way out turns along the great circle to its goal
+  (turnToward, board task 49ea142d), so it also follows a body set straight from the floor to an
+  underside.
+- **The test.** tests/browser/inverted-limb.test.ts drives a real Game by the stick alone along
+  tests/browser/inverted-route.ts, a route planned over the start tree's delivered mesh: up the
+  trunk, onto a limb, round its side, along its underside to its far end, and back onto the stem
+  below the limb's bough. The plain descent from there is climb-controls.test.ts's.
+- **Measured** in Chromium, out and back: fully inverted 1.88 s and 1.73 s on end while the head
+  travels 27.7 and 25.7 units along the limb; 20 and 18 swings of the slowest leg; never fewer than
+  11 feet planted, at least 5 of them on bark facing more than 0.5 down and none on bark facing up
+  (highest contact normal y -0.32); no planted foot moved; no leg in the bark, belly through it or
+  leg past its reach; the camera never in the wood, never nearer than 18.7 units while inverted,
+  its sight line clear.
+
 ## Stage three: leaves that yield under the centipede (board task 2fa1ca90)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
