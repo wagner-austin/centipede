@@ -151,7 +151,7 @@ export class Centipede {
    */
   advance(wallDt: number): void {
     const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
-    for (let k = 0; k < steps; k++) this.live(own / steps);
+    for (let k = 0; k < steps; k++) this.live(own / steps, k === steps - 1);
   }
 
   /** Write every body, leg, antenna, and ultimate-leg mesh and record per-frame stats once. */
@@ -189,16 +189,16 @@ export class Centipede {
    * Args:
    *   dt (number): own seconds, more than 0.
    */
-  private live(dt: number): void {
+  private live(dt: number, isLastSubstep: boolean): void {
     let left = dt;
     const inside = Math.floor((this.t + dt) / FEEL_SPAN - 1e-6);
     while (this.feelerSteps < inside) {
       const part = (this.feelerSteps + 1) * FEEL_SPAN - this.t;
-      this.step(part);
+      this.step(part, true);
       left -= part;
       this.feel();
     }
-    this.step(left);
+    this.step(left, !isLastSubstep);
     const due = Math.floor(this.t / FEEL_SPAN + 1e-6);
     while (this.feelerSteps < due) this.feel();
   }
@@ -214,7 +214,7 @@ export class Centipede {
    * sets how fast the legs step (the gait clock); the body then moves only as far as its planted legs
    * push it, each stroke strongest mid-stance and weak as a foot loads at touchdown and unloads at lift-off.
    */
-  private step(dt: number): void {
+  private step(dt: number, deferArc: boolean): void {
     this.t += dt;
     const st = this.steer;
     const wasPaused = st.state === Pace.Pause;
@@ -222,6 +222,8 @@ export class Centipede {
     if (!wasPaused && st.state === Pace.Pause) this.stats.pauses++;
     const S = stride(vWant), D = duty(vWant);
     const freq = vWant / S;                       // steps per second
+    // Bring up any deferred swinging foot whose swing can end in this step, while body poses still match the prior sub-step
+    this.gait.catchUpSwings(dt, freq, D);
     const tr = this.body.trail;
     const prop = this.gait.propulsion(D);
     const v = vWant * (prop === 0 && tr.head.kind === SurfaceKind.Bark ? BARK_RESCUE_PROPULSION : prop);
@@ -252,7 +254,7 @@ export class Centipede {
     this.body.refreshPoses();
     this.body.findNearRocks();
 
-    this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats);
+    this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats, deferArc);
     this.updateHead(dt, v);
   }
 

@@ -103,6 +103,14 @@ export interface Chunk {
 
 interface Job { readonly ci: number; readonly cj: number; readonly near: number; solid: boolean }
 
+enum BuildStage { Rocks = 0, Seedlings = 1, Grass = 2, LitterAndGrit = 3 }
+
+interface ChunkBuild {
+  readonly plan: ChunkPlan;
+  readonly chunk: Chunk;
+  stage: BuildStage;
+}
+
 interface Boulder { readonly geo: THREE.BufferGeometry; readonly rMax: number; readonly env: Float32Array }
 interface StoneModel { readonly geo: THREE.BufferGeometry; readonly height: number; readonly rMax: number; readonly grids: StoneShape }
 
@@ -153,6 +161,7 @@ export class ChunkField {
   private readonly seed: number;
   readonly chunks = new Map<string, Chunk>();
   queue: Job[] = [];
+  private building: ChunkBuild | null = null;
   private readonly rockMat: THREE.MeshStandardMaterial;
   private readonly boulders: readonly Boulder[];
   private readonly stoneModels: readonly StoneModel[];
@@ -291,63 +300,96 @@ export class ChunkField {
 
   /** Build chunk (ci, cj), add it to the scene and its obstacles to the shared list. */
   build(ci: number, cj: number): Chunk {
+    const state = this.startBuild(ci, cj);
+    while (!this.stepBuild(state)) { /* run every incremental stage synchronously */ }
+    return state.chunk;
+  }
+
+  /** Begin an incremental chunk build (stage 0: deterministic layout plan and group shell). */
+  private startBuild(ci: number, cj: number): ChunkBuild {
     const plan = this.plan(ci, cj);
-    const { rng, ox, oz } = plan;
+    const { ox, oz } = plan;
     const group = new THREE.Group();
     group.position.set(ox, 0, oz);
+    const chunk: Chunk = {
+      ci, cj, group, obstacles: [], stones: [], disposables: [],
+      tufts: plan.tufts.map(t => ({ x: ox + t.x, z: oz + t.z, r: t.r, h: t.h, y: terrainHeight(ox + t.x, oz + t.z) })),
+    };
+    return { plan, chunk, stage: BuildStage.Rocks };
+  }
+
+  /**
+   * Execute one incremental stage of an in-progress chunk build so chunk creation stays within
+   * per-frame time budgets while producing bit-for-bit identical output to build(ci, cj) (819fce0f).
+   * Returns true once the final stage commits the chunk to the scene and shared obstacle list.
+   */
+  private stepBuild(b: ChunkBuild): boolean {
+    const { plan, chunk } = b;
+    const { rng, ox, oz } = plan;
+    const { group } = chunk;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const height = (u: number, v: number): number => terrainHeight(ox + u, oz + v);
-    const chunk: Chunk = { ci, cj, group, obstacles: [], stones: [], disposables: [],
-      tufts: plan.tufts.map(t => ({ x: ox + t.x, z: oz + t.z, r: t.r, h: t.h, y: height(t.x, t.z) })) };
 
-    // rocks: boulders and stones as one mesh
-    const rockParts: Placed[] = [];
-    for (const o of plan.obstacles) {
-      if (o.kind !== "rock") continue;
-      const B = held(this.boulders[o.shape], o.shape, this.boulders.length);
-      const y = height(o.u, o.v) - 0.06 * o.scale;
-      rockParts.push({ geo: B.geo, matrix: new THREE.Matrix4().compose(p.set(o.u, y, o.v), q.setFromAxisAngle(UP, o.turn), s.setScalar(o.scale)) });
-      chunk.obstacles.push({ kind: "rock", x: ox + o.u, z: oz + o.v, y, r: o.r, env: B.env.map(h => h * o.scale) });
-    }
-    for (const st of plan.stones) {
-      // sit it on the lowest soil under its footprint, a little sunk, so no edge floats
-      let base = height(st.u, st.v);
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
-        base = Math.min(base, height(st.u + Math.cos(a) * st.r, st.v + Math.sin(a) * st.r));
+    if (b.stage === BuildStage.Rocks) {
+      // rocks: boulders and stones as one mesh
+      const rockParts: Placed[] = [];
+      for (const o of plan.obstacles) {
+        if (o.kind !== "rock") continue;
+        const B = held(this.boulders[o.shape], o.shape, this.boulders.length);
+        const y = height(o.u, o.v) - 0.06 * o.scale;
+        rockParts.push({ geo: B.geo, matrix: new THREE.Matrix4().compose(p.set(o.u, y, o.v), q.setFromAxisAngle(UP, o.turn), s.setScalar(o.scale)) });
+        chunk.obstacles.push({ kind: "rock", x: ox + o.u, z: oz + o.v, y, r: o.r, env: B.env.map(h => h * o.scale) });
       }
-      base -= 0.025;
-      rockParts.push({ geo: held(this.stoneModels[st.shape], st.shape, this.stoneModels.length).geo, matrix: new THREE.Matrix4().makeTranslation(st.u, base, st.v) });
-      chunk.stones.push({ shape: st.shape, x: ox + st.u, y: base, z: oz + st.v, record: null });
+      for (const st of plan.stones) {
+        // sit it on the lowest soil under its footprint, a little sunk, so no edge floats
+        let base = height(st.u, st.v);
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          base = Math.min(base, height(st.u + Math.cos(a) * st.r, st.v + Math.sin(a) * st.r));
+        }
+        base -= 0.025;
+        rockParts.push({ geo: held(this.stoneModels[st.shape], st.shape, this.stoneModels.length).geo, matrix: new THREE.Matrix4().makeTranslation(st.u, base, st.v) });
+        chunk.stones.push({ shape: st.shape, x: ox + st.u, y: base, z: oz + st.v, record: null });
+      }
+      const rockGeo = mergePlaced(rockParts);
+      const rockMesh = new THREE.Mesh(rockGeo, this.rockMat);
+      rockMesh.castShadow = rockMesh.receiveShadow = true;
+      group.add(rockMesh);
+      chunk.disposables.push(rockGeo);
+      b.stage = BuildStage.Seedlings;
+      return false;
     }
-    const rockGeo = mergePlaced(rockParts);
-    const rockMesh = new THREE.Mesh(rockGeo, this.rockMat);
-    rockMesh.castShadow = rockMesh.receiveShadow = true;
-    group.add(rockMesh);
-    chunk.disposables.push(rockGeo);
 
-    // seedlings: their wood as one mesh, their leaves as one instanced mesh
-    const woodParts: Placed[] = [], leafMats: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
-    for (const sd of plan.seedlings) {
-      const M = held(this.seedlings.models[sd.model], sd.model, this.seedlings.models.length);
-      const place = new THREE.Matrix4().compose(p.set(sd.u, height(sd.u, sd.v), sd.v), q.setFromAxisAngle(UP, sd.turn), s.setScalar(1));
-      woodParts.push({ geo: M.wood, matrix: place });
-      for (const L of M.leaves) leafMats.push({ matrix: new THREE.Matrix4().multiplyMatrices(place, L.matrix), color: L.color });
-      chunk.obstacles.push({ kind: "stem", x: ox + sd.u, z: oz + sd.v, y: height(sd.u, sd.v), r: sd.r, env: new Float32Array(24).fill(M.top) });
+    if (b.stage === BuildStage.Seedlings) {
+      // seedlings: their wood as one mesh, their leaves as one instanced mesh
+      const woodParts: Placed[] = [], leafMats: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
+      for (const sd of plan.seedlings) {
+        const M = held(this.seedlings.models[sd.model], sd.model, this.seedlings.models.length);
+        const place = new THREE.Matrix4().compose(p.set(sd.u, height(sd.u, sd.v), sd.v), q.setFromAxisAngle(UP, sd.turn), s.setScalar(1));
+        woodParts.push({ geo: M.wood, matrix: place });
+        for (const L of M.leaves) leafMats.push({ matrix: new THREE.Matrix4().multiplyMatrices(place, L.matrix), color: L.color });
+        chunk.obstacles.push({ kind: "stem", x: ox + sd.u, z: oz + sd.v, y: height(sd.u, sd.v), r: sd.r, env: new Float32Array(24).fill(M.top) });
+      }
+      const woodGeo = mergePlaced(woodParts);
+      const wood = new THREE.Mesh(woodGeo, this.seedlings.woodMaterial);
+      wood.castShadow = wood.receiveShadow = true;
+      const leaves = new THREE.InstancedMesh(this.seedlings.leafGeometry, this.seedlings.leafMaterial, leafMats.length);
+      leafMats.forEach((L, k) => { leaves.setMatrixAt(k, L.matrix); leaves.setColorAt(k, L.color); });
+      leaves.castShadow = leaves.receiveShadow = true;
+      leaves.computeBoundingSphere();
+      group.add(wood, leaves);
+      chunk.disposables.push(woodGeo, leaves);
+      b.stage = BuildStage.Grass;
+      return false;
     }
-    const woodGeo = mergePlaced(woodParts);
-    const wood = new THREE.Mesh(woodGeo, this.seedlings.woodMaterial);
-    wood.castShadow = wood.receiveShadow = true;
-    const leaves = new THREE.InstancedMesh(this.seedlings.leafGeometry, this.seedlings.leafMaterial, leafMats.length);
-    leafMats.forEach((L, k) => { leaves.setMatrixAt(k, L.matrix); leaves.setColorAt(k, L.color); });
-    leaves.castShadow = leaves.receiveShadow = true;
-    leaves.computeBoundingSphere();
-    group.add(wood, leaves);
-    chunk.disposables.push(woodGeo, leaves);
 
-    const grass = grassMesh(this.grass, plan.tufts, rng, height);
-    group.add(grass);
-    chunk.disposables.push(grass);
+    if (b.stage === BuildStage.Grass) {
+      const grass = grassMesh(this.grass, plan.tufts, rng, height);
+      group.add(grass);
+      chunk.disposables.push(grass);
+      b.stage = BuildStage.LitterAndGrit;
+      return false;
+    }
 
     // leaf litter lying on the soil (walked over, not around)
     const nLitter = 22 + Math.floor(rng() * 12);
@@ -359,8 +401,8 @@ export class ChunkField {
       m.compose(p.set(u, height(u, v), v), q.setFromEuler(e), s.set(sz, sz * (0.6 + rng() * 0.5), sz));
       litter.setMatrixAt(i, m);
       const tint = Math.floor(rng() * LITTER_TINTS.length);
-      const [tr, tg, tb] = held(LITTER_TINTS[tint], tint, LITTER_TINTS.length), b = 0.85 + rng() * 0.3;
-      litter.setColorAt(i, c.setRGB(tr * b, tg * b, tb * b));
+      const [tr, tg, tb] = held(LITTER_TINTS[tint], tint, LITTER_TINTS.length), bShade = 0.85 + rng() * 0.3;
+      litter.setColorAt(i, c.setRGB(tr * bShade, tg * bShade, tb * bShade));
     }
     litter.receiveShadow = true;
     litter.computeBoundingSphere();
@@ -386,9 +428,15 @@ export class ChunkField {
 
     this.scene.add(group);
     for (const o of chunk.obstacles) this.rocks.push(o);
-    this.chunks.set(keyOf(ci, cj), chunk);
+    this.chunks.set(keyOf(chunk.ci, chunk.cj), chunk);
     this.stats.built++;
-    return chunk;
+    return true;
+  }
+
+  private cancelBuilding(): void {
+    if (this.building === null) return;
+    for (const d of this.building.chunk.disposables) d.dispose();
+    this.building = null;
   }
 
   /** Give one of a chunk's stones its climbing surface; false when none was left to do. */
@@ -412,6 +460,9 @@ export class ChunkField {
   /** Decide what should exist around (fx, fz): drop what is too far, queue what is missing, nearest first. */
   update(fx: number, fz: number): void {
     const fi = Math.floor(fx / CHUNK), fj = Math.floor(fz / CHUNK);
+    if (this.building !== null && (Math.abs(this.building.chunk.ci - fi) > VIEW + 1 || Math.abs(this.building.chunk.cj - fj) > VIEW + 1)) {
+      this.cancelBuilding();
+    }
     for (const chunk of [...this.chunks.values()]) {
       if (Math.abs(chunk.ci - fi) > VIEW + 1 || Math.abs(chunk.cj - fj) > VIEW + 1) this.unload(chunk);
     }
@@ -426,14 +477,23 @@ export class ChunkField {
     this.queue.sort((a, b) => a.near - b.near || Number(b.solid) - Number(a.solid));
   }
 
-  /** Do one piece of queued work (build a chunk, or one stone's climbing surface); whether any was done. */
+  /** Do one piece of queued work (one incremental chunk build stage, or one stone's climbing surface); whether any was done. */
   work(): boolean {
+    if (this.building !== null) {
+      const b = this.building;
+      if (this.stepBuild(b)) {
+        this.building = null;
+        const job = this.queue[0];
+        if (job && job.ci === b.chunk.ci && job.cj === b.chunk.cj) {
+          if (job.near <= SOLID) job.solid = true; else this.queue.shift();
+        }
+      }
+      return true;
+    }
     for (let job = this.queue[0]; job; job = this.queue[0]) {
       const chunk = this.chunks.get(keyOf(job.ci, job.cj));
       if (!chunk) {
-        this.build(job.ci, job.cj);
-        // a freshly built chunk near the centipede still needs its stones made climbable
-        if (job.near <= SOLID) job.solid = true; else this.queue.shift();
+        this.building = this.startBuild(job.ci, job.cj);
         return true;
       }
       if (job.solid && this.solidifyOne(chunk)) return true;
@@ -454,6 +514,7 @@ export class ChunkField {
    * queue is left alone: the update that follows every wrap in Game.tick rebuilds it from the chunks.
    */
   shift(dx: number, dz: number): void {
+    this.cancelBuilding();
     const di = Math.round(dx / CHUNK), dj = Math.round(dz / CHUNK);
     const moved = [...this.chunks.values()];
     this.chunks.clear();

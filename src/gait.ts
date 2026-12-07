@@ -14,7 +14,7 @@ import type { BugStats } from "./stats.js";
 import { SurfaceKind, holdContact, newContact, type CastHit, type Contact } from "./surface.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
-import { fract, lerp, wrapHalf } from "./util.js";
+import { fract, held, lerp, wrapHalf } from "./util.js";
 
 export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 segments per leg wave
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet
@@ -118,6 +118,8 @@ const _trial: LegPose = { knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
 /** Whether that pose has femur or tibia in the ground. */
 const _verdict: PoseVerdict = { inside: false };
 
+interface DeferredArc { sw: Swinging | null; readonly target: THREE.Vector3; swingH: number }
+
 export class Gait {
   private readonly body: Body;
   readonly legs: Leg[] = [];
@@ -126,6 +128,8 @@ export class Gait {
    * until touchdown (swing). Keyed by the swing itself, so a new swing is judged afresh.
    */
   private readonly aims = new WeakMap<Swinging, number>();
+  /** Per-leg deferred swing arc state for intermediate sub-steps whose visual foot pose is unseen (fff7b690). */
+  private readonly deferred: DeferredArc[] = [];
 
   /**
    * Every leg standing, wave-ordered, as for a body at rest: each foot where a step p cycles into its
@@ -142,6 +146,7 @@ export class Gait {
   /** Plant every leg fresh in resting wave order at the body's current location. */
   reset(): void {
     this.legs.length = 0;
+    this.deferred.length = 0;
     const S = stride(0), D = duty(0);
     for (let i = 0; i < WALKING; i++) for (const side of [-1, 1]) {
       const p = fract(-i * LAG + (side < 0 ? 0.5 : 0)) * D * 0.999;
@@ -153,6 +158,7 @@ export class Gait {
         throw new Error(`NO_FOOTHOLD_AT_START: leg ${i} on side ${side} has nowhere within reach to stand clear of the ground`);
       }
       this.legs.push(leg);
+      this.deferred.push({ sw: null, target: new THREE.Vector3(), swingH: 0 });
     }
   }
 
@@ -435,6 +441,24 @@ export class Gait {
   }
 
   /**
+   * Materialize any deferred swinging foot arc whose swing could finish in the upcoming sub-step
+   * (`dt`, `freq`, `D`), while the trail and body poses still match the sub-step that deferred it.
+   * A swing ending with no foothold reads `leg.foot` to set `leg.lift` for its reswing (fff7b690).
+   */
+  catchUpSwings(dt: number, freq: number, D: number): void {
+    const maxDp = Math.max(freq * dt * 1.45, (dt * (1 - D)) / MIN_SWING_TIME) + 1e-12;
+    for (let k = 0; k < this.legs.length; k++) {
+      const d = held(this.deferred[k], k, this.deferred.length);
+      if (d.sw === null) continue;
+      const leg = held(this.legs[k], k, this.legs.length);
+      if (leg.p + maxDp >= d.sw.end) {
+        this.placeSwingArc(leg, d.sw, d.target, d.swingH);
+        d.sw = null;
+      }
+    }
+  }
+
+  /**
    * Step every leg on by one frame.
    *
    * Args:
@@ -445,17 +469,19 @@ export class Gait {
    *   S (number): the stride.
    *   D (number): the duty factor.
    *   stats (BugStats): where forced steps and missed footholds are counted.
+   *   deferArc (boolean): when true (intermediate sub-steps), defer the unseen swing arc placement.
    */
-  update(dt: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats): void {
+  update(dt: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats, deferArc = false): void {
     const swingH = (0.06 + 0.03 * clamp(v / 3, 0, 1)) * BUG_SCALE;
-    for (const leg of this.legs) {
+    for (let k = 0; k < this.legs.length; k++) {
+      const leg = held(this.legs[k], k, this.legs.length);
       const ideal = phi - leg.i * LAG + (leg.side < 0 ? 0.5 : 0);
       // advance with the gait clock, nudged back into the wave but never brought to a halt
       let dp = dPhi * (1 + clamp(0.9 * wrapHalf(ideal - leg.p), -0.45, 0.45));
       if (leg.step.kind === "swinging") dp = Math.max(dp, (dt * (1 - D)) / MIN_SWING_TIME);
       leg.p += dp;
       if (leg.step.kind === "planted") this.maybeLift(leg, leg.step, D, stats);
-      if (leg.step.kind === "swinging") this.swing(leg, leg.step, S, D, swingH, stats);
+      if (leg.step.kind === "swinging") this.swing(leg, k, leg.step, S, D, swingH, stats, deferArc);
     }
   }
 
@@ -490,14 +516,15 @@ export class Gait {
    * until it does. Searching every step cost each swinging leg the search three times a frame at
    * TEMPO 3, most of the walking frame (board task a77014ca).
    */
-  private swing(leg: Leg, swinging: Swinging, S: number, D: number, swingH: number, stats: BugStats): void {
-    const up = this.body.stance(leg.i), seg = this.body.seg(leg.i), reach = legReach(leg.i);
+  private swing(leg: Leg, legIndex: number, swinging: Swinging, S: number, D: number, swingH: number, stats: BugStats, deferArc: boolean): void {
+    const d = held(this.deferred[legIndex], legIndex, this.deferred.length);
     let sw = swinging;
     const remaining = Math.max(sw.end - leg.p, 0), aim = this.aims.get(sw);
     // what the foot comes down on is written to its contact wherever the spot is on a surface
     if (leg.p >= sw.end || aim === undefined) {
       const found = this.landingShift(leg, remaining, S, D, _target, leg.contact);
       if (leg.p >= sw.end && found !== null) {
+        d.sw = null;
         leg.foot.copy(_target);
         leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
         return;
@@ -509,10 +536,23 @@ export class Gait {
         leg.step = sw;
       } else if (found !== null) this.aims.set(sw, found);
     } else this.spotAt(leg, remaining, S, D, aim, _target, leg.contact);
+    if (deferArc) {
+      d.sw = sw;
+      d.target.copy(_target);
+      d.swingH = swingH;
+      return;
+    }
+    d.sw = null;
+    this.placeSwingArc(leg, sw, _target, swingH);
+  }
+
+  /** Place a swinging foot along its clearance arc toward `target` and keep the posed leg out of solids. */
+  private placeSwingArc(leg: Leg, sw: Swinging, target: THREE.Vector3, swingH: number): void {
+    const up = this.body.stance(leg.i), seg = this.body.seg(leg.i), reach = legReach(leg.i);
     // a swing starts at its leg's phase, which only grows, and its end has not been reached: in [0, 1)
     const t = (leg.p - sw.start) / (sw.end - sw.start);
-    const clear = this.stepClearance(leg, _target, up);
-    leg.foot.lerpVectors(leg.lift, _target, swingAlong(t));
+    const clear = this.stepClearance(leg, target, up);
+    leg.foot.lerpVectors(leg.lift, target, swingAlong(t));
     this.body.offRocks(leg.foot, seg);
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
     const rise = (swingH * legScale(leg.i) + clear) * arc;
@@ -521,7 +561,7 @@ export class Gait {
     // the reach is judged at the lifted height: the foot held out from the hip no nearer than folds the
     // leg tighter than a landing may (keepUnfolded), then within its reach along the ground, then kept
     // off whatever either moved it over, and last within its reach however high that holds it
-    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, _target, footUp(leg.contact, up, _stand), FOLD_LAND);
+    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, target, footUp(leg.contact, up, _stand), FOLD_LAND);
     this.pullIn(leg, leg.foot, 1);
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
