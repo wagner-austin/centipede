@@ -14,6 +14,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { isBoulderId } from "../../src/boulders.js";
 import type { Game } from "../../src/game.js";
 import { ROUTES } from "../../src/routes.js";
 import { ORIGIN_START } from "../../src/start.js";
@@ -57,40 +58,47 @@ describe("a tree's parts", () => {
     expect([TRUNK_LOW_TOP, TRUNK_LOW_SECTORS, TRUNK_HIGH_SECTORS, TRUNK_HIGH_BAND, LIMB_RING]).toStrictEqual([96, 8, 4, 500, 800]);
     const g = makeGame(), field = g.world.trees;
     expect(field.instances.size).toBeGreaterThan(0);
-    const seen = new Set<string>();
-    // each tree built whole round its own foot, and read before the next fill (1000 units on) unloads it
+    const seenTrees = new Set<string>(), seenBoulders = new Set<string>();
+    // each tree and climbable boulder built whole round its own foot, and read before the next fill unloads it
     for (const t of field.layout.trees) {
       field.fill(t.x, t.z);
       const inst = [...field.instances.values()].find(q => q.tree === t && q.a === 0 && q.b === 0);
       if (inst === undefined) throw new Error(`tree ${t.i},${t.j} not built at its own foot`);
-      seen.add(`${t.i},${t.j}`);
+      const isBoulder = isBoulderId(t.shape.scan.id);
+      (isBoulder ? seenBoulders : seenTrees).add(`${t.i},${t.j}`);
       let triangles = 0;
       for (const m of inst.meshes) {
         // each its own mesh, culled by the renderer, and drawn from its front only
         expect(m.frustumCulled).toBe(true);
         expect(m.material instanceof THREE.MeshStandardMaterial && m.material.side === THREE.FrontSide).toBe(true);
-        // every triangle's centroid, from the tree's foot, in the part its name says
         const pts = points(m), idx = m.geometry.getIndex(), part = m.name.split(":").slice(2).join(":");
         if (idx === null) throw new Error(`unindexed part ${m.name}`);
-        expect(m.userData["kind"]).toBe(part.startsWith("trunk-low:") ? PartKind.TrunkLow : PartKind.TrunkHigh);
-        for (let k = 0; k < idx.count; k += 3) {
-          const c = new THREE.Vector3();
-          for (let corner = 0; corner < 3; corner++) {
-            const vertex = idx.getX(k + corner);
-            c.add(held(pts[vertex], vertex, pts.length));
+        if (isBoulder) {
+          expect(part).toBe("boulder");
+          expect(m.userData["component"]).toBe("boulder");
+          expect(m.userData["kind"]).toBe(PartKind.TrunkLow);
+        } else {
+          expect(m.userData["kind"]).toBe(part.startsWith("trunk-low:") ? PartKind.TrunkLow : PartKind.TrunkHigh);
+          for (let k = 0; k < idx.count; k += 3) {
+            const c = new THREE.Vector3();
+            for (let corner = 0; corner < 3; corner++) {
+              const vertex = idx.getX(k + corner);
+              c.add(held(pts[vertex], vertex, pts.length));
+            }
+            c.divideScalar(3).sub(inst.group.position);
+            expect(plannedPart(c.x, c.y, c.z), `${m.name} triangle ${k / 3}`).toBe(part);
           }
-          c.divideScalar(3).sub(inst.group.position);
-          expect(plannedPart(c.x, c.y, c.z), `${m.name} triangle ${k / 3}`).toBe(part);
         }
         triangles += idx.count / 3;
       }
-      // each part once, no more than 30 of them, and between them every triangle of the scan
+      // each part once, no more than 30 of them (1 for boulders), and between them every triangle of the scan
       expect(new Set(inst.meshes.map(m => m.name)).size).toBe(inst.meshes.length);
-      expect(inst.meshes.length).toBeLessThanOrEqual(30);
+      expect(inst.meshes.length).toBeLessThanOrEqual(isBoulder ? 1 : 30);
       expect(triangles).toBe(inst.tree.shape.scan.mesh.indices.length / 3);
     }
-    expect(seen.size).toBe(field.layout.trees.length);
-    expect(seen.size).toBe(48);
+    expect(seenTrees.size + seenBoulders.size).toBe(field.layout.trees.length);
+    expect(seenTrees.size).toBe(48);
+    expect(seenBoulders.size).toBeGreaterThanOrEqual(30);
   });
 });
 

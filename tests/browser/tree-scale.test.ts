@@ -14,6 +14,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { isBoulderId } from "../../src/boulders.js";
 import { terrainHeight } from "../../src/terrain.js";
 import { SCALE } from "../../src/tree-layout.js";
 import { PartKind } from "../../src/tree-mesh.js";
@@ -116,11 +117,12 @@ describe("the cross-section reader", () => {
 describe("every tree of the world", () => {
   test("stands a varied sapling trunk across, at its chosen scale, its trunk's cut under the soil all round", () => {
     const g = makeGame(), field = g.world.trees;
-    expect(field.layout.trees.length).toBe(48);
-    // At least 3 distinct species stand inside LOAD_MARGIN from spawn (visible multi-species grove on frame 1)
-    expect(new Set([...field.instances.values()].map(i => i.tree.shape.scan.id)).size).toBeGreaterThanOrEqual(3);
+    const treesOnly = field.layout.trees.filter(t => !isBoulderId(t.shape.scan.id));
+    expect(treesOnly.length).toBe(48);
+    // At least 3 distinct tree species stand inside LOAD_MARGIN from spawn (visible multi-species grove on frame 1)
+    expect(new Set([...field.instances.values()].filter(i => !isBoulderId(i.tree.shape.scan.id)).map(i => i.tree.shape.scan.id)).size).toBeGreaterThanOrEqual(3);
     const checkedOpen = new Set<string>();
-    for (const t of field.layout.trees) {
+    for (const t of treesOnly) {
       field.fill(t.x, t.z);
       const inst = field.instances.get(`${t.i},${t.j},0,0`);
       if (inst === undefined) throw new Error(`tree ${t.i},${t.j} not built`);
