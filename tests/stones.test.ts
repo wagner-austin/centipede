@@ -287,6 +287,25 @@ describe("a stone in the field", () => {
     expect(field.stoneTop(X - 2000, Z + 2000)).toBeCloseTo(BASE + TOP, 6);
   });
 
+  test("put into the bucket read just before, taken out of it or moved within it, shows at the next read", () => {
+    // the field keeps the bucket it read last, and every read here is of bucket (1, 1), 4 units a
+    // side from (4, 4): what changes in it between two reads must show in the second
+    const field = new StoneField();
+    expect(field.stoneAt(X, Z)).toBeNull();
+    const s = field.add(shape, X, BASE, Z);
+    expect(field.stoneAt(X, Z)).toBe(s);
+    expect(field.stoneTop(X, Z)).toBeCloseTo(BASE + TOP, 6);
+    field.remove(s);
+    expect(field.stoneAt(X, Z)).toBeNull();
+    expect(field.stoneTop(X, Z)).toBe(-Infinity);
+    // a second stone, then the world moved a unit along x: it stands at X + 1 and no longer at X
+    const again = field.add(shape, X, BASE, Z);
+    expect(field.stoneAt(X, Z)).toBe(again);
+    field.shift(1, 0);
+    expect(field.stoneAt(X, Z)).toBeNull();
+    expect(field.stoneAt(X + 1, Z)).toBe(again);
+  });
+
   test("is gone once removed, and cannot be removed twice", () => {
     const field = new StoneField();
     const s = field.add(shape, X, BASE, Z);
