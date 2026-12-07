@@ -11,30 +11,17 @@ import { expect, test } from "vitest";
 import { Body } from "../src/body.js";
 import { Ground } from "../src/ground.js";
 import { legInside } from "../src/leg-pose.js";
-import type { Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
-import { stoneShape } from "../src/stones.js";
 import { terrainHeight } from "../src/terrain.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, standTree } from "../src/tree-shape.js";
 import { seededRandom } from "../src/world/random.js";
-import { R, plateau } from "./cast-fixtures.js";
+import { ROCK, over, plain, points, scatter, type Joints } from "./leg-fixtures.js";
 import { box } from "./tree-fixtures.js";
 
 const SCALE = 4.2, SIDE = 0.05 * SCALE * METRE, AT = 200;
-/** A boulder 3 high and 1.5 wide stood 2 along x from the body's start. */
-const ROCK: Obstacle = { kind: "rock", x: 2, z: 0, y: terrainHeight(2, 0), r: 1.5, env: Float32Array.of(3, 3, 3) };
 const body = new Body(new Ground(new TreeLayout([{ i: 0, j: 0, x: AT, y: terrainHeight(AT, 0), z: 0, shape: standTree(box(), SCALE, 0) }])), [ROCK], ORIGIN_START);
-const over = (x: number, up: number, z: number): THREE.Vector3 => new THREE.Vector3(x, terrainHeight(x, z) + up, z);
-/** How far along the femur and the tibia a leg is judged (leg-pose.ts ALONG), written out again. */
-const TESTED = [0.35, 0.5, 0.7, 1];
-/** A leg's three joints. */
-interface Joints { readonly hip: THREE.Vector3; readonly knee: THREE.Vector3; readonly ankle: THREE.Vector3 }
-/** The points a leg is judged at. */
-const points = (l: Joints): THREE.Vector3[] => TESTED.flatMap(f => [new THREE.Vector3().lerpVectors(l.hip, l.knee, f), new THREE.Vector3().lerpVectors(l.knee, l.ankle, f)]);
-/** The plain answer: under asked of each of the leg's points, the wood with it. */
-const plain = (on: Body, l: Joints): boolean => points(l).some(p => on.under(p));
-/** The same with the wood left out: what a leg clear of every tree is judged by. */
+/** The plain answer with the wood left out: what a leg clear of every tree is judged by. */
 const offWood = (on: Body, l: Joints): boolean => points(l).some(p => on.underBy(p, Infinity, false));
 /** How far from its knee a leg's points may lie: the longer of its femur and its tibia. */
 const reach = (l: Joints): number => Math.max(l.knee.distanceTo(l.hip), l.knee.distanceTo(l.ankle));
@@ -67,8 +54,8 @@ test("is the plain answer for six hundred legs about a trunk, in its wood, besid
 test("is the plain answer for six hundred legs among stones and a boulder, most of their points over the floor about them", () => {
   // no tree stands: forty plateaus 0.15 high and 0.4 wide on the soil 3 about the body's start, and
   // the boulder; hips from 0.3 under the soil to 1.2 over it, bones up to 0.5 a side
-  const ground = new Ground(new TreeLayout([])), rng = seededRandom(43), shape = stoneShape(plateau, R);
-  for (let n = 0; n < 40; n++) { const x = 6 * rng() - 3, z = 6 * rng() - 3; ground.stones.add(shape, x, terrainHeight(x, z), z); }
+  const ground = new Ground(new TreeLayout([]));
+  scatter(ground.stones, seededRandom(43));
   const stony = new Body(ground, [ROCK], ORIGIN_START);
   const legs = drawn(47, 600, span => over(span(-3, 4), span(-0.3, 1.2), span(-3, 3)), () => 0.5);
   const wanted = legs.map(l => plain(stony, l));

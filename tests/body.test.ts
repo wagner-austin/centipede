@@ -15,18 +15,14 @@ import { ORIGIN_START } from "../src/start.js";
 import { terrainHeight } from "../src/terrain.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, WOOD_REACH, standTree } from "../src/tree-shape.js";
-import type { Obstacle } from "../src/rocks.js";
-import { stoneShape } from "../src/stones.js";
 import { seededRandom } from "../src/world/random.js";
-import { R, plateau } from "./cast-fixtures.js";
+import { ROCK, scatter } from "./leg-fixtures.js";
 import { SOIL_SLOPE } from "./terrain-hand.js";
 import { box, openTrees } from "./tree-fixtures.js";
 
 const SCALE = 4.2, SIDE = 0.05 * SCALE * METRE, AT = 200;
 const over = (x: number, up: number): THREE.Vector3 => new THREE.Vector3(x, terrainHeight(x, 0) + up, 0);
 const boxAt = (): Ground => new Ground(new TreeLayout([{ i: 0, j: 0, x: AT, y: terrainHeight(AT, 0), z: 0, shape: standTree(box(), SCALE, 0) }]));
-/** A boulder 3 high and 1.5 wide stood 2 along x from the body's start. */
-const ROCK: Obstacle = { kind: "rock", x: 2, z: 0, y: terrainHeight(2, 0), r: 1.5, env: Float32Array.of(3, 3, 3) };
 
 test("wood may be about a ball its bark reaches into, not one clear of it, and always one wider than the trees answer for", () => {
   const body = new Body(boxAt(), [], ORIGIN_START);
@@ -76,9 +72,9 @@ test("the floor about a ball is the soil at its middle risen by its steepest slo
 });
 
 test("no point of a ball at its floor is under soil, stone or boulder, over generated balls about forty stones and a boulder", () => {
-  const ground = new Ground(openTrees()), rng = seededRandom(41), shape = stoneShape(plateau, R);
+  const ground = new Ground(openTrees()), rng = seededRandom(41);
   // plateaus 0.15 high and 0.4 wide scattered on the soil 3 about the body's start, the boulder among them
-  for (let n = 0; n < 40; n++) { const x = 6 * rng() - 3, z = 6 * rng() - 3; ground.stones.add(shape, x, terrainHeight(x, z), z); }
+  scatter(ground.stones, rng);
   const body = new Body(ground, [ROCK], ORIGIN_START);
   let raised = 0;
   for (let n = 0; n < 3000; n++) {
