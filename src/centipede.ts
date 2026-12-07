@@ -129,8 +129,8 @@ export class Centipede {
 
   /**
    * Carry the whole animal by (dx, dz): the world wrapped round, and everything under it moved too.
-   * The head goes with it, so the feelers socketed in it are laid from where it now is; their motion
-   * is directions alone and needs no carrying.
+   * The head, feeler sockets, and saved sensory targets go with it so drawing after a wrap lays
+   * every mesh at the wrapped position without counting the frame twice.
    */
   shift(dx: number, dz: number): void {
     this.body.trail.shift(dx, dz);
@@ -140,6 +140,27 @@ export class Centipede {
     this.headPose.x += dx;
     this.headPose.z += dz;
     poseMatrix(this.headPose, this.headMat, this.headQuat);
+    this.m.head.matrix.copy(this.headMat);
+    for (const c of this.feelers.chains) { c.socket.x += dx; c.socket.z += dz; }
+    this.sensing.shift(dx, dz);
+  }
+
+  /**
+   * Advance the simulation by one frame of wallDt without writing meshes yet, so Game.tick can wrap
+   * the world before draw() writes every mesh and measures the frame once.
+   */
+  advance(wallDt: number): void {
+    const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
+    for (let k = 0; k < steps; k++) this.live(own / steps);
+  }
+
+  /** Write every body, leg, antenna, and ultimate-leg mesh and record per-frame stats once. */
+  draw(): void {
+    writeBody(this.m, this.body);
+    writeLegs(this.m, this.body, this.gait.legs, this.stats);
+    writeAntennae(this.m.antennae, this.headMat, this.body, this.feelers, { points: this.antennaPoints, tips: this.antennaTips });
+    writeUltimate(this.m.ultimate, this.body, this.feelers);
+    this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
   }
 
   /**
@@ -152,13 +173,8 @@ export class Centipede {
    *     through as TEMPO times as many of its own.
    */
   update(wallDt: number): void {
-    const own = wallDt * TEMPO, steps = Math.ceil(own / OWN_STEP);
-    for (let k = 0; k < steps; k++) this.live(own / steps);
-    writeBody(this.m, this.body);
-    writeLegs(this.m, this.body, this.gait.legs, this.stats);
-    writeAntennae(this.m.antennae, this.headMat, this.body, this.feelers, { points: this.antennaPoints, tips: this.antennaTips });
-    writeUltimate(this.m.ultimate, this.body, this.feelers);
-    this.lastStone = measure(this.stats, this.body, this.gait.legs, this.lastStone);
+    this.advance(wallDt);
+    this.draw();
   }
 
   /**

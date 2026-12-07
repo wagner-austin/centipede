@@ -15,6 +15,14 @@ export interface AntennaContact {
   readonly bark: boolean;
 }
 
+/** What kind of nearby object an antenna is actively probing. */
+export enum ProbeKind {
+  None = "none",
+  Bark = "bark",
+  Rock = "rock",
+  Butterfly = "butterfly",
+}
+
 export class AntennalSensing {
   /** Exploratory spread after stopping: three seconds, measured on the game clock. */
   search = 0;
@@ -22,12 +30,16 @@ export class AntennalSensing {
   /** A nearby probe target is not contact and cannot supply a turn. */
   readonly contacts: (AntennaContact | null)[] = [null, null];
   readonly probeDistances = [0, 0];
+  readonly probeKinds: ProbeKind[] = [ProbeKind.None, ProbeKind.None];
+  /** Short tactile recoil-and-reprobe pulse after physical rock or bark contact on each side. */
+  readonly contactReactions = [0, 0];
   /** The turn caused by actual rock contact, in own radians per second. */
   turn = 0;
   private barkTurn = 0;
   private moving = false;
   private stopped = 3;
   private phase = 0;
+  private butterflies: readonly THREE.Vector3[] = [];
   private readonly ray = new THREE.Ray();
   private readonly cast = newCastHit();
   private readonly bark = newBarkHit();
@@ -44,10 +56,20 @@ export class AntennalSensing {
   /** Player input can enter bark to climb; autonomous bark contact can turn away. */
   response(auto: boolean): number { return this.turn + (auto ? this.barkTurn : 0); }
 
+  /** Update the wild butterfly positions the antennae may reach out to inspect. */
+  setButterflies(positions: readonly THREE.Vector3[]): void { this.butterflies = positions; }
+
+  /** Shift saved world-space probe targets and contact points when the world wraps. */
+  shift(dx: number, dz: number): void {
+    for (const t of this.targets) { t.x += dx; t.z += dz; }
+    for (const c of this.contacts) if (c !== null) { c.point.x += dx; c.point.z += dz; }
+  }
+
   /**
-   * Alternate a small distal lift and press on the ordinary cleared target curve. On stopping, widen it for
-   * three seconds. Probe reachable obstacles from the actual head frame, preserving the oscillator
-   * rates and leaving every physical bend, lag and clearance correction to the existing rope.
+   * Alternate a lively distal lift and press on the ordinary cleared target curve, probe reachable
+   * bark, rocks, and nearby butterflies from the actual head frame, widen into an active scan on
+   * stopping, and recoil-probe briefly after real physical contact while leaving all bend, lag and
+   * solid clearance enforcement to the existing rope.
    */
   prepare(dt: number, f: FeelerFrame, body: Body, feelers: Feelers, headMat: THREE.Matrix4): void {
     const moving = f.v > 0.2;
@@ -59,12 +81,15 @@ export class AntennalSensing {
     const walking = smoothstep(0.2, 0.6, f.v);
     antennaSockets(headMat, feelers, (chain, side, socket) => {
       const sign = side * 2 - 1;
+      const reaction = Math.max(0, held(this.contactReactions[side], side, this.contactReactions.length) - dt * 2.2);
+      this.contactReactions[side] = reaction;
+      const tapWave = Math.sin(this.phase + side * Math.PI);
       const spans = chain.reaches(antennaLength);
       const { outer: reach } = held(spans[0], 0, spans.length);
       const { inner: innerReach, outer: freeReach } = held(spans[1], 1, spans.length);
       this.point.copy(socket);
       this.end.copy(socket).addScaledVector(held(chain.targets[0], 0, chain.targets.length), antennaLength(0));
-      const found = this.probe(body, f, sign, reach, freeReach, innerReach);
+      const found = this.probe(body, f, side, sign, reach, freeReach, innerReach, tapWave > 0);
       this.probeDistances[side] = found;
       const goal = held(this.goals[side], side, this.goals.length);
       goal.socket.copy(this.point);
@@ -95,29 +120,35 @@ export class AntennalSensing {
         }
       }
       // Positive right-axis rotation presses down; opposite phases lift the other side.
-      goal.tap = 0.16 * walking * Math.sin(this.phase + side * Math.PI);
-      goal.spread = sign * 0.85 * this.search;
+      goal.tap = (0.22 * walking + 0.12 * this.search) * tapWave - 0.14 * reaction;
+      goal.spread = sign * ((0.85 + 0.15 * Math.sin(this.phase * 1.5 + side * Math.PI)) * this.search + 0.22 * reaction);
     });
     feelers.explore(f, this.goals, antennaLength);
   }
 
-  /** Find a reachable surface ahead on this side, using the surface cast and rock envelope owners. */
-  private probe(body: Body, f: FeelerFrame, side: number, reach: number, freeReach: number, innerReach: number): number {
+  /** Find a reachable bark surface, rock, or nearby butterfly ahead on this side. */
+  private probe(body: Body, f: FeelerFrame, sideIndex: number, side: number, reach: number, freeReach: number, innerReach: number, tapping: boolean): number {
     const h = f.head;
+    const onBark = body.trail.head.kind === SurfaceKind.Bark;
     this.ray.origin.copy(this.point);
-    let distance = reach, found = false;
-    // Roots can stand below the head's forward plane. Sample downward as well as ahead and to the
-    // side, using the same surface cast; the outer bearings sweep between taps.
+    let distance = reach, kind = ProbeKind.None;
+    // Roots and climbed bark ridges can stand below the head's forward plane. Sample downward as
+    // well as ahead and to the side, using the same surface cast; outer bearings sweep between taps.
     for (const bearing of [0, 0.3, 0.6]) {
       const sweep = bearing === 0 ? 0 : 0.12 * Math.sin(this.phase);
       for (const down of [0, 0.15, 0.3]) {
         this.ray.direction.copy(h.fwd).applyAxisAngle(h.right, down).applyAxisAngle(h.up, side * (bearing + sweep));
         const hit = body.surface.cast(this.ray, reach, this.cast);
-        if (hit !== null && hit.kind === SurfaceKind.Bark && hit.t < distance && hit.nx * h.fwd.x + hit.ny * h.fwd.y + hit.nz * h.fwd.z < -0.1) {
-          this.candidate.set(hit.x, hit.y, hit.z);
-          const fromRoot = this.candidate.distanceTo(this.end);
-          if (fromRoot > freeReach || fromRoot < innerReach) continue;
-          this.target.copy(this.candidate); distance = hit.t; found = true;
+        if (hit !== null && hit.kind === SurfaceKind.Bark && hit.t < distance) {
+          const facing = hit.nx * h.fwd.x + hit.ny * h.fwd.y + hit.nz * h.fwd.z < -0.1;
+          const surfaceTap = onBark && tapping && down > 0 && hit.nx * h.up.x + hit.ny * h.up.y + hit.nz * h.up.z > 0.4;
+          if (facing || surfaceTap) {
+            this.candidate.set(hit.x, hit.y, hit.z);
+            const fromRoot = this.candidate.distanceTo(this.end);
+            if (fromRoot <= freeReach && fromRoot >= innerReach) {
+              this.target.copy(this.candidate); distance = hit.t; kind = ProbeKind.Bark;
+            }
+          }
         }
       }
     }
@@ -138,9 +169,20 @@ export class AntennalSensing {
       const press = Math.min(0.03, r.r * 0.5);
       this.target.set(r.x - this.toward.x * (r.r - press) / centre, y, r.z - this.toward.z * (r.r - press) / centre);
       this.clampReach(this.target, freeReach);
-      distance = fromSocket; found = true;
+      distance = fromSocket; kind = ProbeKind.Rock;
     }
-    return found ? distance : 0;
+    for (const bp of this.butterflies) {
+      this.toward.subVectors(bp, this.point);
+      const fromSocket = this.toward.length();
+      if (fromSocket >= distance || this.toward.dot(h.fwd) <= 0.2 * fromSocket) continue;
+      if (side * this.toward.dot(h.right) < -0.35 * fromSocket) continue;
+      const fromRoot = bp.distanceTo(this.end);
+      if (fromRoot > freeReach || fromRoot < innerReach) continue;
+      this.target.copy(bp);
+      distance = fromSocket; kind = ProbeKind.Butterfly;
+    }
+    this.probeKinds[sideIndex] = kind;
+    return kind !== ProbeKind.None ? distance : 0;
   }
 
   /** Keep a smoothed or fading goal within reach; the canonical 39 free antenna links have inner radius zero. */
@@ -171,6 +213,7 @@ export class AntennalSensing {
         if (rockClears(r, p, this.toward, shell, shell, 0)) continue;
         const normal = this.toward.clone().negate();
         this.contacts[side] = { point: p.clone(), normal, bark: false };
+        this.contactReactions[side] = 1;
         this.turn += this.away(f, p, normal, side);
         break;
       }
@@ -180,6 +223,7 @@ export class AntennalSensing {
         if (normal.dot(h.ground) > 0.7) this.grounded[side] = true;
         if (normal.dot(h.fwd) < -0.1) {
           this.contacts[side] = { point: p.clone(), normal, bark: true };
+          this.contactReactions[side] = 1;
           this.barkTurn += this.away(f, p, normal, side);
         }
       }

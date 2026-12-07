@@ -79,6 +79,7 @@ export class Game {
   private readonly win: Window;
   private readonly centreV = new THREE.Vector3();
   private readonly groundV = new THREE.Vector3();
+  private readonly butterflyPoints: THREE.Vector3[] = [];
   private readonly wallHit = newWallHit();
   private lastSafePose: StartPose;
   private readonly events = new AbortController();
@@ -277,10 +278,14 @@ export class Game {
     this.t += dt;
     this.readControls(dt);
     const tBug0 = perf.now();
-    this.bug.update(dt);
+    this.butterflyPoints.length = 0;
+    for (const b of this.flock.wild) this.butterflyPoints.push(b.pos);
+    this.bug.sensing.setButterflies(this.butterflyPoints);
+    this.bug.advance(dt);
+    this.wrapRound();
+    this.bug.draw();
     this.lastTimings.bugMs = perf.now() - tBug0;
     this.flock.update(dt);
-    this.wrapRound();
     // keep the chunks and trees round the body's middle, and build one queued piece of each
     const c = this.bug.centre(this.centreV);
     const tChunk0 = perf.now();
