@@ -8,19 +8,25 @@
  * back and is counted in the collection, which is kept between visits.
  */
 import * as THREE from "three";
-import { Butterfly, type Host, type PlateClaims } from "./butterfly.js";
+import { Butterfly, WALL_BERTH, type Host, type PlateClaims } from "./butterfly.js";
 import { SPECIES, SpeciesId, type Species } from "./species.js";
 import { emptyCounts, type CollectionStore } from "./store.js";
+import { wrapCoord } from "./terrain.js";
 import type { Point2 } from "./trail.js";
+import type { PlacedTree } from "./tree-layout.js";
 import { newWallHit } from "./tree-shape.js";
 import { held, type Uniform } from "./util.js";
 import { seededRandom } from "./world/random.js";
 import type { World } from "./world.js";
 
-export const WILD = 6;                     // wild butterflies kept about
-const SPAWN_NEAR = 8, SPAWN_FAR = 20;
-export const LET_GO = 38;
-export const COMPANIONS = 7;               // at most this many ride along (one per back plate); the oldest goes its way for a new one
+/** Sparse wild butterflies spread across clearings and tree canopies. */
+export const WILD = 3;
+export const SPAWN_START_NEAR = 16, SPAWN_NEAR = 24, SPAWN_FAR = 78;
+export const LET_GO = 115;
+/** At most 3 companions ride along on the centipede's back at a time; the oldest leaves for a new one. */
+export const COMPANIONS = 3;
+/** Minimum tree height (units) eligible to host elevated canopy butterflies. */
+const TREE_HABITAT_MIN_TOP = 20;
 
 /** What the flock reads of the centipede: a butterfly's view, and where the head is going. */
 export interface FlockHost extends Host {
@@ -87,17 +93,52 @@ export class Flock implements PlateClaims {
     return held(SPECIES[k], k, SPECIES.length);
   }
 
+  /** Nearest tall tree within canopy-spawn range of (hx, hz), or null when on open floor. */
+  private treeInRange(hx: number, hz: number): PlacedTree | null {
+    let best: PlacedTree | null = null, bestDist = SPAWN_FAR + 35;
+    for (const t of this.world.ground.trees.trees) {
+      if (t.shape.scan.hi[1] * t.shape.k < TREE_HABITAT_MIN_TOP) continue;
+      const d = Math.hypot(wrapCoord(t.x - hx), wrapCoord(t.z - hz));
+      if (d < bestDist) { best = t; bestDist = d; }
+    }
+    return best;
+  }
+
+  /** Try spawning a wild butterfly up around a nearby tree's trunk/canopy, clear of wood and walls. */
+  private spawnInTree(t: PlacedTree, hx: number, hz: number): Butterfly | null {
+    const trees = this.world.ground.trees;
+    const tx = hx + wrapCoord(t.x - hx), tz = hz + wrapCoord(t.z - hz);
+    const top = t.shape.scan.hi[1] * t.shape.k;
+    for (let tries = 0; tries < 12; tries++) {
+      const a = this.rng() * Math.PI * 2;
+      const rad = t.shape.footprint * (0.55 + this.rng() * 0.55);
+      const x = tx + Math.cos(a) * rad, z = tz + Math.sin(a) * rad;
+      const y = t.y + 10 + this.rng() * Math.max(8, top * 0.75 - 10);
+      if (trees.wall(x, z, true, this.hit).dist < 0.6) continue;
+      if (trees.insideWood(x, y, z, WALL_BERTH + 0.5)) continue;
+      const b = this.spawnAt(x, z, this.pickSpecies(), y);
+      this.wild.push(b);
+      return b;
+    }
+    return null;
+  }
+
   /**
-   * A new wild one somewhere round the centipede: at first anywhere in range, later out ahead or to
-   * the side, where the centipede is going, so it comes upon them. Never on a boulder or on bark too
-   * tall or steep to stand on.
+   * A new wild one somewhere round the centipede: sparsely spread across clearings and up around
+   * nearby trees (branches/canopy) so wild butterflies feel rare and inhabit both floor and trees.
+   * Never on a boulder or inside tree walls/wood.
    *
    * Returns:
    *   Butterfly | null: the new one, or null when twelve tries all fell on rocks or walls.
    */
   spawn(start: boolean): Butterfly | null {
     const tr = this.bug.trail, h = tr.head;
-    const near = start ? 5 : SPAWN_NEAR;
+    const tree = this.treeInRange(h.x, h.z);
+    if (tree !== null && this.wild.length > 0 && (!this.wild.some(b => b.home.y > 0) || this.rng() < 0.5)) {
+      const inTree = this.spawnInTree(tree, h.x, h.z);
+      if (inTree !== null) return inTree;
+    }
+    const near = start ? SPAWN_START_NEAR : SPAWN_NEAR;
     for (let tries = 0; tries < 12; tries++) {
       const a = start ? this.rng() * Math.PI * 2 : tr.heading + (this.rng() - 0.5) * 2.6;
       const d = near + this.rng() * (SPAWN_FAR - near);
@@ -111,10 +152,10 @@ export class Flock implements PlateClaims {
     return null;
   }
 
-  /** A wild one of a species, fluttering a little above (x, z); the caller keeps it. */
-  spawnAt(x: number, z: number, species: Species): Butterfly {
-    const b = new Butterfly(this.scene, this.bug, this.world, species, new THREE.Vector3(x, 0, z), this.seeds++, this);
-    b.pos.set(x, this.world.ground.surface(x, z) + 0.9, z);
+  /** A wild one of a species, fluttering above (x, z) or at elevated canopy `altitude` (> 0); the caller keeps it. */
+  spawnAt(x: number, z: number, species: Species, altitude = 0): Butterfly {
+    const b = new Butterfly(this.scene, this.bug, this.world, species, new THREE.Vector3(x, altitude, z), this.seeds++, this);
+    if (altitude <= 0) b.pos.set(x, this.world.ground.surface(x, z) + 0.9, z);
     this.spawned++;
     return b;
   }

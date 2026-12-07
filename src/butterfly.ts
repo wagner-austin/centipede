@@ -11,6 +11,7 @@
  * is read from that plate's pose every frame, so it moves exactly with the centipede.
  */
 import * as THREE from "three";
+import { newBarkHit } from "./bark-nearest.js";
 import { TEMPO } from "./centipede.js";
 import { BODY, PLATES, SEGMENTS } from "./dimensions.js";
 import type { Species } from "./species.js";
@@ -29,7 +30,10 @@ const FLAP_HZ = 8;
 // beside them: 6.4 of its seconds is faster than its dash, and 2.0 slower than its walk
 const MAX_SPEED = 6.4 * TEMPO;     // faster than the centipede at a dash, so a companion never falls behind
 const FLEE_SPEED = 2.0 * TEMPO;    // a startled wild one: slower than the centipede's walk, so it can be run down
-const ROAM_SPEED = 1.8;
+/** Lively cruising speed for wild butterflies roaming clearings and tree canopies. */
+export const ROAM_SPEED = 3.2;
+/** Wild butterflies in the world are larger and easier to spot; caught companions shrink to the current 1.0x size. */
+export const WILD_SCALE = 2.4, COMPANION_SCALE = 1.0;
 export const CLOSED = 1.45, BASK = 0.22;   // wing angles above level: held together over the back, spread to the sun
 const BODY_BERTH = 0.6;            // in flight a companion keeps this far from any segment's middle
 /** A butterfly keeps this far off a trunk's foot or a root's steep face, as off a boulder's side. */
@@ -76,6 +80,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3
 const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _e = new THREE.Euler(0, 0, 0, "YXZ");
 const _hit = newWallHit();
+const _bark = newBarkHit();
 
 /**
  * Slide p sideways off a trunk's foot or a root's steep face, to WALL_BERTH outside it, as off a
@@ -95,6 +100,19 @@ export function keepOffWall(trees: TreeLayout, p: THREE.Vector3): boolean {
   return true;
 }
 
+/**
+ * Push a 3D flight point outside tree bark/wood to WALL_BERTH along the nearest surface normal
+ * so elevated canopy butterflies never clip into branches or upper trunks.
+ */
+export function keepOffWood(trees: TreeLayout, p: THREE.Vector3): boolean {
+  if (!trees.insideWood(p.x, p.y, p.z, WALL_BERTH)) return false;
+  const bh = trees.woodNearest(p.x, p.y, p.z, trees.woodReach, null, _bark);
+  if (bh.gap >= WALL_BERTH) return false;
+  const push = WALL_BERTH - bh.gap;
+  p.x += bh.nx * push; p.y += bh.ny * push; p.z += bh.nz * push;
+  return true;
+}
+
 export class Butterfly {
   private readonly bug: Host;
   private readonly world: World;
@@ -105,6 +123,8 @@ export class Butterfly {
   private readonly hinges: readonly THREE.Group[];
   private readonly scene: THREE.Scene;
   wild: boolean;
+  /** Current linear visual scale: WILD_SCALE while wild in the world, easing to COMPANION_SCALE (1.0) on the centipede. */
+  scale: number;
   /** A companion let go to make room: flies away, never caught again. */
   leaving = false;
   readonly home = new THREE.Vector3();
@@ -163,9 +183,12 @@ export class Butterfly {
     this.scene = scene;
     scene.add(root);
     this.wild = home !== null;
+    this.scale = this.wild ? WILD_SCALE : COMPANION_SCALE;
+    root.scale.setScalar(this.scale);
     if (home) {
       this.home.copy(home);
-      this.pos.copy(home).add(new THREE.Vector3(0, 0.9, 0));
+      this.pos.copy(home);
+      if (home.y <= 0) this.pos.y = world.ground.surface(home.x, home.z) + 0.9;
     } else {
       const h = held(bug.segPoses[0], 0, bug.segPoses.length);
       this.pos.set(h.x + 3, h.y + 1.4, h.z + 1.5);
@@ -214,16 +237,26 @@ export class Butterfly {
 
   private taken(k: number): boolean { return this.claims.plateTaken(k, this); }
 
-  /** A new place to flutter toward: about its home when wild, about a segment of the body when a companion. */
+  /** A new place to flutter toward: about its home (floor clearing or tree canopy) when wild, about a segment when a companion. */
   private pickGoal(): void {
     const r = this.rng;
     if (this.wild) {
-      const a = r() * Math.PI * 2, d = r() * 2.4;
+      if (this.home.y > 0) {
+        const a = r() * Math.PI * 2, d = 2 + r() * 8;
+        const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
+        const floor = this.world.ground.surface(x, z) + 2;
+        this.goal.set(x, Math.max(floor, this.home.y + (r() - 0.5) * 10), z);
+        keepOffWall(this.world.ground.trees, this.goal);
+        keepOffWood(this.world.ground.trees, this.goal);
+        this.goalTimer = 1.0 + r() * 1.8;
+        return;
+      }
+      const a = r() * Math.PI * 2, d = 2 + r() * 6.5;
       const x = this.home.x + Math.cos(a) * d, z = this.home.z + Math.sin(a) * d;
       this.goal.set(x, 0, z);
       keepOffWall(this.world.ground.trees, this.goal);
-      this.goal.y = this.world.ground.surface(this.goal.x, this.goal.z) + 0.35 + r() * 0.8;
-      this.goalTimer = 0.6 + r() * 1.2;
+      this.goal.y = this.world.ground.surface(this.goal.x, this.goal.z) + 0.5 + r() * 2.2;
+      this.goalTimer = 1.0 + r() * 1.8;
       return;
     }
     this.aroundSeg = clamp(Math.round(this.aroundSeg + (r() - 0.5) * 6), 0, SEGMENTS - 1);
@@ -255,6 +288,7 @@ export class Butterfly {
   private keepClear(avoidBody: boolean, floorGap: number): void {
     const p = this.pos;
     keepOffWall(this.world.ground.trees, p);
+    keepOffWood(this.world.ground.trees, p);
     const floor = this.world.ground.surface(p.x, p.z) + floorGap;
     if (p.y < floor) { p.y = floor; this.vel.y = Math.max(this.vel.y, 0); }
     for (const r of this.world.rocks) {
@@ -349,9 +383,19 @@ export class Butterfly {
     return { flapping, wingGoal, onBody: false, resting: this.state === Flight.Rest };
   }
 
-  /** Settle a while: on the top of a nearby grass tuft if there is one, else on the soil. */
+  /** Settle a while: on nearby tree bark when tree-dwelling, else on a nearby grass tuft or the soil. */
   private chooseRest(): void {
     const r = this.rng;
+    if (this.home.y > 0) {
+      const trees = this.world.ground.trees;
+      const bh = trees.woodNearest(this.pos.x, this.pos.y, this.pos.z, trees.woodReach, null, _bark);
+      if (Number.isFinite(bh.gap)) {
+        const off = WALL_BERTH + 0.04;
+        this.restSpot.set(bh.x + bh.nx * off, bh.y + bh.ny * off, bh.z + bh.nz * off);
+        this.state = Flight.RestLand; this.landTime = 0;
+        return;
+      }
+    }
     const tuft = this.world.chunks.tuftsNear(this.home.x, this.home.z, 4)[0];
     if (tuft && r() < 0.75) {
       const a = r() * Math.PI * 2, d = r() * tuft.r * 0.6;
@@ -373,11 +417,13 @@ export class Butterfly {
     if (_a.lengthSq() < 1e-6) _a.set(1, 0, 0);
     _a.setLength(3);
     _b.copy(this.pos).add(_a);
-    _b.y = this.world.ground.surface(_b.x, _b.z) + (this.leaving ? 2 : 0.7) + 0.3 * Math.sin(this.t * 3);
+    const floorY = this.world.ground.surface(_b.x, _b.z);
+    const baseY = this.home.y > 0 ? Math.max(floorY + 2, this.home.y) : floorY;
+    _b.y = baseY + (this.leaving ? 2 : 0.7) + 0.3 * Math.sin(this.t * 3);
     this.fly(dt, _b, FLEE_SPEED, 0.8);
     this.timer -= dt;
     if (this.timer <= 0) {
-      this.home.set(this.pos.x, 0, this.pos.z);
+      this.home.set(this.pos.x, this.home.y > 0 ? this.pos.y : 0, this.pos.z);
       this.state = Flight.Roam; this.timer = 3 + this.rng() * 4; this.goalTimer = 0;
     }
   }
@@ -475,7 +521,10 @@ export class Butterfly {
     }
     for (const h of this.hinges) h.rotation.z = this.wing;
 
-    // the body: on a plate it takes the plate's attitude; at rest on the ground it sits level; in the
+    // the body: scale smoothly between larger wild world size and smaller 1.0x companion size
+    this.scale = lerp(this.scale, this.wild ? WILD_SCALE : COMPANION_SCALE, Math.min(1, dt * 3.5));
+    this.root.scale.setScalar(this.scale);
+    // on a plate it takes the plate's attitude; at rest on the ground it sits level; in the
     // air it faces where it flies, tilted nose-up, banking into turns, bobbing with each wing beat
     this.root.position.copy(this.pos);
     if (onBody) {
