@@ -15,6 +15,10 @@ import { held } from "./util.js";
 const NEAR_ROCKS = 4.5 * BUG_SCALE;    // boulders and stems this far from the body's middle can meet a leg
 /** How far inside the surface nearest a spot in the solid the line a leg reaches along for it ends. */
 export const NEAR_ENTRY = 0.05;
+/** The whisker under judges by: a point this far over the ground, or outside the wood, is under it still. */
+const UNDER = 0.006;
+/** More than the rounding of a leg's points worked along its bones, and far less than any gap. */
+const ROUNDING = 1e-9;
 
 export class Body {
   readonly trail: Trail;
@@ -215,8 +219,39 @@ export class Body {
 
   /** Whether p is under the soil, a stone, walkable bark or a nearby boulder's top (within a whisker), or in the wood. */
   under(p: THREE.Vector3): boolean {
-    if (this.ground.inside(p, 0.006)) return true;
-    return this.nearRocks.some(r => p.y < rockTopAt(r, p.x, p.z) + 0.006);
+    return this.ground.inside(p, UNDER) || this.underRock(p);
+  }
+
+  /**
+   * under, for a point no wood may be near (woodAbout answered false for a ball that holds it): under
+   * the soil, a stone or a nearby boulder's top, with the wood not asked.
+   */
+  underOffWood(p: THREE.Vector3): boolean {
+    return this.ground.underTop(p, UNDER) || this.underRock(p);
+  }
+
+  /** Whether p is under a nearby boulder's top, within under's whisker. */
+  private underRock(p: THREE.Vector3): boolean {
+    return this.nearRocks.some(r => p.y < rockTopAt(r, p.x, p.z) + UNDER);
+  }
+
+  /**
+   * Whether a tree's wood may come within `about` of p, or under's whisker more. False certifies that
+   * no point within `about` of p is in the wood or that whisker from it (TreeLayout.mayHoldWood, which
+   * answers for a ball no wider than woodReach, as woodSegmentClear asks it), so under is
+   * underOffWood for every one of them: a leg's points are asked about the wood once, round its knee,
+   * and on the open floor not again (board task 106f2db8).
+   *
+   * Args:
+   *   p (THREE.Vector3): the ball's middle.
+   *   about (number): its radius.
+   *
+   * Returns:
+   *   boolean: false only where no wood comes that near.
+   */
+  woodAbout(p: THREE.Vector3, about: number): boolean {
+    const trees = this.ground.trees, reach = about + UNDER + ROUNDING;
+    return !(reach <= trees.woodReach) || trees.mayHoldWood(p.x, p.y, p.z, reach);
   }
 
   /**

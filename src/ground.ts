@@ -38,7 +38,12 @@ export class Ground {
    * it stands on (board task 389b1076).
    */
   inside(p: THREE.Vector3, whisker: number): boolean {
-    return p.y < this.stones.surface(p.x, p.z) + whisker || this.trees.insideWood(p.x, p.y, p.z, whisker);
+    return this.underTop(p, whisker) || this.trees.insideWood(p.x, p.y, p.z, whisker);
+  }
+
+  /** Whether p is below the soil or a stone's top plus the whisker: inside, less the wood. */
+  underTop(p: THREE.Vector3, whisker: number): boolean {
+    return p.y < this.stones.surface(p.x, p.z) + whisker;
   }
 
   /**
