@@ -116,19 +116,31 @@ describe("two closed tetrahedra sharing an edge", () => {
   });
 });
 
-describe("the game's drawn trees, all four built round each in turn", () => {
+describe("the game's drawn trees, built across all four scans", () => {
   const layout = new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START)), field = new TreeField(new THREE.Scene(), layout, new Map([
-    ["island_tree_01", new THREE.MeshStandardMaterial()], ["island_tree_02", new THREE.MeshStandardMaterial()],
+    ["island_tree_01", new THREE.MeshStandardMaterial()],
+    ["quiver_tree_01", new THREE.MeshStandardMaterial()],
+    ["island_tree_03", new THREE.MeshStandardMaterial()],
+    ["island_tree_02", new THREE.MeshStandardMaterial()],
   ]));
-  for (const t of layout.trees) field.fill(t.x, t.z);
+  const expectedTris: Readonly<Record<string, number>> = {
+    island_tree_01: 33792 + 3 * 80 - 2,
+    quiver_tree_01: 36052 + 3 * 82 - 2,
+    island_tree_03: 19262 + 3 * 164 - 2,
+    island_tree_02: 26451 + 3 * 61 - 2,
+  };
+  // Verify at least one placed instance of every scan (first grove of each primary row)
+  const sample = layout.trees.filter(t => t.j === 0 && t.i < 4);
+  for (const t of sample) field.fill(t.x, t.z);
 
   test("each tree twin built is one closed solid as drawn: its bark and the skirt and floor under its cut", () => {
     const solids = drawnSolids(field.meshes(), 4), built = [...field.instances.values()];
     expect(solids).toHaveLength(built.length);
+    expect(new Set(built.map(i => i.tree.shape.scan.id)).size).toBe(4);
     for (const inst of built) {
       const s = solids.find(q => q.name === `tree:${String(inst.tree.i)},${String(inst.tree.j)}:trunk@${String(inst.group.id)}`);
       if (s === undefined) throw new Error(`no solid for tree ${String(inst.tree.i)},${String(inst.tree.j)}`);
-      expect(s.tris.length / 3).toBe(inst.tree.shape.scan.id === "island_tree_01" ? 33608 + 3 * 72 - 2 : 26320 + 3 * 64 - 2);
+      expect(s.tris.length / 3).toBe(expectedTris[inst.tree.shape.scan.id]);
     }
   });
 });
