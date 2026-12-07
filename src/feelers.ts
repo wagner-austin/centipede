@@ -145,8 +145,9 @@ export function turnClear(ground: StoneField, rocks: readonly Obstacle[], p: THR
 
 const _t = new THREE.Vector3(), _best = new THREE.Vector3();
 
+/** The rocks within NEAR of (x, z); one that far off along x alone is no nearer, and is passed without its distance. */
 const nearRocks = (rocks: readonly Obstacle[], x: number, z: number): Obstacle[] =>
-  rocks.filter(r => Math.hypot(r.x - x, r.z - z) - r.r < NEAR);
+  rocks.filter(r => Math.abs(r.x - x) - r.r < NEAR && Math.hypot(r.x - x, r.z - z) - r.r < NEAR);
 
 /** What is shown each chain at its socket: the chain, its side's index (0 left) and the socket, which it may move. */
 interface AtSocket { (chain: Chain, sIdx: number, socket: THREE.Vector3): void }

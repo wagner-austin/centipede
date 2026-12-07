@@ -88,6 +88,8 @@ export class Body {
     const mid = this.seg(Math.floor(SEGMENTS / 2));
     this.nearRocks.length = 0;
     for (const r of this.rocks) {
+      // one this far off along x alone is no nearer, and is passed without its distance
+      if (Math.abs(r.x - mid.x) - r.r >= NEAR_ROCKS) continue;
       if (Math.hypot(r.x - mid.x, r.z - mid.z) - r.r >= NEAR_ROCKS) continue;
       if (mid.y - (r.y + held(r.env[0], 0, r.env.length)) >= NEAR_ROCKS) continue;
       this.nearRocks.push(r);
