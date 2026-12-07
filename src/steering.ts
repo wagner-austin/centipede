@@ -13,8 +13,8 @@ import * as THREE from "three";
 import { BUG_SCALE, LEG_SPAN } from "./dimensions.js";
 import { PROPULSION_MOST } from "./gait.js";
 import type { Obstacle } from "./rocks.js";
-import { FLOOR_UP, isClimbSurface } from "./surface.js";
-import type { PathPoint, Point2, Point3 } from "./trail.js";
+import { FLOOR_UP, isClimbSurface, type SurfacePoint } from "./surface.js";
+import type { Point2, Point3 } from "./trail.js";
 import type { TreeLayout } from "./tree-layout.js";
 import { newWallHit } from "./tree-shape.js";
 import { clamp } from "./overlay/CursorState.js";
@@ -94,10 +94,10 @@ export const WALL_PASSES = 64;
  * Where the head is, its way out there, and its forward along the surface (the trail's), and where the
  * body rides over it (Trail.overHead), whose movement is the body's travel.
  */
-export interface Footing { readonly head: PathPoint; readonly fwd: THREE.Vector3; overHead(out: THREE.Vector3): THREE.Vector3 }
+export interface Footing { readonly head: SurfacePoint; readonly fwd: THREE.Vector3; overHead(out: THREE.Vector3): THREE.Vector3 }
 
-/** Whether a point of the path is on bark or boulder rock too steep to stand on: climbed, not walked. */
-export const climbing = (p: PathPoint): boolean => isClimbSurface(p.kind) && p.ny < FLOOR_UP;
+/** Whether a point of the path is on bark, boulder rock, or a canopy leaf too steep to stand on: climbed, not walked. */
+export const climbing = (p: SurfacePoint): boolean => isClimbSurface(p.kind) && p.ny < FLOOR_UP;
 
 /** What the autopilot or the player is doing. */
 export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }

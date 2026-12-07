@@ -17,6 +17,7 @@ import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
 import { TERRAIN_GLSL } from "./terrain.js";
 import { barkSet } from "./tree-bark.js";
 import { TreeField } from "./tree-field.js";
+import { LeafField, leafMaterial } from "./tree-leaves.js";
 import { SCANS, TreeLayout, placeTrees } from "./tree-layout.js";
 import { seededRandom } from "./world/random.js";
 
@@ -223,7 +224,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.add(soilMesh);
 
   const rocks: Obstacle[] = [];
-  const ground = new Ground(layout);
+  const leaves = new LeafField(layout.trees);
+  const ground = new Ground(layout, leaves);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const bark = barkSet(SCANS.map(s => s.id), assets, anisotropy, soilTex);
@@ -231,7 +233,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
     ...bark.materials.entries(),
     ...boulderMaterials(anisotropy, bumpTex).entries(),
   ]);
-  const trees = new TreeField(scene, layout, materials);
+  const trees = new TreeField(scene, layout, materials, leaves, leafMaterial(anisotropy));
 
   return {
     sun, rocks, chunks, trees, ground, barkLoaded: bark.loaded,

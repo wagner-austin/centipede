@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { AntennalSensing } from "./antenna-sensing.js";
 import { Body } from "./body.js";
-import { BODY, BODY_H, BUG_SCALE, SEGMENTS, legScale, segS, segWidth } from "./dimensions.js";
+import { BODY, BODY_H, BUG_SCALE, SEGMENTS, WALKING, legScale, segS, segWidth } from "./dimensions.js";
 import { FEELER_STEP, type FeelerFrame, type Feelers } from "./feeler-motion.js";
 import { ANTENNA_POINTS, settleFeelers, stepFeelers, writeAntennae, writeUltimate } from "./feelers.js";
 import { Gait, duty, stride } from "./gait.js";
@@ -47,6 +47,7 @@ const ELEVATED_BOULDER = 1;
 const BARK_RESCUE_PROPULSION = 0.15;
 /** Whether the head steers in 3D surface mode: steep climbed rock/bark, or flat elevated tops well above ground obstacles. */
 const onTreeBark = (p: PathPoint): boolean => climbing(p)
+  || p.kind === SurfaceKind.Leaf
   || (p.kind === SurfaceKind.Bark && p.y > terrainHeight(p.x, p.z) + ELEVATED_BARK)
   || (p.kind === SurfaceKind.Boulder && p.y > terrainHeight(p.x, p.z) + ELEVATED_BOULDER);
 
@@ -119,6 +120,7 @@ export class Centipede {
     this.phi = 0;
     this.scan = 0;
     this.lastStone = null;
+    this.body.ground.leaves.reset();
     this.body.trail.place({ x: start.x, y: this.body.ground.body(start.x, start.z), z: start.z }, start.heading);
     this.body.refreshPoses();
     this.body.findNearRocks();
@@ -259,6 +261,21 @@ export class Centipede {
     this.body.findNearRocks();
 
     this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats, deferArc);
+    const leaves = this.body.ground.leaves;
+    if (leaves.leaves.length > 0) {
+      const legWeight = 0.85 / (WALKING * 2);
+      for (const leg of this.gait.legs) {
+        if (leg.step.kind === "planted" && leg.contact.leaf !== null) {
+          leaves.addLoad(leg.contact.leaf, legWeight, leg.contact.leafU);
+        }
+      }
+      if (tr.head.leaf !== null) leaves.addLoad(tr.head.leaf, 0.15, tr.head.leafU);
+      if (leaves.step(dt / TEMPO)) {
+        this.gait.carryLeaves();
+        if (tr.carryLeaves()) this.body.refreshPoses();
+        leaves.clearMoved();
+      }
+    }
     this.updateHead(dt, v);
   }
 

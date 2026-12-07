@@ -35,6 +35,7 @@ import type { PlacedTree } from "./tree-layout.js";
 import { newBarkHit } from "./bark-nearest.js";
 import { FieldAtFoot } from "./bark-seam.js";
 import { newWoodEntry, withinHalfWorld, woodEntry } from "./bark-cast.js";
+import { newLeafCastHit, newLeafHit, type TreeLeaf } from "./tree-leaves.js";
 import { ROOT_SLOPE_MAX } from "./tree-shape.js";
 
 /**
@@ -54,10 +55,13 @@ export enum SurfaceKind {
   Bark = "bark",
   /** A climbable boulder's rock face, from its mesh, or its ground seam. */
   Boulder = "boulder",
+  /** A dynamic canopy leaf growing from a tree branch, carried in leaf-local (u, v). */
+  Leaf = "leaf",
 }
 
-/** Whether a surface kind is a 3D mesh climbable solid (tree bark or large boulder). */
-export const isClimbSurface = (kind: SurfaceKind): boolean => kind === SurfaceKind.Bark || kind === SurfaceKind.Boulder;
+/** Whether a surface kind is a 3D climbable surface (tree bark, large boulder, or canopy leaf). */
+export const isClimbSurface = (kind: SurfaceKind): boolean =>
+  kind === SurfaceKind.Bark || kind === SurfaceKind.Boulder || kind === SurfaceKind.Leaf;
 
 /** SurfaceKind owned by a placed 3D solid (boulder scan vs tree bark scan). */
 export const climbKind = (tree: PlacedTree | null): SurfaceKind =>
@@ -77,10 +81,18 @@ export interface SurfacePoint {
 export interface SurfaceHit extends SurfacePoint {
   /** The distance from the point to (x, y, z), negative where the point is inside the solid. */
   gap: number;
+  /** The canopy leaf and leaf-local coordinates, for kind Leaf; null and 0/0/1 otherwise. */
+  leaf: TreeLeaf | null;
+  leafU: number;
+  leafV: number;
+  leafSide: number;
 }
 
 /** A SurfaceHit with nothing found yet. */
-export const newSurfaceHit = (): SurfaceHit => ({ gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, kind: SurfaceKind.Soil });
+export const newSurfaceHit = (): SurfaceHit => ({
+  gap: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, kind: SurfaceKind.Soil,
+  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+});
 
 /**
  * What a foot stands on, or comes down on: the unit way out of the solid there, what it is, and which
@@ -93,18 +105,27 @@ export interface Contact {
   kind: SurfaceKind;
   /** The stone, for a contact of kind Stone; null otherwise. */
   stone: Stone | null;
-  /** The tree and the triangle of its mesh, for a contact of kind Bark; null and -1 otherwise. */
+  /** The tree and the triangle of its mesh, for a contact of kind Bark or Boulder; null and -1 otherwise. */
   tree: PlacedTree | null;
   tri: number;
+  /** The canopy leaf and leaf-local coordinates, for a contact of kind Leaf; null and 0/0/1 otherwise. */
+  leaf: TreeLeaf | null;
+  leafU: number;
+  leafV: number;
+  leafSide: number;
 }
 
 /** A contact on level soil, as a foot is before it is first set down. */
-export const newContact = (): Contact => ({ nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil, stone: null, tree: null, tri: -1 });
+export const newContact = (): Contact => ({
+  nx: 0, ny: 1, nz: 0, kind: SurfaceKind.Soil, stone: null, tree: null, tri: -1,
+  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
+});
 
 /** Copy a contact (or a cast's entry, which is one) into out, and return out. */
 export function holdContact(from: Contact, out: Contact): Contact {
   out.nx = from.nx; out.ny = from.ny; out.nz = from.nz;
   out.kind = from.kind; out.stone = from.stone; out.tree = from.tree; out.tri = from.tri;
+  out.leaf = from.leaf; out.leafU = from.leafU; out.leafV = from.leafV; out.leafSide = from.leafSide;
   return out;
 }
 
@@ -124,6 +145,7 @@ export interface CastHit extends SurfacePoint, Contact {
 /** A CastHit with nothing found yet. */
 export const newCastHit = (): CastHit => ({
   t: Infinity, x: NaN, y: NaN, z: NaN, nx: NaN, ny: NaN, nz: NaN, kind: SurfaceKind.Soil, stone: null, tree: null, tri: -1,
+  leaf: null, leafU: 0, leafV: 0, leafSide: 1,
   soilSteps: 0, woodCubes: 0, woodTested: 0,
 });
 
@@ -168,6 +190,8 @@ export class Surface {
   private readonly search: FieldNearest<Stone>;
   private readonly stoneHit = newStoneHit();
   private readonly wood = newWoodEntry();
+  private readonly leafHit = newLeafHit();
+  private readonly leafCast = newLeafCastHit();
   private readonly at = new THREE.Vector3();
 
   /**
@@ -235,7 +259,17 @@ export class Surface {
     const s = near ? this.fieldNearest(x, y, z, this.soil) : this.soil;
     const soil = near && this.ground.trees.woodGap(s.x, s.y, s.z) >= 0 ? Math.abs(s.gap) : Infinity;
     const inside = up < 0 || this.ground.trees.woodGap(x, y, z) < 0;
-    if (soil <= bark && soil !== Infinity) {
+    const solid = Math.min(soil, bark);
+    const leafReach = Math.min(reach, solid);
+    const lf = !inside && this.ground.leaves.mayHoldLeaf(x, y, z, leafReach)
+      ? this.ground.leaves.nearest(x, y, z, leafReach, this.leafHit)
+      : null;
+    out.leaf = null; out.leafU = 0; out.leafV = 0; out.leafSide = 1;
+    if (lf !== null && lf.leaf !== null && lf.gap < solid) {
+      out.x = lf.x; out.y = lf.y; out.z = lf.z; out.nx = lf.nx; out.ny = lf.ny; out.nz = lf.nz;
+      out.kind = SurfaceKind.Leaf;
+      out.leaf = lf.leaf; out.leafU = lf.leafU; out.leafV = lf.leafV; out.leafSide = lf.leafSide;
+    } else if (soil <= bark && soil !== Infinity) {
       out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = SurfaceKind.Soil;
     } else if (bark !== Infinity) {
       out.x = b.x; out.y = b.y; out.z = b.z; out.kind = climbKind(b.tree);
@@ -321,7 +355,12 @@ export class Surface {
     } else woodEntry(trees, ray, woodFar, wood);
     // the fastest the ray can close on the soil, for each unit of t: rising or level clear of it, never
     const plan = Math.hypot(d.x, d.z), closing = TERRAIN_SLOPE * plan - d.y, bend = TERRAIN_BEND * plan * plan;
-    const bound = Math.min(stone.t, wood.t, far);
+    const solidBound = Math.min(stone.t, wood.t, far);
+    const lf = this.ground.leaves.mayHoldLeaf(o.x, o.y, o.z, d.length() * solidBound)
+      ? this.ground.leaves.cast(ray, solidBound, this.leafCast)
+      : null;
+    const leafT = lf !== null ? lf.t : Infinity;
+    const bound = Math.min(solidBound, leafT);
     let soil = closing > 0 ? 0 : Infinity, soilAt = Infinity, steps = 0;
     while (soil <= bound) {
       if (steps++ === CAST_STEPS) throw this.unconverged(ray);
@@ -330,11 +369,12 @@ export class Surface {
       soil += step;
     }
     out.soilSteps = steps; out.woodCubes = wood.cubes; out.woodTested = wood.tested;
-    out.t = Math.min(soilAt, stone.t, wood.t);
+    out.t = Math.min(soilAt, stone.t, wood.t, leafT);
     if (!Number.isFinite(out.t)) return null;
     ray.at(out.t, this.at);
     out.x = this.at.x; out.y = this.at.y; out.z = this.at.z;
     out.stone = null; out.tree = null; out.tri = -1;
+    out.leaf = null; out.leafU = 0; out.leafV = 0; out.leafSide = 1;
     if (out.t === soilAt) {
       // on the soil itself: the trace stopped within CAST_TOLERANCE over it, and its height is the soil's own
       out.y = terrainHeight(out.x, out.z);
@@ -344,11 +384,16 @@ export class Surface {
       out.nx = stone.nx; out.ny = stone.ny; out.nz = stone.nz;
       out.kind = SurfaceKind.Stone;
       out.stone = stone.stone;
-    } else {
+    } else if (out.t === wood.t) {
       // the face's own normal: on the bark or boulder the way out has nothing else to be read from
       out.nx = wood.fx; out.ny = wood.fy; out.nz = wood.fz;
       out.kind = climbKind(wood.tree);
       out.tree = wood.tree; out.tri = wood.tri;
+    } else {
+      out.nx = this.leafCast.nx; out.ny = this.leafCast.ny; out.nz = this.leafCast.nz;
+      out.kind = SurfaceKind.Leaf;
+      out.leaf = this.leafCast.leaf; out.leafU = this.leafCast.leafU;
+      out.leafV = this.leafCast.leafV; out.leafSide = this.leafCast.leafSide;
     }
     return out;
   }
