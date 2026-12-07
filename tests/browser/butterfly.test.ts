@@ -269,6 +269,14 @@ describe("wild rarity, scale transition, tree habitat and 2-3 companion cap", ()
     }
     expect(deferred).toBe(true);
 
+    // A hopping companion claims its destination plate so flockmates do not land on it mid-hop
+    startComp.state = Flight.Perch;
+    startComp.plate = 5;
+    startComp.timer = 0;
+    startComp.update(DT);
+    expect(startComp.state).toBe(Flight.Hop);
+    expect([4, 6]).toContain(startComp.claimedPlate());
+
     // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
     floorWild.release();
     g.flock.companions.pop();
