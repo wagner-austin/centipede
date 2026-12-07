@@ -130,8 +130,13 @@ export class BarkOracle {
         if (cuts.length === 2) new THREE.Line3(q.clone(), held(cuts[1], 1, cuts.length)).closestPointToPoint(p, true, q);
       }
       const distance = q.distanceTo(p), previous = best.get(tri.solid);
-      if (distance > reach || (previous && previous.distance <= distance)) continue;
-      best.set(tri.solid, { solid: tri.solid, distance, signed: q.subVectors(p, q).dot(tri.n), tri });
+      if (distance > reach) continue;
+      const signed = q.subVectors(p, q).dot(tri.n);
+      // At a shared vertex/edge where multiple triangles tie at the exact minimum distance, pick the
+      // face the point faces most squarely (largest |signed|), matching src/bark-nearest.ts so an
+      // outside point past a convex edge does not read a grazing adjacent face's negative side.
+      if (previous && (previous.distance < distance || (previous.distance === distance && Math.abs(previous.signed) >= Math.abs(signed)))) continue;
+      best.set(tri.solid, { solid: tri.solid, distance, signed, tri });
     }
     return [...best.values()];
   }
