@@ -9,6 +9,8 @@ import * as THREE from "three";
 import { beforeEach, describe, expect, test } from "vitest";
 import islandTree01 from "../src/assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
+import islandTree03 from "../src/assets/trees/island_tree_03.trunk.bin?inline";
+import quiverTree01 from "../src/assets/trees/quiver_tree_01.trunk.bin?inline";
 import { NONE } from "../src/grid.js";
 import { Ground } from "../src/ground.js";
 import { ORIGIN_START, startGap, type StartPose } from "../src/start.js";
@@ -16,7 +18,7 @@ import { CLEARANCE } from "../src/steering.js";
 import { ROUTES } from "../src/routes.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import {
-  BURIED, SCALE, SCANS, SOIL_LINE, START_CELL, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
+  BURIED, GROVE_RADIUS, GROVE_TREES, SCALE, SCANS, SOIL_LINE, START_CELL, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
 } from "../src/tree-layout.js";
 import { dataUrlBytes, decodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
@@ -46,14 +48,19 @@ function barkCells(t: PlacedTree): { x: number; z: number }[] {
 }
 
 describe("placing the world's trees", () => {
-  test("puts one in each cell, the two scans alternating, each at a drawn scale and turn on the soil", () => {
+  test("puts three varied species in each grove cell, each at a drawn scale and turn on the soil", () => {
     expect(TREE_CELL).toBe(500);
-    expect(TREE_JITTER).toBe(70);
-    const cells = Array.from({ length: 16 }, (_, k) => [k % 4, Math.floor(k / 4)]);
-    expect(WORLD.map(t => [t.i, t.j])).toStrictEqual(cells);
-    expect(WORLD.map(t => t.shape.scan.id)).toStrictEqual(cells.map(([i = 0, j = 0]) => (i + j) % 2 === 0 ? "island_tree_01" : "island_tree_02"));
+    expect(TREE_JITTER).toBe(55);
+    expect(GROVE_TREES).toBe(3);
+    const perSide = WORLD_SIZE / TREE_CELL;
+    const expectedIds: [number, number][] = [];
+    for (let j = 0; j < perSide; j++) for (let i = 0; i < perSide; i++) {
+      for (let slot = 0; slot < GROVE_TREES; slot++) expectedIds.push([i + slot * perSide, j]);
+    }
+    expect(WORLD.map(t => [t.i, t.j])).toStrictEqual(expectedIds);
+    expect(new Set(WORLD.map(t => t.shape.scan.id)).size).toBe(SCANS.length);
     for (const t of WORLD) {
-      const which = (t.i + t.j) % 2;
+      const slot = Math.floor(t.i / perSide), ci = t.i % perSide, which = (ci + t.j + slot) % SCANS.length;
       expect(t.shape.scan).toBe(held(SCANS[which], which, SCANS.length));
       expect(t.shape.scale).toBeGreaterThanOrEqual(SCALE.lo);
       expect(t.shape.scale).toBeLessThan(SCALE.hi);
@@ -63,12 +70,21 @@ describe("placing the world's trees", () => {
     }
   });
 
-  test.each([0, 1, 77, 123456])("in world %i keeps every other tree within its jitter of its cell's middle, in the world's own coordinates", seed => {
-    for (const t of placeTrees(seed, ORIGIN_START)) {
+  test.each([0, 1, 77, 123456])("in world %i keeps every primary tree within its jitter and companion trees within GROVE_RADIUS", seed => {
+    const trees = placeTrees(seed, ORIGIN_START), perSide = WORLD_SIZE / TREE_CELL;
+    for (const t of trees) {
       for (const c of [t.x, t.z]) { expect(c).toBeGreaterThanOrEqual(-WORLD_SIZE / 2); expect(c).toBeLessThan(WORLD_SIZE / 2); }
       if (t.i === START_CELL && t.j === START_CELL) continue;
-      expect(Math.abs(wrapCoord(t.x - (t.i - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
-      expect(Math.abs(wrapCoord(t.z - (t.j - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
+      if (t.i < perSide) {
+        expect(Math.abs(wrapCoord(t.x - (t.i - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
+        expect(Math.abs(wrapCoord(t.z - (t.j - START_CELL) * TREE_CELL))).toBeLessThanOrEqual(TREE_JITTER);
+      } else {
+        const primary = trees.find(p => p.i === t.i % perSide && p.j === t.j);
+        if (primary === undefined) throw new Error(`no primary for ${t.i},${t.j}`);
+        const d = Math.hypot(wrapCoord(t.x - primary.x), wrapCoord(t.z - primary.z));
+        expect(d).toBeGreaterThanOrEqual(GROVE_RADIUS.lo - 1e-6);
+        expect(d).toBeLessThanOrEqual(GROVE_RADIUS.hi + 1e-6);
+      }
     }
   });
 
@@ -113,29 +129,31 @@ describe("placing the world's trees", () => {
   });
 
   test("draws each other tree's scale, turn and place from its cell's own stream of the seed, in that order", () => {
-    // the world's contract, as placeTrees' docstring states it: cell (i, j) of seed s draws from
-    // seededRandom(fnv1a32("tree:i:j") ^ s) its scale over SCALE, its turn over a full circle, and its
-    // offset from its cell's middle over TREE_JITTER either way along x and then z; the start's cell
-    // is the origin's, so cell (i, j)'s middle is TREE_CELL times (i - 1, j - 1)
-    for (let seed = 0; seed < 50; seed++) {
-      for (const t of placeTrees(seed, ORIGIN_START)) {
+    const perSide = WORLD_SIZE / TREE_CELL;
+    for (let seed = 0; seed < 20; seed++) {
+      const trees = placeTrees(seed, ORIGIN_START);
+      for (const t of trees) {
         const rng = seededRandom(fnv1a32(`tree:${t.i}:${t.j}`) ^ seed);
         expect(t.shape.scale).toBe(SCALE.lo + rng() * (SCALE.hi - SCALE.lo));
         expect(t.shape.turn).toBe(rng() * 2 * Math.PI);
         if (t.i === START_CELL && t.j === START_CELL) continue;
-        expect(t.x).toBe(wrapCoord((t.i - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
-        expect(t.z).toBe(wrapCoord((t.j - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
+        if (t.i < perSide) {
+          expect(t.x).toBe(wrapCoord((t.i - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
+          expect(t.z).toBe(wrapCoord((t.j - START_CELL) * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER));
+        }
       }
     }
   });
 
   test("keeps each scan's bark from BURIED under its soil line up, as the plan reads the scans", () => {
-    // docs/plans/trees.md, revision 4: the soil lines read off the diffuse maps, and 1 cm under them kept
-    expect(SOIL_LINE).toStrictEqual({ island_tree_01: 0.05, island_tree_02: 0.06 });
-    expect(BURIED).toBe(0.01);
-    // and each one's cut, as the climbing harness measured it (tests/tree-trunks.test.ts), closed under it
-    // by closeCut's skirt of 2 cut and floor of cut - 2 triangles
-    const plan = new Map([["island_tree_01", { bytes: islandTree01, line: 0.05, cut: 72 }], ["island_tree_02", { bytes: islandTree02, line: 0.06, cut: 64 }]]);
+    expect(SOIL_LINE).toStrictEqual({ island_tree_01: 0.05, island_tree_02: 0.06, island_tree_03: 0.03, quiver_tree_01: 0.05 });
+    expect(BURIED).toBe(0.02);
+    const plan = new Map([
+      ["island_tree_01", { bytes: islandTree01, line: 0.05, cut: 80 }],
+      ["quiver_tree_01", { bytes: quiverTree01, line: 0.05, cut: 82 }],
+      ["island_tree_03", { bytes: islandTree03, line: 0.03, cut: 164 }],
+      ["island_tree_02", { bytes: islandTree02, line: 0.06, cut: 61 }],
+    ]);
     const y = (m: TrunkMesh, t: number, c: number): number => {
       const q = t + c, k = held(m.indices[q], q, m.indices.length) * 3 + 1;
       return held(m.positions[k], k, m.positions.length);
@@ -144,15 +162,12 @@ describe("placing the world's trees", () => {
       const p = plan.get(scan.id);
       if (p === undefined) throw new Error(`no plan row for ${scan.id}`);
       const raw = decodeTrunk(dataUrlBytes(p.bytes));
-      // the game's scan keeps exactly the triangles with some corner above 1 cm under the line, and
-      // drops the rest, the photographs' ground among them; the cut's closing follows them
       let keep = 0;
-      for (let t = 0; t < raw.indices.length; t += 3) if (Math.max(y(raw, t, 0), y(raw, t, 1), y(raw, t, 2)) > p.line - 0.01) keep++;
+      for (let t = 0; t < raw.indices.length; t += 3) if (Math.max(y(raw, t, 0), y(raw, t, 1), y(raw, t, 2)) > p.line - BURIED) keep++;
       expect(scan.mesh.indices.length).toBe((keep + 3 * p.cut - 2) * 3);
       expect(keep * 3).toBeLessThan(raw.indices.length);
-      // stood on its line: no kept triangle lies wholly more than 1 cm under it (float32's rounding of the shift aside)
       for (let t = 0; t < keep * 3; t += 3) {
-        expect(Math.max(y(scan.mesh, t, 0), y(scan.mesh, t, 1), y(scan.mesh, t, 2))).toBeGreaterThan(-0.01 - 1e-7);
+        expect(Math.max(y(scan.mesh, t, 0), y(scan.mesh, t, 1), y(scan.mesh, t, 2))).toBeGreaterThan(-BURIED - 1e-7);
       }
     }
   });

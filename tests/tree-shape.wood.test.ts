@@ -134,7 +134,7 @@ describe("a scan's wood cells", () => {
   });
 
   test("take in every cell each low triangle of a shipped scan meets in plan", () => {
-    expect(SCANS.map(m => m.id)).toStrictEqual(["island_tree_01", "island_tree_02"]);
+    expect(SCANS.map(m => m.id)).toStrictEqual(["island_tree_01", "quiver_tree_01", "island_tree_03", "island_tree_02"]);
     for (const m of SCANS) {
       let low = 0, met = 0;
       for (let t = 0; t < m.corners.length / 9; t++) {

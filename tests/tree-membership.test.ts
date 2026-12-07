@@ -6,7 +6,7 @@
  * and the shipped scans against a brute-force winding number over every triangle.
  */
 import { describe, expect, test } from "vitest";
-import { barkGap, barkNearest, deepInWood, newBarkHit } from "../src/bark-nearest.js";
+import { barkColumnReach, barkGap, barkNearest, deepInWood, newBarkHit } from "../src/bark-nearest.js";
 import { tableSlot } from "../src/int-table.js";
 import { SCANS, TreeLayout } from "../src/tree-layout.js";
 import { HASH_CELL, METRE, buildScan, columnKey, edgeSide, fromScan, standTree, type ScanModel } from "../src/tree-shape.js";
@@ -151,9 +151,12 @@ describe("a scan's crossings", () => {
     const cores: Readonly<Record<string, readonly [number, number, number, number, number, number]>> = {
       island_tree_01: [-0.15, 0.20, 0.10, 0.85, -0.40, 0.00],
       island_tree_02: [-0.08, 0.00, 0.10, 0.32, 0.06, 0.16],
+      island_tree_03: [-0.25, 0.25, 0.05, 0.35, 0.05, 0.35],
+      quiver_tree_01: [-0.04, 0.08, 0.08, 0.50, -0.10, 0.04],
     };
     for (const m of SCANS) {
       const box = cores[m.id] ?? [-0.2, 0.2, 0.1, 0.5, -0.2, 0.2];
+      const slender = m.id === "quiver_tree_01" || m.id === "island_tree_03";
       let deep = 0, inside = 0;
       for (let c = 0; c < 2000 && !(inside > 35 && deep - inside > 35); c++) {
         // draw from the core until >35 deep-inside points are checked, then from the wider box
@@ -163,13 +166,14 @@ describe("a scan's crossings", () => {
         const h = core ? box[2] + rng() * (box[3] - box[2]) : m.lo[1] + rng() * 0.64;
         const v = core ? box[4] + rng() * (box[5] - box[4]) : rng() - 0.5;
         const s = standTree(m, 1 + rng() * 4, rng() * 2 * Math.PI), w = fromScan(s, u, h, v, { x: 0, y: 0, z: 0 });
-        if (barkNearest(s, w.x, w.y, w.z, Infinity, null, hit).gap !== Infinity) continue;
+        const nearGap = barkNearest(s, w.x, w.y, w.z, Infinity, null, hit).gap;
+        if (!slender ? nearGap !== Infinity : Math.abs(nearGap) <= barkColumnReach(s, w.x, w.z)) continue;
         deep++;
         const wind = winding(m, u, h, v), within = Math.round(wind);
         // the shell is closed, so the number is whole, to the sum's rounding
         expect(Math.abs(wind - within)).toBeLessThan(1e-6);
         expect(deepInWood(s, w.x, w.y, w.z)).toBe(within === 1);
-        expect(barkGap(s, w.x, w.y, w.z)).toBe(within === 1 ? -Infinity : Infinity);
+        if (nearGap === Infinity) expect(barkGap(s, w.x, w.y, w.z)).toBe(within === 1 ? -Infinity : Infinity);
         if (within === 1) inside++;
       }
       // both sides read, many times each

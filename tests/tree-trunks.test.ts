@@ -11,6 +11,8 @@
 import { describe, expect, test } from "vitest";
 import islandTree01 from "../src/assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
+import islandTree03 from "../src/assets/trees/island_tree_03.trunk.bin?inline";
+import quiverTree01 from "../src/assets/trees/quiver_tree_01.trunk.bin?inline";
 import { ORIGIN_START } from "../src/start.js";
 import { BURIED, SCANS, SOIL_LINE, TreeLayout, placeTrees } from "../src/tree-layout.js";
 import { WORLD_SEED } from "../src/world.js";
@@ -20,8 +22,10 @@ import { crossings } from "../scripts/trunk-repair.js";
 import { SOIL_LOW } from "./terrain-hand.js";
 
 const SHIPPED = [
-  { id: "island_tree_01", bin: islandTree01, soil: SOIL_LINE.island_tree_01, triangles: 33608, cut: 72 },
-  { id: "island_tree_02", bin: islandTree02, soil: SOIL_LINE.island_tree_02, triangles: 26322 - 2, cut: 64 },
+  { id: "island_tree_01", bin: islandTree01, soil: SOIL_LINE.island_tree_01, triangles: 33792, cut: 80 },
+  { id: "quiver_tree_01", bin: quiverTree01, soil: SOIL_LINE.quiver_tree_01, triangles: 36052, cut: 82 },
+  { id: "island_tree_03", bin: islandTree03, soil: SOIL_LINE.island_tree_03, triangles: 19262, cut: 164 },
+  { id: "island_tree_02", bin: islandTree02, soil: SOIL_LINE.island_tree_02, triangles: 26451, cut: 61 },
 ] as const;
 
 /** How many triangles there are, the most times an edge is walked one way, the edges none walks back, and the pairs that cross. */
@@ -65,7 +69,7 @@ describe("the closed cuts of the world's trees", () => {
   test("stand wholly under the lowest the drawn soil can be, so nothing of them is ever seen", () => {
     // a skirt or floor triangle is no higher than its highest corner, and the soil never under SOIL_LOW
     const layout = new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
-    expect(layout.trees).toHaveLength(16);
+    expect(layout.trees).toHaveLength(48);
     for (const t of layout.trees) {
       const scan = t.shape.scan, scanIndex = SCANS.indexOf(scan);
       const s = held(SHIPPED[scanIndex], scanIndex, SHIPPED.length);
