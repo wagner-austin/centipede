@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { ANTENNA_ARTICLES, PLATES, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
+import { ANTENNA_ARTICLES, PLATES, ULTIMATE_ARTICLES, WALKING } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
 import { SurfaceKind } from "../../src/surface.js";
 import { WORLD_HALF, WORLD_SIZE } from "../../src/terrain.js";
@@ -102,7 +102,7 @@ describe("the world wrapping round", () => {
 
     expect(g.wraps).toBe(1);
     expect(g.bug.stats.frames).toBe(framesBefore + 1);
-    expect(g.bug.stats.legFrames).toBe(legFramesBefore + 1);
+    expect(g.bug.stats.legFrames).toBe(legFramesBefore + WALKING * 2);
 
     const matA = new THREE.Matrix4(), matB = new THREE.Matrix4();
     const posA = new THREE.Vector3(), posB = new THREE.Vector3();
