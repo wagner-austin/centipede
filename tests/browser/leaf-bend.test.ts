@@ -112,7 +112,7 @@ describe("canopy leaves bend under the centipede in a real Game (2fa1ca90)", () 
     g.render(1 / 60);
 
     // 1. Near-stem placement vs near-tip placement: tip bends strictly more than stem
-    placeOnLeaf(g, leaf, leaf.length * 0.52);
+    placeOnLeaf(g, leaf, leaf.length * 0.58);
     for (let i = 0; i < 30; i++) g.tick(1 / 60);
     const stemSettled = leaf.angle;
     expect(stemSettled).toBeGreaterThan(0.02);
