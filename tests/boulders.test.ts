@@ -83,8 +83,13 @@ describe("climbable boulder scans and placement", () => {
     expect(nearOpen.filter(b => Math.hypot(wrapCoord(b.x - open.x), wrapCoord(b.z - open.z)) < 100).length).toBe(0);
     const crossing = ROUTES.get("crossing");
     if (crossing === undefined) throw new Error("missing crossing route");
-    const nearCrossing = placeBoulders(0, crossing, trees);
-    expect(nearCrossing.length).toBeGreaterThan(0);
+    // Place start so START_BOULDERS[0] (angle -0.95, dist 38) lands directly on crossing route
+    const hitsCrossing = placeBoulders(0, {
+      x: crossing.x - Math.sin(-0.95) * 38,
+      z: crossing.z - Math.cos(-0.95) * 38,
+      heading: 0,
+    }, []);
+    expect(hitsCrossing.some(b => Math.hypot(wrapCoord(b.x - crossing.x), wrapCoord(b.z - crossing.z)) < 5)).toBe(false);
     const otherPrimary = trees.find(t => t.i < 4 && !(t.i === 2 && t.j === 2));
     if (otherPrimary === undefined) throw new Error("missing non-start primary tree");
     // Duplicate grove primary exercises boulder-vs-boulder spacing rejection; placing start nearby exercises blocksStart
