@@ -556,10 +556,30 @@ inverted, then back and down. It includes:
 
 ## Stage three: leaves that yield under the centipede (board task 2fa1ca90)
 
-Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
-position and weight, settle while it stays, and spring back smoothly when it steps off. This is
-game behaviour, not a claim about how far a real leaf deflects; the deflection target is set
-modestly and stated.
+Stage three attaches dynamic canopy leaves to the upper sunlit crown of every scanned tree (boulders
+carry none). Leaves attached to the branches bend and droop modestly at their stem under the
+centipede's position and lever-arm load, settle while it stays, and spring back smoothly when it
+steps off. This is game behaviour, not a claim about how far a real leaf deflects; the deflection
+target is set modestly and stated.
+
+### Delivered parameters and single-source contract (revision 10, board task 2fa1ca90)
+
+- **Crown placement (`src/tree-leaves.ts`):** `LEAVES_PER_TREE = 56` deterministic leaves per tree
+  anchored on upper sunlit branch vertices (`sy >= 0.78 * scan.hi[1]`, `ny >= 0.15`), keeping bare
+  lower limbs (including `LIMB_ROUTE`) completely clear. Blade dimensions are `LEAF_LENGTH = 14..18`
+  units and `LEAF_HALF_WIDTH = 3.4..4.5` units (`leafWidthProfile` shared identically by
+  `leafBladeGeometry()` and contact/cast queries).
+- **Dynamics (`LeafField.step`):** cantilever stem pivot around each leaf's horizontal right axis
+  with `LEAF_MAX_BEND = 0.34` rad (~19.5°), `LEAF_BEND_PER_LOAD = 0.32` rad, and critically damped
+  spring-damper `LEAF_OMEGA = 10` rad/s (`ζ = 1.0`, `LEAF_REST_EPS = 1e-5`), integrated with the
+  exact closed-form analytical solution over only the `active` set so settling and recovery are
+  frame-rate invariant across `1/30`, `1/60`, and `1/120` s and resting leaves cost zero CPU.
+- **Single-source geometry, contact, and carry:** `SurfaceKind.Leaf` participates in `Surface.nearest`
+  and `Surface.cast` behind an O(1) per-cell `cellMinY` height guard (`LeafField.mayHoldLeaf`).
+  Planted feet (`Gait.carryLeaves`) and trail points (`Trail.carryLeaves`) store leaf-local `(u, v,
+  side)` coordinates and transport every sub-step from `leafPointNear` and `leafNormal`;
+  `TreeField.syncLeaves` writes the exact same `writeLeafMatrix` into each tree's single
+  `InstancedMesh` (+1 draw call, 560 triangles per loaded tree).
 
 The drawn, deformed leaf and the surface the feet stand on agree every frame. A planted foot rides
 the leaf's deformation, neither hovering nor sliding through. A shader-only bend over static
@@ -618,7 +638,7 @@ targeted mutation is an optional diagnostic, outside the required check.
 - **Floor suites:** every existing floor-walking suite passes unchanged.
 
 **Stage three:**
-- A foot's contact moves with the leaf from stem to tip.
-- Stepping between branch and leaf, with some supports still and some moving.
-- Resting on the leaf, stepping off and the leaf recovering, at varied frame rates.
-- The drawn leaf and the contact surface agree every frame.
+- A foot's contact moves with the leaf from stem to tip (`tests/tree-leaves.test.ts`, `tests/browser/leaf-bend.test.ts`).
+- Stepping between branch and leaf, with some supports still and some moving (`tests/browser/leaf-bend.test.ts`).
+- Resting on the leaf, stepping off and the leaf recovering, at varied frame rates (`1/30`, `1/60`, `1/120` s).
+- The drawn leaf (`InstancedMesh` matrices read back from delivered geometry) and the contact surface agree every frame within `1e-4` of `FOOT_LIFT`.
