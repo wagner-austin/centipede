@@ -5,9 +5,9 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { Butterfly, Flight, WALL_BERTH, type PlateClaims } from "../../src/butterfly.js";
+import { Butterfly, Flight, WALL_BERTH, keepOffWood, type PlateClaims } from "../../src/butterfly.js";
 import { ChunkField } from "../../src/chunks.js";
-import { Flock, type FlockHost } from "../../src/flock.js";
+import { Flock, SPAWN_FAR, SPAWN_START_NEAR, type FlockHost } from "../../src/flock.js";
 import { Ground } from "../../src/ground.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
 import { ORIGIN_START } from "../../src/start.js";
@@ -20,7 +20,7 @@ import { METRE, buildScan, newWallHit, standTree } from "../../src/tree-shape.js
 import { held } from "../../src/util.js";
 import type { World } from "../../src/world.js";
 import { seededRandom } from "../../src/world/random.js";
-import { box, boxMesh, ramp } from "../tree-fixtures.js";
+import { box, boxMesh, mergeMeshes, ramp } from "../tree-fixtures.js";
 
 const SCALE = 4.2, K = SCALE * METRE, HALF = 0.05 * K;
 
@@ -71,7 +71,7 @@ describe("butterfly wall clearance", () => {
     const host = makeHost(faceX + 50, 0);
     const b = new Butterfly(scene, host, world, held(SPECIES[0], 0, SPECIES.length), home, 7, noClaims);
 
-    // cycle many roam goals right next to the wall: every goal stays >= WALL_BERTH off wall and in [0.35, 1.15] above surface
+    // cycle many roam goals right next to the wall: every goal stays >= WALL_BERTH off wall and in [0.5, 2.7] above surface
     let minAbove = Infinity, maxAbove = -Infinity, pushed = 0;
     for (let k = 0; k < 40; k++) {
       b.state = Flight.Roam;
@@ -86,9 +86,9 @@ describe("butterfly wall clearance", () => {
       maxAbove = Math.max(maxAbove, above);
     }
     expect(pushed).toBeGreaterThan(0);
-    expect(minAbove).toBeGreaterThanOrEqual(0.35 - 1e-9);
-    expect(maxAbove).toBeGreaterThan(0.95);
-    expect(maxAbove).toBeLessThanOrEqual(1.15 + 1e-9);
+    expect(minAbove).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    expect(maxAbove).toBeGreaterThan(2.0);
+    expect(maxAbove).toBeLessThanOrEqual(2.7 + 1e-9);
 
     // cycle many ground rests (no tufts built): every restSpot stays near home, >= WALL_BERTH off wall, at surface + 0.02
     let restPushed = 0, maxRestZ = 0;
@@ -118,6 +118,16 @@ describe("butterfly wall clearance", () => {
     b.update(1 / 60);
     expect(layout.wall(b.pos.x, b.pos.z, true, hit).dist).toBeGreaterThanOrEqual(WALL_BERTH - 1e-6);
     b.dispose();
+
+    // keepOffWood: false in open air, pushes outside WALL_BERTH near elevated bark, false deep inside solid (> woodReach from faces)
+    const openPt = new THREE.Vector3(faceX + 20, 30, 0);
+    expect(keepOffWood(layout, openPt)).toBe(false);
+    const nearBark = new THREE.Vector3(HALF + 0.04, 30, 0);
+    expect(keepOffWood(layout, nearBark)).toBe(true);
+    expect(layout.woodGap(nearBark.x, nearBark.y, nearBark.z)).toBeGreaterThanOrEqual(WALL_BERTH - 1e-4);
+    const wideBox = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(buildScan("wide", boxMesh(-0.2, 0.2, -0.01, 0.4, -0.2, 0.2)), SCALE, 0) }]);
+    const deepInBox = new THREE.Vector3(0, 100, 0);
+    expect(keepOffWood(wideBox, deepInBox)).toBe(false);
   });
 });
 
@@ -125,16 +135,26 @@ describe("flock wall spawning", () => {
   test("refuses spawns inside 0.6 of a wall, allows exact 0.6 and allows walkable roots", () => {
     const hit = newWallHit();
 
-    // 1) Head centered inside a wide wall box (HALF = 28 > SPAWN_FAR = 20): all 12 tries fall inside wall -> null
+    // 1) Head centered inside a wide wall box (HALF = 112 > SPAWN_FAR = 78): all 12 tries fall inside wall -> null
     const wallScene = new THREE.Scene();
-    const insideWall = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), SCALE, 0) }]);
+    const insideWall = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(box(), SCALE * 4, 0) }]);
     const blockedFlock = new Flock(wallScene, makeHost(0, 0), makeWorld(wallScene, insideWall), memStore(), () => undefined, 41);
     expect(blockedFlock.wild.length).toBe(0);
     expect(blockedFlock.spawn(true)).toBeNull();
 
+    // 1b) Narrow stem + wide overhanging canopy slab above CONTACT_CAP so spawnInTree hits wall/wood and returns null, falling back to floor
+    const canopyScan = buildScan("canopy", mergeMeshes(
+      boxMesh(-0.02, 0.02, -0.01, 0.08, -0.02, 0.02),
+      boxMesh(-0.5, 0.5, 0.08, 0.4, -0.5, 0.5),
+    ));
+    const canopyLayout = new TreeLayout([{ i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(canopyScan, 2, 0) }]);
+    const canopyScene = new THREE.Scene();
+    const canopyFlock = new Flock(canopyScene, makeHost(0, 0), makeWorld(canopyScene, canopyLayout), memStore(), () => undefined, 41);
+    expect(canopyFlock.wild.length).toBeGreaterThan(0);
+
     // 2) Exact boundary dist === 0.6 for the very first spawn(true) draw of seed 99 (host placed so draw lands at (0, 0))
     const probeRng = seededRandom(99);
-    const a0 = probeRng() * Math.PI * 2, d0 = 5 + probeRng() * 15;
+    const a0 = probeRng() * Math.PI * 2, d0 = SPAWN_START_NEAR + probeRng() * (SPAWN_FAR - SPAWN_START_NEAR);
     const dx = Math.sin(a0) * d0, dz = Math.cos(a0) * d0;
     const hx = -dx, hz = -dz;
     const sx = hx + dx, sz = hz + dz;

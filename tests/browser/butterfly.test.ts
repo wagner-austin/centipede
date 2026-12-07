@@ -6,7 +6,9 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { Flight, WARY, type Butterfly } from "../../src/butterfly.js";
+import { newBarkHit } from "../../src/bark-nearest.js";
+import { COMPANION_SCALE, Flight, ROAM_SPEED, WARY, WILD_SCALE, type Butterfly } from "../../src/butterfly.js";
+import { COMPANIONS, LET_GO, WILD } from "../../src/flock.js";
 import type { Game } from "../../src/game.js";
 import { SPECIES, SpeciesId, type Species } from "../../src/species.js";
 import { held } from "../../src/util.js";
@@ -165,5 +167,101 @@ describe("a companion", () => {
       b0.update(DT);
     }
     expect(b0.state).toBe(Flight.Fly);
+  });
+});
+
+describe("wild rarity, scale transition, tree habitat and 2-3 companion cap", () => {
+  test("spawns sparse larger wild butterflies in clearings and trees, caps companions at 3, and shrinks caught butterflies to 1.0x", () => {
+    expect(WILD).toBe(3);
+    expect(COMPANIONS).toBe(3);
+    expect(WILD_SCALE).toBeGreaterThan(2);
+    expect(COMPANION_SCALE).toBe(1.0);
+    expect(ROAM_SPEED).toBeGreaterThan(2.5);
+
+    const g = makeGame();
+    // Flock keeps WILD=3 sparse wild butterflies, including at least one elevated tree-canopy butterfly around the start tree
+    expect(g.flock.wild.length).toBe(WILD);
+    const treeWild = g.flock.wild.find(b => b.home.y > 0);
+    const floorWild = g.flock.wild.find(b => b.home.y === 0);
+    if (!treeWild || !floorWild) throw new Error("expected both tree-canopy and floor wild butterflies at spawn");
+    expect(treeWild.pos.y).toBeGreaterThan(10);
+    expect(treeWild.scale).toBe(WILD_SCALE);
+    expect(floorWild.scale).toBe(WILD_SCALE);
+
+    // Starting companion uses exact 1.0x size
+    const startComp = held(g.flock.companions[0], 0, g.flock.companions.length);
+    expect(startComp.scale).toBe(COMPANION_SCALE);
+
+    // Tree butterfly roams elevated around canopy, rests beside bark when near a trunk, and keeps elevated altitude when fleeing
+    treeWild.state = Flight.Roam;
+    treeWild.goalTimer = 0;
+    treeWild.timer = 10;
+    treeWild.update(DT);
+    expect(treeWild.goal.y).toBeGreaterThan(2);
+
+    // Position ~2 units outside an actual elevated bark vertex on the start tree so chooseRest picks a bark perch
+    const own = g.world.ground.trees.trees.find(t => Math.hypot(t.x, t.z) < 200);
+    if (!own) throw new Error("no start tree");
+    const barkPt = new THREE.Vector3();
+    for (const m of g.world.trees.meshes()) {
+      m.updateWorldMatrix(true, false);
+      const pos = m.geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) {
+        barkPt.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        if (barkPt.y > own.y + 18) break;
+      }
+      if (barkPt.y > own.y + 18) break;
+    }
+    const bh = g.world.ground.trees.woodNearest(barkPt.x, barkPt.y, barkPt.z, g.world.ground.trees.woodReach, null, newBarkHit());
+    if (!Number.isFinite(bh.gap)) throw new Error("expected elevated bark hit near start tree mesh vertex");
+    treeWild.pos.set(bh.x + bh.nx * 2, bh.y + bh.ny * 2, bh.z + bh.nz * 2);
+    treeWild.home.copy(treeWild.pos);
+    treeWild.state = Flight.Roam;
+    treeWild.timer = 0;
+    treeWild.update(DT);
+    expect(treeWild.state).toBe(Flight.RestLand);
+    expect(treeWild.restSpot.y).toBeGreaterThan(5);
+
+    // Tree butterfly far from any bark falls back cleanly to ground rest and preserves elevated home on flee end
+    treeWild.pos.set(240, 25, -250);
+    treeWild.home.set(240, 25, -250);
+    treeWild.state = Flight.Roam;
+    treeWild.timer = 0;
+    treeWild.update(DT);
+    expect(treeWild.state).toBe(Flight.RestLand);
+    treeWild.state = Flight.Flee;
+    treeWild.timer = DT / 2;
+    treeWild.update(DT);
+    expect(treeWild.state).toBe(Flight.Roam);
+    expect(treeWild.home.y).toBeGreaterThan(2);
+
+    // Taming a larger wild butterfly smoothly eases its scale down to COMPANION_SCALE (1.0x)
+    g.flock.wild.splice(g.flock.wild.indexOf(floorWild), 1);
+    floorWild.tame();
+    for (let k = 0; k < 120; k++) floorWild.update(DT);
+    expect(floorWild.scale).toBeLessThan(1.05);
+    expect(floorWild.scale).toBeGreaterThanOrEqual(COMPANION_SCALE);
+
+    // Companion lands on plate 1 (setting stay >= 12s), then with plate 2 occupied postpones its hop (timer = 0.6)
+    startComp.state = Flight.Land;
+    startComp.plate = 1;
+    startComp.pos.setFromMatrixPosition(held(g.bug.body.plateMats[1], 1, g.bug.body.plateMats.length));
+    startComp.update(DT);
+    expect(startComp.state).toBe(Flight.Perch);
+    startComp.timer = 0;
+    floorWild.state = Flight.Perch;
+    floorWild.plate = 2;
+    g.flock.companions.push(floorWild);
+    startComp.update(DT);
+    expect(startComp.state).toBe(Flight.Perch);
+    expect(startComp.timer).toBeCloseTo(0.6, 5);
+
+    // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
+    floorWild.release();
+    g.flock.companions.pop();
+    g.flock.leaving.push(floorWild);
+    floorWild.pos.set(g.bug.trail.head.x + LET_GO, floorWild.pos.y, g.bug.trail.head.z);
+    g.flock.update(DT);
+    expect(g.flock.leaving).not.toContain(floorWild);
   });
 });
