@@ -12,6 +12,7 @@ import { Body } from "../src/body.js";
 import { Ground } from "../src/ground.js";
 import type { Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
+import { CLEARANCE, Steering } from "../src/steering.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -89,12 +90,73 @@ describe("the obstacles a body pushes off", () => {
     const near = boulder(1.5, 0, 1), far = boulder(30, 0, 1), body = new Body(new Ground(new TreeLayout([])), [near, far], ORIGIN_START);
     expect(body.nearRocks).toStrictEqual([near]);
     // in the near footprint, (1.9, 0.3) goes straight out to (2.3, 0.6); in the far one it stays put
-    const p = new THREE.Vector3(1.9, 0.25, 0.3), q = new THREE.Vector3(30.4, 0.25, 0.3);
-    body.offRocks(p);
-    body.offRocks(q);
+    const p = new THREE.Vector3(1.9, 0.25, 0.3), q = new THREE.Vector3(30.4, 0.25, 0.3), hip = body.seg(0);
+    body.offRocks(p, hip);
+    body.offRocks(q, hip);
     expect(p.x).toBeCloseTo(2.3, 12);
     expect(p.z).toBeCloseTo(0.6, 12);
     expect(q.toArray()).toStrictEqual([30.4, 0.25, 0.3]);
+  });
+
+  test("push a point exactly at a rock's centre onto the kept-off edge along the stated direction, never NaN", () => {
+    const empty = new TreeLayout([]);
+    const rock: Obstacle = { kind: "rock", x: 1, z: 2, y: 0, r: 0.5, env: new Float32Array(8).fill(0.5) };
+    // Steering.constrain pushes back along -heading and slides tangentially
+    const steer = new Steering([rock], empty, seededRandom(99));
+    const heading = 0.7;
+    const pos = { x: 1, y: 0.25, z: 2 };
+    const min = rock.r + CLEARANCE;
+    const hOut = steer.constrain(pos, heading, []);
+    expect(Number.isFinite(pos.x) && Number.isFinite(pos.z) && Number.isFinite(hOut)).toBe(true);
+    expect(pos.x).toBeCloseTo(rock.x - Math.sin(heading) * min, 12);
+    expect(pos.z).toBeCloseTo(rock.z - Math.cos(heading) * min, 12);
+    expect(Math.hypot(pos.x - rock.x, pos.z - rock.z)).toBeCloseTo(min, 12);
+    expect(hOut).toBeCloseTo(Math.atan2(Math.cos(heading), -Math.sin(heading)), 12);
+
+    // Body.offRocks pushes toward `from` when at the centre, or along +x when `from` is also at the centre
+    const body = new Body(new Ground(empty), [rock], ORIGIN_START);
+    const edge = rock.r + BERTH;
+    const atCentre = new THREE.Vector3(1, 0.25, 2);
+    body.offRocks(atCentre, { x: 1, y: 0.4, z: 0 });
+    expect(atCentre.x).toBeCloseTo(1, 12);
+    expect(atCentre.z).toBeCloseTo(2 - edge, 12);
+
+    const sameFrom = new THREE.Vector3(1, 0.25, 2);
+    body.offRocks(sameFrom, { x: 1, y: 0.4, z: 2 });
+    expect(sameFrom.x).toBeCloseTo(1 + edge, 12);
+    expect(sameFrom.z).toBeCloseTo(2, 12);
+  });
+
+  test("keep every point at and near rock centres finite and on or outside the kept-off edge", () => {
+    const empty = new TreeLayout([]);
+    const rnd = seededRandom(407);
+    for (let k = 0; k < 200; k++) {
+      const rx = (rnd() - 0.5) * 4, rz = (rnd() - 0.5) * 4 - 2, r = 0.2 + rnd() * 0.8;
+      const rock: Obstacle = { kind: "rock", x: rx, z: rz, y: 0, r, env: new Float32Array(8).fill(0.5) };
+      const steer = new Steering([rock], empty, seededRandom(k + 1));
+      const body = new Body(new Ground(empty), [rock], ORIGIN_START);
+      const minHead = r + CLEARANCE, minFoot = r + BERTH;
+      // Cover exact centre (d=0), tiny near-centre offsets (1e-12..1e-4), interior, and outside
+      const offsets: readonly [number, number][] = [
+        [0, 0],
+        [1e-12 * (rnd() - 0.5), 1e-12 * (rnd() - 0.5)],
+        [1e-5 * Math.cos(k), 1e-5 * Math.sin(k)],
+        [(rnd() - 0.5) * r, (rnd() - 0.5) * r],
+      ];
+      for (const [ox, oz] of offsets) {
+        const heading = (rnd() - 0.5) * Math.PI * 2;
+        const hp = { x: rx + ox, y: 0.25, z: rz + oz };
+        const hOut = steer.constrain(hp, heading, []);
+        expect(Number.isFinite(hp.x) && Number.isFinite(hp.z) && Number.isFinite(hOut)).toBe(true);
+        expect(Math.hypot(hp.x - rx, hp.z - rz)).toBeGreaterThanOrEqual(minHead - 1e-9);
+
+        const fp = new THREE.Vector3(rx + ox, 0.25, rz + oz);
+        const from = k % 5 === 0 ? { x: rx, y: 0.4, z: rz } : { x: rx + Math.cos(heading), y: 0.4, z: rz + Math.sin(heading) };
+        body.offRocks(fp, from);
+        expect(Number.isFinite(fp.x) && Number.isFinite(fp.z)).toBe(true);
+        expect(Math.hypot(fp.x - rx, fp.z - rz)).toBeGreaterThanOrEqual(minFoot - 1e-9);
+      }
+    }
   });
 });
 
