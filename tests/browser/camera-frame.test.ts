@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_MAX_SWING, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START, TARGET_CLEAR,
+  MAX_DIST, MIN_DIST, ORBIT_CLEAR_CAP, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_MAX_SWING, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START, TARGET_CLEAR,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -231,6 +231,7 @@ test("defaults further back from the centipede and zooms out past the default up
   expect(START.dist).toBe(36);
   expect(MAX_DIST).toBe(72);
   expect(MAX_DIST).toBeGreaterThan(START.dist);
+  expect(ORBIT_CLEAR_CAP).toBe(24);
   expect(cam.dist).toBe(START.dist);
   elNode.dispatchEvent(new WheelEvent("wheel", { deltaY: 300 }));
   expect(cam.dist).toBeGreaterThan(START.dist);
@@ -238,4 +239,19 @@ test("defaults further back from the centipede and zooms out past the default up
   elNode.dispatchEvent(new WheelEvent("wheel", { deltaY: 10000 }));
   expect(cam.dist).toBe(MAX_DIST);
   cam.dispose();
+
+  // At default distance (36), distant bark past ORBIT_CLEAR_CAP * ORBIT_CLEAR_SHARE (13.2) leaves azimuth steady, while closer bark orbits
+  let wall = 15;
+  const climbCam = new OrbitCam(new THREE.PerspectiveCamera(42, 1, 0.03, 500), document.createElement("div"), () => undefined, {
+    barkClearance: (p: THREE.Vector3): number => (p.length() > wall ? 0 : 10),
+  });
+  climbCam.setView(Math.PI - 0.1, 0.4, START.dist);
+  const origin = new THREE.Vector3(), trunkNormal = new THREE.Vector3(0, 0, 1);
+  const steadyAz = climbCam.az;
+  climbCam.update(0.1, origin, trunkNormal);
+  expect(climbCam.az).toBe(steadyAz);
+  wall = 12;
+  climbCam.update(0.1, origin, trunkNormal);
+  expect(climbCam.az).toBeLessThan(steadyAz);
+  climbCam.dispose();
 });
