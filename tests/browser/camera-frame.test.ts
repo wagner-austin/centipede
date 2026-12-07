@@ -51,7 +51,9 @@ test("on the level, the camera stands where the world-up orbit puts it, exactly"
 });
 
 test("keeps world up (0, 1, 0) permanently even as the surface normal rotates through vertical and inverted", () => {
-  const { camera, cam } = rig(0, 0.66), target = new THREE.Vector3(0, 5, 0), goal = new THREE.Vector3();
+  // 50 up, as a limb is: under it the arm swings 10 sin 0.66 = 6.1 below the body (camera-under.test.ts),
+  // which 5 over the soil would be under the ground, where the camera is held above it instead
+  const { camera, cam } = rig(0, 0.66), target = new THREE.Vector3(0, 50, 0), goal = new THREE.Vector3();
   for (let k = 0; k <= 120; k++) {
     const a = (k / 120) * Math.PI;
     cam.update(1 / 60, target, goal.set(0, Math.cos(a), Math.sin(a)));
