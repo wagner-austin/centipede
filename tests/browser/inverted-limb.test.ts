@@ -5,7 +5,8 @@
  * tree's delivered mesh (inverted-route.ts), by asking the game's own input path which stick push
  * runs toward that point on the bark under the head, as a player reads it off the screen. The walk
  * goes from the trunk onto a limb, round its side and along its underside to the limb's far end,
- * then the same way back to the trunk's foot.
+ * then the same way back onto the stem below the limb's bough (LIMB_BACK), where the plain descent
+ * that climb-controls.test.ts holds begins.
  *
  * Near the limb every tick is FINE_DT long, so the recorders see each swing (recorders.ts); on the
  * trunk a tick is 1/60 s. Each way the body must hang fully inverted (every segment's up at most
@@ -28,12 +29,12 @@ import { ROUTES } from "../../src/routes.js";
 import { climbing, wishAlong, type Drive } from "../../src/steering.js";
 import { FINE_DT, INVERTED_UP, InvertedRecorder, SlipRecorder, type InvertedWindow, type LegFrame, type Slip } from "../climb/recorders.js";
 import type { P3 } from "../climb/tri-contact.js";
-import { LIMB_FAR, LIMB_FROM, LIMB_NEAR, LIMB_ROUTE } from "./inverted-route.js";
+import { LIMB_BACK, LIMB_FAR, LIMB_FROM, LIMB_NEAR, LIMB_ROUTE } from "./inverted-route.js";
 import { makeGame } from "./page.js";
 
 /** A tick on the trunk, the ticks drawn as one frame, and how near the head comes to a point to have reached it. */
 const COARSE_DT = 1 / 60, TICKS_A_FRAME = 4, REACHED = 2.5;
-/** More ticks than either way takes (1201 and 1163 as measured). */
+/** More ticks than either way takes (1201 out and 749 back as measured). */
 const MOST = 4000;
 
 /** What one way along the route showed. */
@@ -169,9 +170,13 @@ test("the stick drives it up the trunk, round a limb and along its underside ful
   expectInvertedWalk(g, out, LIMB_ROUTE.length);
   // at the limb's far end it hangs under it
   expect(g.bug.trail.head.ny).toBeLessThan(INVERTED_UP);
-  const back = walk(g, [...LIMB_ROUTE].reverse(), i => i <= LIMB_ROUTE.length - LIMB_FROM);
-  expectInvertedWalk(g, back, LIMB_ROUTE.length);
-  // and it is back on the trunk's foot, the right way up for a trunk
-  expect(climbing(g.bug.trail.head)).toBe(true);
-  expect(g.bug.trail.head.y).toBeLessThan(10);
+  // the same points in turn the other way, as far back as the stem
+  const way = LIMB_ROUTE.slice(LIMB_BACK).reverse(), stem = way[way.length - 1];
+  if (stem === undefined) throw new Error("INVERTED_ROUTE_SHORT");
+  const back = walk(g, way, i => i <= LIMB_ROUTE.length - LIMB_FROM);
+  expectInvertedWalk(g, back, way.length);
+  // and it is back on the stem's bark, off the limb, within reach of the point it made for
+  const head = g.bug.trail.head;
+  expect(climbing(head)).toBe(true);
+  expect(Math.hypot(head.x - stem.x, head.y - stem.y, head.z - stem.z)).toBeLessThan(REACHED);
 });

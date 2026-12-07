@@ -32,5 +32,11 @@ const POINTS: readonly (readonly [number, number, number])[] = [
 export const LIMB_ROUTE: readonly P3[] = POINTS.map(([x, y, z]) => ({ x, y, z }));
 /** The first point of the route near the limb: from here on the walk is recorded frame by fine frame. */
 export const LIMB_FROM = 38;
+/**
+ * The point the walk comes back to: on the stem below the bough that carries the limb, 64 units of
+ * path short of the limb's near end. The 106 units from here down to the foot are a plain descent,
+ * which the trunk climb's own test holds (climb-controls.test.ts), so this walk does not repeat it.
+ */
+export const LIMB_BACK = 26;
 /** The limb's two ends, between which its underside faces down. */
 export const LIMB_NEAR: P3 = { x: 10.6, y: 143.0, z: 10.7 }, LIMB_FAR: P3 = { x: 10.5, y: 154.2, z: -31.5 };
