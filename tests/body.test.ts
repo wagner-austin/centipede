@@ -29,11 +29,11 @@ test("wood may be about a ball its bark reaches into, not one clear of it, and a
   // balls of radius 2 five over the soil: 1 off the box's side its wood is 1 away; 20 off it and 200
   // off it the nearest wood is 20 and 172 away
   expect([AT + SIDE + 1, AT + SIDE + 20, 0].map(x => body.woodAbout(over(x, 5), 2))).toStrictEqual([true, false, false]);
-  // the trees answer for no ball wider than their reach, 0.1 of a scan unit, 56 units at this scale:
-  // one of 55 round the far point is clear of the wood 172 away, one of 57 is not vouched for, and one
+  // the trees answer for no ball wider than their reach, 0.12 of a scan unit, 67.2 units at this scale:
+  // one of 66 round the far point is clear of the wood 172 away, one of 68 is not vouched for, and one
   // of 300 holds the box
-  expect(WOOD_REACH * SCALE * METRE).toBeCloseTo(56, 9);
-  expect([55, 57, 300].map(about => body.woodAbout(over(0, 5), about))).toStrictEqual([false, true, true]);
+  expect(WOOD_REACH * SCALE * METRE).toBeCloseTo(67.2, 9);
+  expect([66, 68, 300].map(about => body.woodAbout(over(0, 5), about))).toStrictEqual([false, true, true]);
   // with no tree standing there is no wood, however wide the ball
   expect(new Body(new Ground(openTrees()), [], ORIGIN_START).woodAbout(over(0, 5), 1e9)).toBe(false);
 });

@@ -25,10 +25,10 @@ describe("the shape's sizes", () => {
     expect(METRE).toBe(400 / 3);
     // docs/plans/trees.md, Placement (revision 5): "every cell of its bark 25 units from the starting body"
     expect(START_CLEAR).toBe(25);
-    // WOOD_REACH is chosen: 10 cm of scan (6 to 7.3 units drawn), past which no query needs the wood's gap,
+    // WOOD_REACH is chosen: 12 cm of scan (6.08 to 7.68 units drawn, past feeler reach at smaller sapling scale),
     // while HASH_CELL (2 cm) sets the finer triangle-hash cell size.
     expect(HASH_CELL).toBe(0.02);
-    expect(WOOD_REACH).toBe(0.1);
+    expect(WOOD_REACH).toBe(0.12);
     const s = standTree(BOX, 1, 0), near = WOOD_REACH - 0.0005, far = WOOD_REACH + 0.0005;
     expect(barkGap(s, (0.05 + near) * METRE, 0.1 * METRE, 0)).toBeCloseTo(near * METRE, 6);
     expect(barkGap(s, (0.05 + far) * METRE, 0.1 * METRE, 0)).toBe(Infinity);

@@ -156,7 +156,7 @@ describe("a scan's crossings", () => {
     };
     for (const m of SCANS) {
       const box = cores[m.id] ?? [-0.2, 0.2, 0.1, 0.5, -0.2, 0.2];
-      const slender = m.id === "quiver_tree_01" || m.id === "island_tree_03";
+      const slender = m.id !== "island_tree_01";
       let deep = 0, inside = 0;
       for (let c = 0; c < 2000 && !(inside > 35 && deep - inside > 35); c++) {
         // draw from the core until >35 deep-inside points are checked, then from the wider box
