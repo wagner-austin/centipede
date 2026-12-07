@@ -9,8 +9,9 @@ import { isBoulderId, placeBoulders } from "../src/boulders.js";
 import { Gait } from "../src/gait.js";
 import { Ground } from "../src/ground.js";
 import { ORIGIN_START } from "../src/start.js";
-import { Surface, SurfaceKind, holdContact, isClimbSurface, newCastHit, newContact, newSurfaceHit } from "../src/surface.js";
+import { Surface, SurfaceKind, holdContact, isClimbSurface, newCastHit, newContact, newSurfaceHit, type SurfaceHit } from "../src/surface.js";
 import { WORLD_SIZE, terrainHeight } from "../src/terrain.js";
+import { Trail, type PathSurface } from "../src/trail.js";
 import { TreeField } from "../src/tree-field.js";
 import { placeTrees, type PlacedTree } from "../src/tree-layout.js";
 import {
@@ -48,20 +49,23 @@ function downwardScanTree(): PlacedTree {
   return { i: 0, j: 0, x: 0, y: 0, z: 0, shape: standTree(scan, 1, 0) };
 }
 
-/** Build a synthetic tree whose top face has straight-up normals (horiz <= 0.15 branch). */
+/** Build a synthetic tree whose upper shoulder has straight-up normals (radial <= 0.5 branch). */
 function flatTopScanTree(): PlacedTree {
   const positions = new Float32Array([
     -1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1,
-    -1, 2, -1, 1, 2, -1, 1, 2, 1, -1, 2, 1,
+    -0.1, 2, -0.1, 0.1, 2, -0.1, 0.1, 2, 0.1, -0.1, 2, 0.1,
+    0, 2.3, 0,
   ]);
   const normals = new Float32Array([
     0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0,
     0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+    0, 1, 0,
   ]);
   const indices = new Uint32Array([
     0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
     0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
     2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+    4, 5, 8, 5, 6, 8, 6, 7, 8, 7, 4, 8,
   ]);
   const uvs = new Float32Array((positions.length / 3) * 2);
   const scan = buildScan("flat_top_test", { positions, normals, uvs, indices });
@@ -70,15 +74,15 @@ function flatTopScanTree(): PlacedTree {
 
 describe("canopy leaf geometry, frame, and placement", () => {
   test("leafWidthProfile matches stem petiole width, mid-blade fullness, and zero tip", () => {
-    expect(leafWidthProfile(-0.5)).toBeCloseTo(0.38, 6);
-    expect(leafWidthProfile(0)).toBeCloseTo(0.38, 6);
-    expect(leafWidthProfile(0.05)).toBeGreaterThanOrEqual(0.38);
+    expect(leafWidthProfile(-0.5)).toBeCloseTo(0.12, 6);
+    expect(leafWidthProfile(0)).toBeCloseTo(0.12, 6);
+    expect(leafWidthProfile(0.05)).toBeGreaterThanOrEqual(0.12);
     expect(leafWidthProfile(0.45)).toBeGreaterThan(0.9);
     expect(leafWidthProfile(1)).toBe(0);
     expect(leafWidthProfile(1.5)).toBe(0);
   });
 
-  test("buildTreeLeaves attaches 56 sunlit crown leaves per tree, 0 on boulders, and 0 when no upward vertices exist", () => {
+  test("buildTreeLeaves attaches 40 sunlit crown leaves per tree, 0 on boulders, and 0 when no upward vertices exist", () => {
     const trees = placeTrees(WORLD_SEED, ORIGIN_START);
     const boulders = placeBoulders(WORLD_SEED, ORIGIN_START, trees);
     const all = [...trees, ...boulders];
@@ -279,36 +283,32 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     expect(hit.leaf).not.toBeNull();
     expect(hit.gap).toBeLessThanOrEqual(0.4 + 1e-6);
 
-    // Below underside (side = -1) on a clean isolated leaf
+    // Below underside (h < 0) does not snap onto the leaf blade
     const isolated = new LeafField([flatTopScanTree()]);
     const one = isolated.leaves[0];
     if (one === undefined) throw new Error("no leaf");
     const oneF = leafFrame(one, { fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 });
     const tip = leafPointNear(one, one.length * 0.9, 0, one.stemX, one.stemZ, new THREE.Vector3());
     const hitUnder = isolated.nearest(tip.x - oneF.ux * 0.15, tip.y - oneF.uy * 0.15, tip.z - oneF.uz * 0.15, 0.5, newLeafHit());
-    expect(hitUnder.leaf).not.toBeNull();
-    expect(hitUnder.leafSide).toBe(-1);
+    expect(hitUnder.leaf).not.toBe(one);
     const nOut = { nx: 0, ny: 0, nz: 0 };
-    leafNormal(one, -1, nOut);
-    expect(nOut.ny).toBeLessThan(0);
+    leafNormal(one, nOut);
+    expect(nOut.ny).toBeGreaterThan(0.9);
 
     // Misses: far vertical dy, far radial distance, beyond reach
     expect(isolated.nearest(tip.x, tip.y + 500, tip.z, 1, newLeafHit()).leaf).toBeNull();
     expect(isolated.nearest(tip.x + 100, tip.y, tip.z + 100, 1, newLeafHit()).leaf).toBeNull();
     expect(isolated.nearest(tip.x + oneF.ux * 3, tip.y + oneF.uy * 3, tip.z + oneF.uz * 3, 0.1, newLeafHit()).leaf).toBeNull();
 
-    // Ray cast: top hit, underside hit, wrap-twin hit, parallel miss, out-of-range u/v misses, far miss
+    // Ray cast: top hit, upward ray ignored, wrap-twin hit, parallel miss, out-of-range u/v misses, far miss
     const castHit = newLeafCastHit();
     const downRay = new THREE.Ray(new THREE.Vector3(tip.x + oneF.ux * 0.5, tip.y + oneF.uy * 0.5, tip.z + oneF.uz * 0.5), new THREE.Vector3(-oneF.ux, -oneF.uy, -oneF.uz));
     isolated.cast(downRay, 2, castHit);
     expect(castHit.leaf).not.toBeNull();
-    expect(castHit.leafSide).toBe(1);
     expect(castHit.t).toBeCloseTo(0.5, 5);
 
     const upRay = new THREE.Ray(new THREE.Vector3(tip.x - oneF.ux * 0.5, tip.y - oneF.uy * 0.5, tip.z - oneF.uz * 0.5), new THREE.Vector3(oneF.ux, oneF.uy, oneF.uz));
-    isolated.cast(upRay, 2, castHit);
-    expect(castHit.leaf).not.toBeNull();
-    expect(castHit.leafSide).toBe(-1);
+    expect(isolated.cast(upRay, 2, newLeafCastHit()).leaf).toBeNull();
 
     // Parallel ray misses
     const parallelRay = new THREE.Ray(new THREE.Vector3(tip.x + oneF.ux * 0.5, tip.y + oneF.uy * 0.5, tip.z + oneF.uz * 0.5), new THREE.Vector3(oneF.fx, oneF.fy, oneF.fz));
@@ -326,6 +326,16 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     const farRay = new THREE.Ray(new THREE.Vector3(tip.x + 200, tip.y + 200, tip.z), new THREE.Vector3(0, -1, 0));
     expect(isolated.cast(farRay, 2, newLeafCastHit()).leaf).toBeNull();
 
+    // allowEdgeClamp = false skips queries behind stem (u < 0), past tip (u > length), or past side margin (|v| > maxW)
+    const behindStem = leafPointNear(one, -0.5, 0, one.stemX, one.stemZ, new THREE.Vector3());
+    const pastEnd = leafPointNear(one, one.length + 0.5, 0, one.stemX, one.stemZ, new THREE.Vector3());
+    const pastSide = leafPointNear(one, one.length * 0.5, leafHalfWidthAt(one, one.length * 0.5) + 0.5, one.stemX, one.stemZ, new THREE.Vector3());
+    const overBlade = leafPointNear(one, one.length * 0.5, 0, one.stemX, one.stemZ, new THREE.Vector3());
+    expect(isolated.nearest(behindStem.x + oneF.ux * 0.2, behindStem.y + oneF.uy * 0.2, behindStem.z + oneF.uz * 0.2, 2, newLeafHit(), false).leaf).not.toBe(one);
+    expect(isolated.nearest(pastEnd.x + oneF.ux * 0.2, pastEnd.y + oneF.uy * 0.2, pastEnd.z + oneF.uz * 0.2, 2, newLeafHit(), false).leaf).not.toBe(one);
+    expect(isolated.nearest(pastSide.x + oneF.ux * 0.2, pastSide.y + oneF.uy * 0.2, pastSide.z + oneF.uz * 0.2, 2, newLeafHit(), false).leaf).not.toBe(one);
+    expect(isolated.nearest(overBlade.x + oneF.ux * 0.2, overBlade.y + oneF.uy * 0.2, overBlade.z + oneF.uz * 0.2, 2, newLeafHit(), false).leaf).not.toBeNull();
+
     // Wrap-around twin query finds the same leaf shifted by +WORLD_SIZE
     const wrapRay = new THREE.Ray(new THREE.Vector3(tip.x + WORLD_SIZE + oneF.ux * 0.5, tip.y + oneF.uy * 0.5, tip.z + oneF.uz * 0.5), new THREE.Vector3(-oneF.ux, -oneF.uy, -oneF.uz));
     const wrapHit = isolated.cast(wrapRay, 2, newLeafCastHit());
@@ -340,10 +350,13 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     const ground = new Ground(layout, leaves);
     const surface = new Surface(ground);
 
-    // Find a canopy leaf blade point clear of bark
+    // Find an unoverlapped canopy leaf blade point clear of bark
+    const probeHit = newLeafHit();
     const leaf = leaves.leaves.find(lf => {
       const p = leafPointNear(lf, lf.length * 0.65, 0, lf.stemX, lf.stemZ, new THREE.Vector3());
-      return layout.woodGap(p.x, p.y, p.z) > 2;
+      if (layout.woodGap(p.x, p.y, p.z) <= 2) return false;
+      leaves.nearest(p.x + lf.ux * 0.25, p.y + lf.uy * 0.25, p.z + lf.uz * 0.25, 2, probeHit);
+      return probeHit.leaf === lf;
     });
     if (leaf === undefined) throw new Error("expected an exposed canopy leaf");
     const pt = leafPointNear(leaf, leaf.length * 0.65, 0, leaf.stemX, leaf.stemZ, new THREE.Vector3());
@@ -383,7 +396,6 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     body.trail.head.leaf = leaf;
     body.trail.head.leafU = leaf.length * 0.65;
     body.trail.head.leafV = 0;
-    body.trail.head.leafSide = 1;
     body.trail.head.x = pt.x; body.trail.head.y = pt.y; body.trail.head.z = pt.z;
     const leg0 = gait.legs[0];
     if (leg0 === undefined) throw new Error("no leg");
@@ -391,7 +403,6 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     leg0.contact.leaf = leaf;
     leg0.contact.leafU = leaf.length * 0.65;
     leg0.contact.leafV = 0;
-    leg0.contact.leafSide = 1;
     leg0.foot.set(pt.x, pt.y, pt.z);
 
     // Unmoved leaf -> carryLeaves is a no-op returning false
@@ -429,5 +440,33 @@ describe("canopy leaf contact, raycast, Surface integration, and TreeField sync"
     expect(field.stats.unloaded).toBeGreaterThan(0);
     for (const m of barkMap.values()) m.dispose();
     leafMat.dispose();
+  });
+
+  test("Trail.advance doubles interpolation step across a sticky seam and terminates if progress stalls", () => {
+    let stallLo = 0, stallHi = 0, stallZ = 0, calls = 0, lastLaidZ = 0;
+    const flatSurface: PathSurface = {
+      nearest(x: number, y: number, z: number, _reach: number, out: SurfaceHit): SurfaceHit {
+        calls++;
+        const clampedZ = calls >= stallLo && calls <= stallHi ? stallZ : z;
+        if (calls >= 2) lastLaidZ = clampedZ;
+        out.x = x; out.y = 0; out.z = clampedZ;
+        out.nx = 0; out.ny = 1; out.nz = 0;
+        out.kind = SurfaceKind.Soil;
+        out.gap = y;
+        out.leaf = null; out.leafU = 0; out.leafV = 0;
+        return out;
+      },
+    };
+    const trail = new Trail({ x: 0, y: 0, z: 0 }, 0, flatSurface);
+    // Stall only the first interpolation probe (call 2) so step doubles and completes cleanly
+    calls = 0; stallLo = 2; stallHi = 2; stallZ = 0;
+    trail.advance({ x: 0, y: 0, z: 0.2 });
+    expect(trail.head.z).toBeCloseTo(0.2, 6);
+    expect(lastLaidZ).toBeGreaterThan(0.05);
+
+    // Stall every interpolation probe (calls >= 2) while head advances, hitting the break guard
+    calls = 0; stallLo = 2; stallHi = 100; stallZ = lastLaidZ;
+    trail.advance({ x: 0, y: 0, z: 0.4 });
+    expect(trail.head.z).toBeCloseTo(0.4, 6);
   });
 });
