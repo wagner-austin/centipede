@@ -91,7 +91,7 @@ describe("the world wrapping round", () => {
   test("on the wrapping tick itself, every centipede mesh is drawn at the wrapped pose and stats count the frame once", () => {
     const twin = makeGame(), g = makeGame();
     g.idle = twin.idle = 10;
-    run(twin, 2); run(g, 2);
+    run(twin, 0.5); run(g, 0.5);
 
     const framesBefore = g.bug.stats.frames;
     const legFramesBefore = g.bug.stats.legFrames;

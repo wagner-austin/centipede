@@ -129,28 +129,25 @@ test("probes a rock beyond 1.8, then a physical contact contributes steering bef
 });
 
 test("reaches out to inspect a wild butterfly fluttering ahead of the head", () => {
-  const g = makeGame(), twin = makeGame();
+  const g = makeGame();
+  const mesh = sceneObject(g, "antennae", THREE.InstancedMesh);
+  for (let i = 0; i < 15; i++) { g.stick.updatePosition(0, 0); g.tick(DT); }
   const h = g.bug.headPose;
   const target = new THREE.Vector3(h.x + 0.5, h.y + 0.25, h.z + 2.4);
+  const startGap = drawn(mesh, 2 * ANTENNA_ARTICLES - 1).end.distanceTo(target);
   const butterfly = g.flock.spawnAt(target.x, target.z, held(SPECIES[0], 0, SPECIES.length));
   butterfly.pos.copy(target);
   butterfly.home.copy(target);
   g.flock.wild.push(butterfly);
-  const meshG = sceneObject(g, "antennae", THREE.InstancedMesh);
-  const meshT = sceneObject(twin, "antennae", THREE.InstancedMesh);
-  let sawProbe = false, bestGain = -Infinity;
+  let sawProbe = false, bestGap = Infinity;
   for (let i = 0; i < 45; i++) {
     g.stick.updatePosition(0, 0);
-    twin.stick.updatePosition(0, 0);
     g.tick(DT);
-    twin.tick(DT);
     if (g.bug.sensing.probeKinds[1] === ProbeKind.Butterfly) {
       sawProbe = true;
-      const tipG = drawn(meshG, 2 * ANTENNA_ARTICLES - 1).end;
-      const tipT = drawn(meshT, 2 * ANTENNA_ARTICLES - 1).end;
-      bestGain = Math.max(bestGain, tipT.distanceTo(butterfly.pos) - tipG.distanceTo(butterfly.pos));
+      bestGap = Math.min(bestGap, drawn(mesh, 2 * ANTENNA_ARTICLES - 1).end.distanceTo(butterfly.pos));
     }
   }
   expect(sawProbe).toBe(true);
-  expect(bestGain).toBeGreaterThan(0.15);
+  expect(startGap - bestGap).toBeGreaterThan(0.15);
 });

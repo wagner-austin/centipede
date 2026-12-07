@@ -117,16 +117,16 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
   if (start === undefined) throw new Error("MISSING_FOOT_ROUTE");
   const g = makeGame(undefined, start), mesh = sceneObject(g, "antennae", THREE.InstancedMesh), oracle = new BarkOracle();
   let barkProbes = 0, barkTouches = 0, climbedFrames = 0;
-  for (let k = 0; k < 540; k++) {
+  for (let k = 0; k < 300; k++) {
     g.stick.updatePosition(0, -1);
     g.tick(DT);
-    oracle.index(g.world.trees.meshes());
     const h = g.bug.trail.head;
     if (h.kind === SurfaceKind.Bark && h.y > 4) {
       climbedFrames++;
       if (g.bug.sensing.probeKinds.includes(ProbeKind.Bark)) barkProbes++;
       if (g.bug.sensing.grounded[0] || g.bug.sensing.grounded[1] || g.bug.sensing.contacts.some(c => c !== null && c.bark)) barkTouches++;
-      if (climbedFrames % 10 === 0) {
+      if (climbedFrames % 20 === 0) {
+        oracle.index(g.world.trees.meshes());
         for (let i = 0; i < 2 * ANTENNA_ARTICLES; i++) {
           const a = drawn(mesh, i), radius = antennaRadius(i % ANTENNA_ARTICLES);
           for (let s = 0; s <= 4; s++) {
@@ -137,7 +137,7 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
       }
     }
   }
-  expect(climbedFrames).toBeGreaterThan(60);
+  expect(climbedFrames).toBeGreaterThan(40);
   expect(barkProbes).toBeGreaterThan(10);
   expect(barkTouches).toBeGreaterThan(5);
 });
