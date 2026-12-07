@@ -38,9 +38,9 @@ const NO_LEAVES: readonly TreeLeaf[] = [];
 const crownCache = new WeakMap<ScanModel, readonly number[]>();
 
 /**
- * Cached indices of evenly spaced upper sunlit branch vertices for a scan (shared across all trees
- * of that species). Greedy farthest-point sampling spreads leaves across every branch of the crown
- * instead of clustering them on dense mesh strips.
+ * Cached indices of spatially separated upper sunlit branch vertices for a scan (shared across all
+ * trees of that species). Single-pass 3D voxel hashing spreads leaves across every branch of the
+ * crown without clustering on dense mesh strips.
  */
 function crownCandidates(scan: ScanModel): readonly number[] {
   const cached = crownCache.get(scan);
@@ -49,37 +49,20 @@ function crownCandidates(scan: ScanModel): readonly number[] {
   const nrm = scan.mesh.normals;
   const nVerts = pos.length / 3;
   const minScanY = scan.hi[1] * 0.80;
-  const raw: number[] = [];
+  const invCell = 1 / Math.max(1e-6, scan.hi[1] * 0.06);
+  const seen = new Set<string>();
+  const picked: number[] = [];
   for (let v = 0; v < nVerts; v++) {
     const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
     const ny = held(nrm[v * 3 + 1], v * 3 + 1, nrm.length);
-    if (sy >= minScanY && ny >= 0.45) raw.push(v);
-  }
-  const count = Math.min(LEAVES_PER_TREE, raw.length);
-  const picked: number[] = [];
-  const minD2 = new Float64Array(raw.length);
-  minD2.fill(Infinity);
-  let bestIdx = 0;
-  for (let k = 0; k < count; k++) {
-    const v = held(raw[bestIdx], bestIdx, raw.length);
+    if (sy < minScanY || ny < 0.45) continue;
+    const qx = Math.floor(held(pos[v * 3], v * 3, pos.length) * invCell);
+    const qy = Math.floor(sy * invCell);
+    const qz = Math.floor(held(pos[v * 3 + 2], v * 3 + 2, pos.length) * invCell);
+    const key = `${qx},${qy},${qz}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     picked.push(v);
-    const bx = held(pos[v * 3], v * 3, pos.length);
-    const by = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
-    const bz = held(pos[v * 3 + 2], v * 3 + 2, pos.length);
-    let farD2 = -1;
-    let nextIdx = 0;
-    for (let i = 0; i < raw.length; i++) {
-      const rv = held(raw[i], i, raw.length);
-      const dx = held(pos[rv * 3], rv * 3, pos.length) - bx;
-      const dy = held(pos[rv * 3 + 1], rv * 3 + 1, pos.length) - by;
-      const dz = held(pos[rv * 3 + 2], rv * 3 + 2, pos.length) - bz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      const prev = held(minD2[i], i, minD2.length);
-      const cur = d2 < prev ? d2 : prev;
-      minD2[i] = cur;
-      if (cur > farD2) { farD2 = cur; nextIdx = i; }
-    }
-    bestIdx = nextIdx;
   }
   crownCache.set(scan, picked);
   return picked;
@@ -237,9 +220,11 @@ export function buildTreeLeaves(tree: PlacedTree, startId: number): TreeLeaf[] {
   const rng = seededRandom(fnv1a32(`leaves:${tree.i}:${tree.j}`));
   const leaves: TreeLeaf[] = [];
   const tmp = { x: 0, y: 0, z: 0 };
+  const stride = Math.max(1, Math.floor(candidates.length / LEAVES_PER_TREE));
+  const offset = Math.floor(rng() * stride);
 
   for (let slot = 0; slot < LEAVES_PER_TREE; slot++) {
-    const pick = slot % candidates.length;
+    const pick = (offset + slot * stride) % candidates.length;
     const v = held(candidates[pick], pick, candidates.length);
     const su = held(pos[v * 3], v * 3, pos.length);
     const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
