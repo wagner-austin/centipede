@@ -568,7 +568,9 @@ export class Gait {
     this.keepReachable(leg, _swingHip, up, leg.foot);
     if (up.y < 1 || this.body.nearRocks.length > 0 || isClimbSurface(leg.contact.kind)) {
       const stand = footUp(leg.contact, up, _stand);
-      for (let tries = 0; tries < 4; tries++) {
+      // Up to 8 lifts (0.80 units at BUG_SCALE) so a rear leg swinging across an opposing branch
+      // face (ankleRise up to ~0.52) can lift its ankle clear of the bark crease.
+      for (let tries = 0; tries < 8; tries++) {
         poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial, _verdict);
         if (!_verdict.inside) break;
         leg.foot.addScaledVector(up, 0.08 * BUG_SCALE);
