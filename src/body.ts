@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { BUG_SCALE, PLATES, SEGMENTS, plateS, segS } from "./dimensions.js";
+import { floorNear } from "./floor.js";
 import type { Ground } from "./ground.js";
 import { rockTopAt, type Obstacle } from "./rocks.js";
 import { stanceUp } from "./leg-pose.js";
@@ -223,11 +224,23 @@ export class Body {
   }
 
   /**
-   * under, for a point no wood may be near (woodAbout answered false for a ball that holds it): under
-   * the soil, a stone or a nearby boulder's top, with the wood not asked.
+   * under, for a point of a ball whose bounds are known, so that only what they leave open is worked:
+   * the wood alone for a point at or over the highest the floor stands about it, and the soil, the
+   * stones and the boulders alone where no wood may be about. A leg's every point is asked this way,
+   * its bounds worked once round its knee (leg-pose.ts legInside; board task 106f2db8).
+   *
+   * Args:
+   *   p (THREE.Vector3): the point.
+   *   floor (number): floorAbout of a ball that holds p; a point under it, or one it is not a number
+   *     for, is asked about the floor.
+   *   wood (boolean): woodAbout of a ball that holds p.
+   *
+   * Returns:
+   *   boolean: what under answers for p.
    */
-  underOffWood(p: THREE.Vector3): boolean {
-    return this.ground.underTop(p, UNDER) || this.underRock(p);
+  underBy(p: THREE.Vector3, floor: number, wood: boolean): boolean {
+    if (p.y >= floor) return wood && this.ground.trees.insideWood(p.x, p.y, p.z, UNDER);
+    return wood ? this.under(p) : this.ground.underTop(p, UNDER) || this.underRock(p);
   }
 
   /** Whether p is under a nearby boulder's top, within under's whisker. */
@@ -238,9 +251,9 @@ export class Body {
   /**
    * Whether a tree's wood may come within `about` of p, or under's whisker more. False certifies that
    * no point within `about` of p is in the wood or that whisker from it (TreeLayout.mayHoldWood, which
-   * answers for a ball no wider than woodReach, as woodSegmentClear asks it), so under is
-   * underOffWood for every one of them: a leg's points are asked about the wood once, round its knee,
-   * and on the open floor not again (board task 106f2db8).
+   * answers for a ball no wider than woodReach, as woodSegmentClear asks it), so underBy leaves the
+   * wood out for every one of them: a leg's points are asked about the wood once, round its knee, and
+   * on the open floor not again (board task 106f2db8).
    *
    * Args:
    *   p (THREE.Vector3): the ball's middle.
@@ -252,6 +265,24 @@ export class Body {
   woodAbout(p: THREE.Vector3, about: number): boolean {
     const trees = this.ground.trees, reach = about + UNDER + ROUNDING;
     return !(reach <= trees.woodReach) || trees.mayHoldWood(p.x, p.y, p.z, reach);
+  }
+
+  /**
+   * A height at or over which no point within `about` of p is under the soil, a stone or a nearby
+   * boulder: floorNear's bound over that far round it, under's whisker more and ROUNDING for the sums.
+   * A point that high is under only by the wood (underBy), so the soil and the stones are worked once
+   * for a leg and not for each of its points over them (board task 106f2db8). Not a number where p or
+   * `about` is not one, which no point is at or over.
+   *
+   * Args:
+   *   p (THREE.Vector3): the ball's middle.
+   *   about (number): its radius.
+   *
+   * Returns:
+   *   number: that height.
+   */
+  floorAbout(p: THREE.Vector3, about: number): number {
+    return floorNear(this.ground.stones, this.nearRocks, p.x, p.z, about + ROUNDING) + UNDER + ROUNDING;
   }
 
   /**

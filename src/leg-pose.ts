@@ -162,11 +162,11 @@ export function hipOn(segMat: THREE.Matrix4, i: number, side: number, out: THREE
 /** Whether the femur (hip to knee) or tibia (knee to ankle) dips into soil, stone or a boulder anywhere it is tested. */
 export function legInside(body: Body, hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3): boolean {
   // every point tested lies on the femur or the tibia, so no farther from the knee than the longer of
-  // them: where no wood may come that near the knee, none of the points is asked about the wood
-  if (body.woodAbout(knee, Math.max(knee.distanceTo(hip), knee.distanceTo(ankle)))) {
-    return ALONG.some(f => body.under(_lv.lerpVectors(hip, knee, f)) || body.under(_lv.lerpVectors(knee, ankle, f)));
-  }
-  return ALONG.some(f => body.underOffWood(_lv.lerpVectors(hip, knee, f)) || body.underOffWood(_lv.lerpVectors(knee, ankle, f)));
+  // them: where no wood may come that near the knee, none of the points is asked about the wood, and
+  // one at or over the highest the floor stands that near it is asked about the wood alone
+  const about = Math.max(knee.distanceTo(hip), knee.distanceTo(ankle));
+  const wood = body.woodAbout(knee, about), floor = body.floorAbout(knee, about);
+  return ALONG.some(f => body.underBy(_lv.lerpVectors(hip, knee, f), floor, wood) || body.underBy(_lv.lerpVectors(knee, ankle, f), floor, wood));
 }
 
 /**
