@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { BUG_SCALE, LEG_SPAN } from "./dimensions.js";
 import { PROPULSION_MOST } from "./gait.js";
 import type { Obstacle } from "./rocks.js";
-import { FLOOR_UP, SurfaceKind } from "./surface.js";
+import { FLOOR_UP, isClimbSurface } from "./surface.js";
 import type { PathPoint, Point2, Point3 } from "./trail.js";
 import type { TreeLayout } from "./tree-layout.js";
 import { newWallHit } from "./tree-shape.js";
@@ -96,8 +96,8 @@ export const WALL_PASSES = 64;
  */
 export interface Footing { readonly head: PathPoint; readonly fwd: THREE.Vector3; overHead(out: THREE.Vector3): THREE.Vector3 }
 
-/** Whether a point of the path is on bark too steep to stand on: climbed, not walked. */
-export const climbing = (p: PathPoint): boolean => p.kind === SurfaceKind.Bark && p.ny < FLOOR_UP;
+/** Whether a point of the path is on bark or boulder rock too steep to stand on: climbed, not walked. */
+export const climbing = (p: PathPoint): boolean => isClimbSurface(p.kind) && p.ny < FLOOR_UP;
 
 /** What the autopilot or the player is doing. */
 export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }

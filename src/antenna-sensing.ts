@@ -5,7 +5,7 @@ import { newBarkHit } from "./bark-nearest.js";
 import { FEELER_RATE, type Exploration, type FeelerFrame, type Feelers } from "./feeler-motion.js";
 import { antennaLength, antennaRadius, antennaSockets, CLEAR_MARGIN } from "./feelers.js";
 import { rockClears } from "./rocks.js";
-import { newCastHit, SurfaceKind } from "./surface.js";
+import { isClimbSurface, newCastHit } from "./surface.js";
 import { held, smoothstep } from "./util.js";
 
 /** What a tip physically met, at the stepped endpoint the renderer also draws. */
@@ -131,7 +131,7 @@ export class AntennalSensing {
   /** Find a reachable bark surface, rock, or nearby butterfly ahead on this side. */
   private probe(body: Body, f: FeelerFrame, sideIndex: number, side: number, reach: number, freeReach: number, innerReach: number, tapping: boolean): number {
     const h = f.head;
-    const onBark = body.trail.head.kind === SurfaceKind.Bark;
+    const onBark = isClimbSurface(body.trail.head.kind);
     this.ray.origin.copy(this.point);
     let distance = reach, kind = ProbeKind.None;
     // Roots and climbed bark ridges can stand below the head's forward plane. Sample downward as
@@ -143,7 +143,7 @@ export class AntennalSensing {
         for (const down of [0, 0.15, 0.3]) {
           this.ray.direction.copy(h.fwd).applyAxisAngle(h.right, down).applyAxisAngle(h.up, side * (bearing + sweep));
           const hit = body.surface.cast(this.ray, reach, this.cast);
-          if (hit !== null && hit.kind === SurfaceKind.Bark && hit.t < distance) {
+          if (hit !== null && isClimbSurface(hit.kind) && hit.t < distance) {
             const facing = hit.nx * h.fwd.x + hit.ny * h.fwd.y + hit.nz * h.fwd.z < -0.1;
             const surfaceTap = onBark && tapping && down > 0 && hit.nx * h.up.x + hit.ny * h.up.y + hit.nz * h.up.z > 0.4;
             if (facing || surfaceTap) {

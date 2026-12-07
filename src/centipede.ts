@@ -16,7 +16,7 @@ import type { Obstacle } from "./rocks.js";
 import { writeBody, writeLegs } from "./skeleton.js";
 import { newStats, type BugStats } from "./stats.js";
 import { OWN_STEP, Pace, Steering, climbing } from "./steering.js";
-import { SurfaceKind } from "./surface.js";
+import { SurfaceKind, isClimbSurface } from "./surface.js";
 import type { Ground } from "./ground.js";
 import type { StartPose } from "./start.js";
 import type { Stone } from "./stones.js";
@@ -41,10 +41,14 @@ export const TEMPO = 4;
 const FEEL_SPAN = TEMPO * FEELER_STEP;
 /** Bark this far above the soil (past CONTACT_CAP walkable root flares) steers in 3D even on flat branch tops. */
 const ELEVATED_BARK = 6;
-/** Rescue creep share on bark when every leg loses foothold at a thin tip so the head can still turn and back off. */
+/** Boulder tops above this height stay in 3D surface steering so flat crowns are never repelled by 2D wall rings. */
+const ELEVATED_BOULDER = 1;
+/** Rescue creep share on bark/boulders when every leg loses foothold at a thin tip so the head can still turn and back off. */
 const BARK_RESCUE_PROPULSION = 0.15;
-/** Whether the head steers in 3D bark mode: steep climbed bark, or flat branch tops well above ground obstacles. */
-const onTreeBark = (p: PathPoint): boolean => climbing(p) || (p.kind === SurfaceKind.Bark && p.y > terrainHeight(p.x, p.z) + ELEVATED_BARK);
+/** Whether the head steers in 3D surface mode: steep climbed rock/bark, or flat elevated tops well above ground obstacles. */
+const onTreeBark = (p: PathPoint): boolean => climbing(p)
+  || (p.kind === SurfaceKind.Bark && p.y > terrainHeight(p.x, p.z) + ELEVATED_BARK)
+  || (p.kind === SurfaceKind.Boulder && p.y > terrainHeight(p.x, p.z) + ELEVATED_BOULDER);
 
 export class Centipede {
   private readonly m: Model;
@@ -226,7 +230,7 @@ export class Centipede {
     this.gait.catchUpSwings(dt, freq, D);
     const tr = this.body.trail;
     const prop = this.gait.propulsion(D);
-    const v = vWant * (prop === 0 && tr.head.kind === SurfaceKind.Bark ? BARK_RESCUE_PROPULSION : prop);
+    const v = vWant * (prop === 0 && isClimbSurface(tr.head.kind) ? BARK_RESCUE_PROPULSION : prop);
     let stepRate = freq;
     if (v > 1e-4) {
       st.bark = onTreeBark(tr.head) ? tr : null;

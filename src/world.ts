@@ -6,6 +6,7 @@
  * (terrain.ts).
  */
 import * as THREE from "three";
+import { boulderMaterials, placeBoulders } from "./boulders.js";
 import { canvasTexture, paint } from "./canvas.js";
 import { CHUNK, ChunkField } from "./chunks.js";
 import { Ground } from "./ground.js";
@@ -118,9 +119,10 @@ export interface World {
   resetEnvironment(): void;
 }
 
-/** Build the world's authoritative tree layout for WORLD_SEED around ORIGIN_START. */
+/** Build the world's authoritative tree and climbable boulder layout for WORLD_SEED around ORIGIN_START. */
 export function worldTreeLayout(): TreeLayout {
-  return new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
+  const trees = placeTrees(WORLD_SEED, ORIGIN_START);
+  return new TreeLayout([...trees, ...placeBoulders(WORLD_SEED, ORIGIN_START, trees)]);
 }
 
 /**
@@ -223,8 +225,13 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const rocks: Obstacle[] = [];
   const ground = new Ground(layout);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
-  const bark = barkSet(SCANS.map(s => s.id), assets, renderer.capabilities.getMaxAnisotropy(), soilTex);
-  const trees = new TreeField(scene, layout, bark.materials);
+  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const bark = barkSet(SCANS.map(s => s.id), assets, anisotropy, soilTex);
+  const materials = new Map<string, THREE.MeshStandardMaterial>([
+    ...bark.materials.entries(),
+    ...boulderMaterials(anisotropy, bumpTex).entries(),
+  ]);
+  const trees = new TreeField(scene, layout, materials);
 
   return {
     sun, rocks, chunks, trees, ground, barkLoaded: bark.loaded,

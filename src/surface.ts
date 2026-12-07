@@ -52,7 +52,16 @@ export enum SurfaceKind {
   Stone = "stone",
   /** A tree's bark, from its mesh, or the seam where it meets the ground. */
   Bark = "bark",
+  /** A climbable boulder's rock face, from its mesh, or its ground seam. */
+  Boulder = "boulder",
 }
+
+/** Whether a surface kind is a 3D mesh climbable solid (tree bark or large boulder). */
+export const isClimbSurface = (kind: SurfaceKind): boolean => kind === SurfaceKind.Bark || kind === SurfaceKind.Boulder;
+
+/** SurfaceKind owned by a placed 3D solid (boulder scan vs tree bark scan). */
+export const climbKind = (tree: PlacedTree | null): SurfaceKind =>
+  (tree !== null && tree.shape.scan.id.startsWith("boulder_") ? SurfaceKind.Boulder : SurfaceKind.Bark);
 
 /** A point on the ground's surface: where it is, the unit way out of the solid there, and what it is on. */
 export interface SurfacePoint {
@@ -229,7 +238,7 @@ export class Surface {
     if (soil <= bark && soil !== Infinity) {
       out.x = s.x; out.y = s.y; out.z = s.z; out.nx = s.nx; out.ny = s.ny; out.nz = s.nz; out.kind = SurfaceKind.Soil;
     } else if (bark !== Infinity) {
-      out.x = b.x; out.y = b.y; out.z = b.z; out.kind = SurfaceKind.Bark;
+      out.x = b.x; out.y = b.y; out.z = b.z; out.kind = climbKind(b.tree);
       // out of the solid: from the bark toward the point outside it, from the point toward the bark
       // inside, over the distance in the world's units (b.gap is worked in the scan's)
       const turn = inside ? -1 : 1, d = Math.hypot(x - b.x, y - b.y, z - b.z);
@@ -336,9 +345,9 @@ export class Surface {
       out.kind = SurfaceKind.Stone;
       out.stone = stone.stone;
     } else {
-      // the face's own normal: on the bark the way out has nothing else to be read from
+      // the face's own normal: on the bark or boulder the way out has nothing else to be read from
       out.nx = wood.fx; out.ny = wood.fy; out.nz = wood.fz;
-      out.kind = SurfaceKind.Bark;
+      out.kind = climbKind(wood.tree);
       out.tree = wood.tree; out.tri = wood.tri;
     }
     return out;

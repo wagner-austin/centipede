@@ -73,6 +73,10 @@ function partOf(x: number, y: number, z: number): { kind: PartKind; key: string 
  */
 export function treeParts(shape: TreeShape, prefix: string): PartPlan[] {
   const m = shape.scan.mesh, p = m.positions, ix = m.indices;
+  if (shape.scan.id.startsWith("boulder_")) {
+    const all = Array.from({ length: ix.length / 3 }, (_, t) => t);
+    return [{ kind: PartKind.TrunkLow, component: "boulder", name: `${prefix}:boulder`, build: () => partGeometry(shape, all) }];
+  }
   const bins = new Map<string, { kind: PartKind; tris: number[] }>();
   for (let t = 0; t < ix.length / 3; t++) {
     let cu = 0, cy = 0, cv = 0;

@@ -11,7 +11,7 @@ import * as THREE from "three";
 import type { Body } from "./body.js";
 import { BODY, BUG_SCALE, LEG, legScale, segWidth } from "./dimensions.js";
 import { clamp } from "./overlay/CursorState.js";
-import { FLOOR_UP, SurfaceKind, type Contact } from "./surface.js";
+import { FLOOR_UP, isClimbSurface, type Contact } from "./surface.js";
 
 export const UP = new THREE.Vector3(0, 1, 0);
 /** How far from upright the steepest ground a leg stands on by the vertical leans: atan(ROOT_SLOPE_MAX). */
@@ -56,7 +56,7 @@ export function stanceUp(up: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
  *   THREE.Vector3: out, a unit vector.
  */
 export function footUp(contact: Contact, stance: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  if (contact.kind !== SurfaceKind.Bark) return out.copy(stance);
+  if (!isClimbSurface(contact.kind)) return out.copy(stance);
   return stanceUp(_face.set(contact.nx, contact.ny, contact.nz), out);
 }
 

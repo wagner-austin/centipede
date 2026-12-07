@@ -1,0 +1,316 @@
+/**
+ * Large climbable boulders of varying sizes (board task fa24658b): closed, welded, star-shaped
+ * procedural rock scans built directly into ScanModel (tree-shape.ts) so they share the exact 3D
+ * climbing, contact, steering, camera, prop-exclusion, and streaming pipeline as tree bark.
+ */
+import * as THREE from "three";
+import { canvasTexture, paint } from "./canvas.js";
+import { ROUTES } from "./routes.js";
+import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
+import { WALL_CLEARANCE } from "./steering.js";
+import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
+import { LOAD_MARGIN } from "./tree-field.js";
+import {
+  START_CELL, TREE_CELL, TreeLayout, blocksStart, type PlacedTree,
+} from "./tree-layout.js";
+import type { TrunkMesh } from "./tree-scan.js";
+import { buildScan, newWallHit, standTree, type ScanModel } from "./tree-shape.js";
+import { held, makeNoise3 } from "./util.js";
+import { fnv1a32 } from "./world/hash.js";
+import { seededRandom } from "./world/random.js";
+
+/** Scan-ID prefix distinguishing climbable boulders from scanned tree trunks. */
+export const BOULDER_PREFIX = "boulder_";
+/** Whether a scan ID belongs to a climbable boulder rather than a tree trunk. */
+export const isBoulderId = (id: string): boolean => id.startsWith(BOULDER_PREFIX);
+
+/** Base cell index for placed boulders so boulder (i, j) keys never collide with tree cells. */
+export const BOULDER_ID_BASE = 1000;
+/** Scale multiplier range for placed boulders: keeps WOOD_REACH * k >= 7.0 > feeler reach and gridMargin >= 29 > START_CLEAR. */
+export const BOULDER_SCALE = { lo: 0.44, hi: 0.56 } as const;
+/** Depth below y = 0 (scan metres) that every boulder base extends, guaranteeing buried rock under any soil slope. */
+export const BOULDER_BURIAL = 0.035;
+/** Minimum horizontal clearance between a boulder footprint and any tree's bark or another boulder (units). */
+const TREE_GAP = 8;
+const BOULDER_GAP = 10;
+/** Extra margin past LOAD_MARGIN keeping the open-floor clearing free of streamed boulders. */
+const OPEN_CLEAR_MARGIN = LOAD_MARGIN + 25;
+
+/** Design specification for one climbable boulder archetype in scan metres. */
+export interface BoulderSpec {
+  readonly id: string;
+  readonly seed: number;
+  readonly radius: number;
+  readonly height: number;
+  readonly strata: number;
+  readonly flatTop: number;
+  readonly hue: number;
+  readonly sat: number;
+  readonly light: number;
+  readonly moss: number;
+}
+
+/** Four varied climbable boulder archetypes ranging from medium granite blocks (~5u tall) to giant mossy outcrops (~16u tall). */
+export const BOULDER_SPECS: readonly BoulderSpec[] = [
+  { id: "boulder_01", seed: 4101, radius: 0.085, height: 0.075, strata: 0.025, flatTop: 0.18, hue: 0.08, sat: 0.08, light: 0.34, moss: 0.24 },
+  { id: "boulder_02", seed: 4202, radius: 0.135, height: 0.095, strata: 0.045, flatTop: 0.42, hue: 0.09, sat: 0.11, light: 0.37, moss: 0.32 },
+  { id: "boulder_03", seed: 4303, radius: 0.165, height: 0.165, strata: 0.035, flatTop: 0.18, hue: 0.06, sat: 0.06, light: 0.28, moss: 0.36 },
+  { id: "boulder_04", seed: 4404, radius: 0.215, height: 0.225, strata: 0.040, flatTop: 0.28, hue: 0.10, sat: 0.09, light: 0.31, moss: 0.48 },
+];
+
+/**
+ * Build a closed, welded, star-shaped boulder TrunkMesh in scan metres from a subdivided icosahedron.
+ * Because every vertex moves radially with strictly positive radius, the shell is guaranteed manifold
+ * with zero open edges and zero self-crossings.
+ */
+export function boulderMesh(spec: BoulderSpec): TrunkMesh {
+  const ico = new THREE.IcosahedronGeometry(1, 5);
+  const rawPos = ico.getAttribute("position");
+  const noise = makeNoise3(spec.seed);
+  const keyToIndex = new Map<string, number>();
+  const unitVerts: number[] = [];
+  const indicesList: number[] = [];
+  for (let i = 0; i < rawPos.count; i++) {
+    const ux = rawPos.getX(i), uy = rawPos.getY(i), uz = rawPos.getZ(i);
+    const key = `${Math.round(ux * 1e5)},${Math.round(uy * 1e5)},${Math.round(uz * 1e5)}`;
+    let idx = keyToIndex.get(key);
+    if (idx === undefined) {
+      idx = unitVerts.length / 3;
+      keyToIndex.set(key, idx);
+      unitVerts.push(ux, uy, uz);
+    }
+    indicesList.push(idx);
+  }
+  ico.dispose();
+
+  const vertCount = unitVerts.length / 3;
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  let maxAbove = 0;
+  const rawY = new Float32Array(vertCount);
+  for (let v = 0; v < vertCount; v++) {
+    const ux = held(unitVerts[v * 3], v * 3, unitVerts.length);
+    const uy = held(unitVerts[v * 3 + 1], v * 3 + 1, unitVerts.length);
+    const uz = held(unitVerts[v * 3 + 2], v * 3 + 2, unitVerts.length);
+    const n1 = noise(ux * 1.4 + 3, uy * 1.4, uz * 1.4);
+    const n2 = noise(ux * 3.2, uy * 3.2 + 7, uz * 3.2);
+    const n3 = noise(ux * 6.5 + 5, uy * 6.5, uz * 6.5 + 2);
+    const strata = Math.sin(uy * 14 + n1 * 3) * 0.45 * spec.strata;
+    // Rooted outcrop profile: widest near the soil line (uy = 0) with a gentle base flare so the
+    // exposed rock meets the dirt at an obtuse/vertical angle with zero acute undercut traps.
+    const flare = 1 + 0.08 * Math.exp(-Math.abs(uy) * 5);
+    const rad = Math.max(0.6, (1 + 0.14 * n1 + 0.05 * n2 + 0.02 * n3 + strata) * flare);
+    positions[v * 3] = ux * rad * spec.radius;
+    positions[v * 3 + 2] = uz * rad * spec.radius;
+    if (uy >= 0) {
+      const y = Math.tanh(uy * (1 + spec.flatTop * 2.2)) * rad;
+      rawY[v] = y;
+      if (y > maxAbove) maxAbove = y;
+    } else {
+      rawY[v] = uy;
+    }
+  }
+
+  for (let v = 0; v < vertCount; v++) {
+    const ry = held(rawY[v], v, rawY.length);
+    const y = ry >= 0 ? (ry / maxAbove) * spec.height : ry * BOULDER_BURIAL;
+    const px = held(positions[v * 3], v * 3, positions.length);
+    const pz = held(positions[v * 3 + 2], v * 3 + 2, positions.length);
+    positions[v * 3 + 1] = y;
+    uvs[v * 2] = (px + y * 0.5) * 7;
+    uvs[v * 2 + 1] = (pz + y * 0.5) * 7;
+  }
+
+  const indices = Uint32Array.from(indicesList);
+  const normals = new Float32Array(vertCount * 3);
+  for (let t = 0; t < indices.length; t += 3) {
+    const ia = held(indices[t], t, indices.length);
+    const ib = held(indices[t + 1], t + 1, indices.length);
+    const ic = held(indices[t + 2], t + 2, indices.length);
+    const ax = held(positions[ia * 3], ia * 3, positions.length);
+    const ay = held(positions[ia * 3 + 1], ia * 3 + 1, positions.length);
+    const az = held(positions[ia * 3 + 2], ia * 3 + 2, positions.length);
+    const ux = held(positions[ib * 3], ib * 3, positions.length) - ax;
+    const uy = held(positions[ib * 3 + 1], ib * 3 + 1, positions.length) - ay;
+    const uz = held(positions[ib * 3 + 2], ib * 3 + 2, positions.length) - az;
+    const wx = held(positions[ic * 3], ic * 3, positions.length) - ax;
+    const wy = held(positions[ic * 3 + 1], ic * 3 + 1, positions.length) - ay;
+    const wz = held(positions[ic * 3 + 2], ic * 3 + 2, positions.length) - az;
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    for (const iv of [ia, ib, ic]) {
+      normals[iv * 3] = held(normals[iv * 3], iv * 3, normals.length) + nx;
+      normals[iv * 3 + 1] = held(normals[iv * 3 + 1], iv * 3 + 1, normals.length) + ny;
+      normals[iv * 3 + 2] = held(normals[iv * 3 + 2], iv * 3 + 2, normals.length) + nz;
+    }
+  }
+  for (let v = 0; v < vertCount; v++) {
+    const nx = held(normals[v * 3], v * 3, normals.length);
+    const ny = held(normals[v * 3 + 1], v * 3 + 1, normals.length);
+    const nz = held(normals[v * 3 + 2], v * 3 + 2, normals.length);
+    const len = Math.hypot(nx, ny, nz);
+    normals[v * 3] = nx / len;
+    normals[v * 3 + 1] = ny / len;
+    normals[v * 3 + 2] = nz / len;
+  }
+  return { positions, normals, uvs, indices };
+}
+
+/** Authoritative ScanModels for all four climbable boulder archetypes, built once at module load. */
+export const BOULDER_SCANS: readonly ScanModel[] = BOULDER_SPECS.map(spec => buildScan(spec.id, boulderMesh(spec)));
+
+/** Whether a candidate boulder at (x, z) with footprint r keeps clear of every fixed route and open clearing. */
+function clearsRoutes(x: number, z: number, r: number): boolean {
+  for (const [name, pose] of ROUTES.entries()) {
+    if (name === "open" && Math.hypot(wrapCoord(x - pose.x), wrapCoord(z - pose.z)) - r < OPEN_CLEAR_MARGIN) return false;
+    const fx = Math.sin(pose.heading), fz = Math.cos(pose.heading);
+    for (let s = -BODY_FRONT; s <= BODY_BACK + 4; s += 2) {
+      const rx = pose.x - fx * s, rz = pose.z - fz * s;
+      if (Math.hypot(wrapCoord(x - rx), wrapCoord(z - rz)) < r + WALL_CLEARANCE + 4) return false;
+    }
+  }
+  return true;
+}
+
+/** Planned start-grove showcase boulders framing the origin clearing on Frame 1 across all four sizes. */
+const START_BOULDERS: readonly { readonly specIndex: number; readonly scale: number; readonly angle: number; readonly dist: number; readonly turn: number }[] = [
+  { specIndex: 0, scale: 0.46, angle: -0.95, dist: 38, turn: 0.7 },
+  { specIndex: 2, scale: 0.48, angle: 0.96, dist: 46, turn: 2.1 },
+  { specIndex: 3, scale: 0.52, angle: -1.25, dist: 74, turn: 4.3 },
+  { specIndex: 1, scale: 0.50, angle: 1.80, dist: 54, turn: 1.2 },
+];
+
+/**
+ * Place climbable boulders of varying sizes across all groves, with four varied showcase boulders
+ * flanking the start clearing on Frame 1 while keeping clear of the start body, all fixed routes,
+ * the open-floor clearing, every tree trunk, and each other.
+ *
+ * Args:
+ *   seed (number): world seed.
+ *   start (StartPose): the game's starting pose.
+ *   trees (readonly PlacedTree[]): the already-placed trees.
+ *
+ * Returns:
+ *   PlacedTree[]: placed climbable boulders ready to join TreeLayout.
+ */
+export function placeBoulders(seed: number, start: StartPose, trees: readonly PlacedTree[]): PlacedTree[] {
+  const treeLayout = new TreeLayout(trees);
+  const gap = startGap(start);
+  const hit = newWallHit();
+  const placed: PlacedTree[] = [];
+  const perSide = WORLD_SIZE / TREE_CELL;
+
+  const fits = (x: number, z: number, r: number): boolean => {
+    if (blocksStart(gap(x, z), r)) return false;
+    if (!clearsRoutes(x, z, r)) return false;
+    if (treeLayout.wall(x, z, false, hit).dist < r + TREE_GAP) return false;
+    for (const b of placed) {
+      if (Math.hypot(wrapCoord(x - b.x), wrapCoord(z - b.z)) < r + b.shape.footprint + BOULDER_GAP) return false;
+    }
+    return true;
+  };
+
+  let idSeq = 0;
+  // Showcase boulders framing the start clearing (visible immediately from ORIGIN_START)
+  for (const spot of START_BOULDERS) {
+    const scan = held(BOULDER_SCANS[spot.specIndex], spot.specIndex, BOULDER_SCANS.length);
+    const shape = standTree(scan, spot.scale, spot.turn);
+    const x = wrapCoord(start.x + Math.sin(start.heading + spot.angle) * spot.dist);
+    const z = wrapCoord(start.z + Math.cos(start.heading + spot.angle) * spot.dist);
+    if (fits(x, z, shape.footprint)) {
+      placed.push({ i: BOULDER_ID_BASE + idSeq++, j: 0, x, y: terrainHeight(x, z), z, shape });
+    }
+  }
+
+  // Two varied climbable boulders near each non-start grove's primary tree
+  for (const primary of trees) {
+    if (primary.i >= perSide || (primary.i === START_CELL && primary.j === START_CELL)) continue;
+    const rng = seededRandom(fnv1a32(`boulder:${primary.i}:${primary.j}`) ^ seed);
+    for (let slot = 0; slot < 2; slot++) {
+      const which = (primary.i * 3 + primary.j * 5 + slot * 2) % BOULDER_SCANS.length;
+      const scan = held(BOULDER_SCANS[which], which, BOULDER_SCANS.length);
+      const scale = BOULDER_SCALE.lo + rng() * (BOULDER_SCALE.hi - BOULDER_SCALE.lo);
+      const shape = standTree(scan, scale, rng() * Math.PI * 2);
+      const baseAngle = rng() * Math.PI * 2;
+      const dist = 48 + rng() * 54;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const angle = baseAngle + attempt * (Math.PI / 4);
+        const x = wrapCoord(primary.x + Math.sin(angle) * dist);
+        const z = wrapCoord(primary.z + Math.cos(angle) * dist);
+        if (fits(x, z, shape.footprint)) {
+          placed.push({ i: BOULDER_ID_BASE + idSeq++, j: 0, x, y: terrainHeight(x, z), z, shape });
+          break;
+        }
+      }
+    }
+  }
+
+  return placed;
+}
+
+const paintedRockCanvases = new Map<string, HTMLCanvasElement>();
+
+/** Seamless procedural granite/moss diffuse texture painted once per boulder archetype. */
+function rockCanvas(spec: BoulderSpec): HTMLCanvasElement {
+  const existing = paintedRockCanvases.get(spec.id);
+  if (existing !== undefined) return existing;
+  const size = 256, { canvas, g } = paint(size, size);
+  const rng = seededRandom(spec.seed * 31 + 17);
+  const base = new THREE.Color().setHSL(spec.hue, spec.sat, spec.light, THREE.SRGBColorSpace);
+  g.fillStyle = `#${base.getHexString()}`;
+  g.fillRect(0, 0, size, size);
+  const wrapped = (draw: (dx: number, dy: number) => void): void => {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) draw(dx, dy);
+  };
+  const blotch = (x: number, y: number, r: number, color: string): void => {
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grad;
+    wrapped((dx, dy) => {
+      if (x + dx + r < 0 || x + dx - r > size || y + dy + r < 0 || y + dy - r > size) return;
+      g.save(); g.translate(dx, dy); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore();
+    });
+  };
+  // mineral mottling and darker fracture pockets
+  for (let i = 0; i < 90; i++) {
+    const dark = rng() < 0.55;
+    blotch(rng() * size, rng() * size, 12 + rng() * 38,
+      dark ? `rgba(26,24,22,${0.18 + rng() * 0.22})` : `rgba(170,164,152,${0.12 + rng() * 0.16})`);
+  }
+  // moss and lichen patches scaled by spec.moss
+  const mossCount = Math.round(28 * spec.moss);
+  for (let i = 0; i < mossCount; i++) {
+    blotch(rng() * size, rng() * size, 10 + rng() * 28, `rgba(92,108,58,${0.22 + rng() * 0.28})`);
+  }
+  // fine stone speckle
+  for (let i = 0; i < 2400; i++) {
+    const v = rng();
+    g.fillStyle = v < 0.5 ? `rgba(20,18,16,${0.28 + rng() * 0.25})` : `rgba(195,190,180,${0.22 + rng() * 0.22})`;
+    const r = 0.8 + rng() * 1.6;
+    g.fillRect(rng() * size, rng() * size, r, r);
+  }
+  paintedRockCanvases.set(spec.id, canvas);
+  return canvas;
+}
+
+/**
+ * Create rocky PBR materials for every climbable boulder archetype, sharing the world's bump map.
+ *
+ * Args:
+ *   anisotropy (number): max texture anisotropy supported by the renderer.
+ *   bumpTex (THREE.Texture): shared rocky bump map from world.ts.
+ *
+ * Returns:
+ *   ReadonlyMap<string, THREE.MeshStandardMaterial>: one material per boulder scan ID.
+ */
+export function boulderMaterials(anisotropy: number, bumpTex: THREE.Texture): ReadonlyMap<string, THREE.MeshStandardMaterial> {
+  const map = new Map<string, THREE.MeshStandardMaterial>();
+  for (const spec of BOULDER_SPECS) {
+    const tex = canvasTexture(rockCanvas(spec), true, anisotropy);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    map.set(spec.id, new THREE.MeshStandardMaterial({
+      map: tex, bumpMap: bumpTex, bumpScale: 1.8, roughness: 0.92, metalness: 0.03, side: THREE.FrontSide,
+    }));
+  }
+  return map;
+}
