@@ -9,7 +9,7 @@ import { Body } from "../src/body.js";
 import { BUG_SCALE } from "../src/dimensions.js";
 import { Gait, duty, stride } from "../src/gait.js";
 import { Ground } from "../src/ground.js";
-import { hipOf, legInside, poseLeg, type LegPose } from "../src/leg-pose.js";
+import { footUp, hipOf, legInside, poseLeg, type LegPose } from "../src/leg-pose.js";
 import { newStats } from "../src/stats.js";
 import { SurfaceKind } from "../src/surface.js";
 import { TreeLayout } from "../src/tree-layout.js";
@@ -92,6 +92,65 @@ describe("Gait steep-bark swing lift", () => {
     expect(leg.foot.y).toBeCloseTo(plainLeg.foot.y, 6);
     expect(leg.foot.z).toBeCloseTo(plainLeg.foot.z, 6);
     expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeCloseTo(0.08 * BUG_SCALE, 6);
+    expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
+  });
+
+  test("lifts a swinging foot past 4 steps when its posed ankle lies deep inside an overhanging bark ridge", () => {
+    const plainLayout = new TreeLayout([tree(standTree(buildScan("plain", boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05)), SCALE, 0))]);
+    const plain = climbWall(plainLayout);
+    const plainLeg = plain.gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (plainLeg === undefined) throw new Error("missing leg 8 side 1");
+
+    const plainSeg = plain.body.seg(plainLeg.i);
+    const plainHip = hipOf(plain.body, plainLeg.i, plainLeg.side, new THREE.Vector3());
+    const startP = plainLeg.p - 0.005, endP = plainLeg.p + 0.5;
+    plainLeg.lift.set(FACE_X + 0.01, plainHip.y - 1.6, plainHip.z + 1.0);
+    plainLeg.foot.copy(plainLeg.lift);
+    plainLeg.contact.kind = SurfaceKind.Bark;
+    plainLeg.contact.nx = 1; plainLeg.contact.ny = 0; plainLeg.contact.nz = 0;
+    plainLeg.step = { kind: "swinging", start: startP, end: endP };
+
+    const S = stride(1), D = duty(1);
+    plain.gait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+    const plainPose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(plain.body, plainLeg.i, plainHip, plainLeg.foot, plainSeg.ground, plainSeg.ground, plainPose);
+
+    // Ridge extending 0.45 units outward past plainPose.ankle along +x (strictly clear of foot)
+    // requires 5 lift steps (5 * 0.08 * BUG_SCALE = 0.50 > 0.45), more than the former 4-step cap.
+    const a = plainPose.ankle, f = plainLeg.foot;
+    const ridge = boxMesh(
+      (a.x - 0.04) * TO_SCAN, (a.x + 0.45) * TO_SCAN,
+      (a.y - 0.08) * TO_SCAN, (a.y + 0.08) * TO_SCAN,
+      (a.z - 0.08) * TO_SCAN, (a.z + 0.08) * TO_SCAN,
+    );
+    const ridgedLayout = new TreeLayout([
+      tree(standTree(buildScan("deep-ridge", mergeMeshes(boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05), ridge)), SCALE, 0)),
+    ]);
+    const ridged = climbWall(ridgedLayout);
+    const leg = ridged.gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (leg === undefined) throw new Error("missing leg 8 side 1");
+    const seg = ridged.body.seg(leg.i);
+    const hip = hipOf(ridged.body, leg.i, leg.side, new THREE.Vector3());
+    expect(ridged.body.ground.trees.woodGap(f.x, f.y, f.z)).toBeGreaterThan(0.01);
+    expect(legInside(ridged.body, hip, plainPose.knee, plainPose.ankle)).toBe(true);
+
+    leg.lift.copy(plainLeg.lift);
+    leg.foot.copy(plainLeg.lift);
+    leg.contact.kind = SurfaceKind.Bark;
+    leg.contact.nx = 1; leg.contact.ny = 0; leg.contact.nz = 0;
+    leg.step = { kind: "swinging", start: startP, end: endP };
+
+    ridged.gait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+    const stand = footUp(leg.contact, seg.ground, new THREE.Vector3());
+    const pose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(ridged.body, leg.i, hip, leg.foot, seg.ground, stand, pose);
+    expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeGreaterThan(4 * 0.08 * BUG_SCALE);
     expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
 });
