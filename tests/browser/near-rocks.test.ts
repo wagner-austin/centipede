@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { Game } from "../../src/game.js";
 import type { Obstacle } from "../../src/rocks.js";
+import type { Point3 } from "../../src/trail.js";
 import { WORLD_SIZE } from "../../src/terrain.js";
 import { BERTH } from "./boulders.js";
 import { makeGame } from "./page.js";
@@ -29,7 +30,7 @@ test("no point the gait pushes off the rocks lies in an obstacle the near-rock l
       if (Math.hypot(p.x - r.x, p.z - r.z) < r.r + BERTH && !body.nearRocks.includes(r)) missed.push({ x: p.x, z: p.z, rock: r });
     }
   };
-  body.offRocks = (p: THREE.Vector3): void => { pushes++; check(p); offRocks(p); check(p); };
+  body.offRocks = (p: THREE.Vector3, from: Point3): void => { pushes++; check(p); offRocks(p, from); check(p); };
   body.offRocksWithin = (p: THREE.Vector3, hip: THREE.Vector3, reach: number): void => {
     pushes++; check(p); offRocksWithin(p, hip, reach); check(p);
   };
