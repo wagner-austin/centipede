@@ -65,16 +65,11 @@ test.each([0, 17, -31].flatMap(origin => [1, 2].flatMap(contacts => [0, 0.063].m
   expect(centroid()).toBeCloseTo(rest, 6);
 });
 
-test("the game keeps nearby scenery clear with lighter distance haze and renders a daylight skybox", () => {
+test("the game renders without scene fog and renders a clear daylight skybox", () => {
   const open = ROUTES.get("open");
   if (open === undefined) throw new Error("OPEN_ROUTE_MISSING");
   const game = makeGame(undefined, open);
-  const fog = game.scene.fog;
-  if (!(fog instanceof THREE.FogExp2)) throw new Error("SCENE_FOG_MISSING: expected exponential distance haze");
-  // Visibility targets: at least 94% of the scene at20m, 69% at50m.
-  expect(Math.exp(-Math.pow(fog.density * 20, 2))).toBeGreaterThan(0.94);
-  expect(Math.exp(-Math.pow(fog.density * 50, 2))).toBeGreaterThan(0.69);
-  expect(fog.density).toBeGreaterThan(0);
+  expect(game.scene.fog).toBeNull();
 
   const side = 64;
   game.renderer.setPixelRatio(1);

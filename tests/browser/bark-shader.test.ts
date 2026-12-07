@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { afterAll, expect, test } from "vitest";
 import { DETAIL_MEAN, DETAIL_TILE, SOIL_CREEP, barkShader, type BarkMaps } from "../../src/bark-shader.js";
+import { newOcclusionUniforms } from "../../src/occlusion.js";
 import { terrainHeight, wrapK } from "../../src/terrain.js";
 import { held } from "../../src/util.js";
 
@@ -54,7 +55,7 @@ function probed(material: THREE.MeshStandardMaterial, probe: "diffuseColor.rgb" 
 }
 
 const bark = (maps: BarkMaps, probe: "diffuseColor.rgb" | "normal", colour: THREE.Color, normalMap: THREE.Texture | null): THREE.MeshStandardMaterial =>
-  probed(new THREE.MeshStandardMaterial({ color: colour, normalMap }), probe, "bark", shader => { barkShader(shader, maps); });
+  probed(new THREE.MeshStandardMaterial({ color: colour, normalMap }), probe, "bark", shader => { barkShader(shader, maps, newOcclusionUniforms(0)); });
 
 /** The bark's maps: the close-up bark's colour and normals given, the soil a flat 0.5. */
 const mapsOf = (detail: THREE.DataTexture, detailNormal: THREE.DataTexture): BarkMaps => ({ detail, detailNormal, soil: texels(1, 1, [grey(0.5)]) });
