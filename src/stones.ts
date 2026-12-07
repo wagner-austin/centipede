@@ -177,6 +177,12 @@ export const newStoneHit = (): StoneHit => ({ ...newGridHit(), stone: null });
 export class StoneField implements HeightParts<Stone> {
   readonly stones: Stone[] = [];
   private readonly cells = new Map<number, Map<number, Stone[]>>();
+  /**
+   * The bucket read last and its stones. Putting a stone in a bucket makes that bucket a new list
+   * (index), so it sets i to NaN, which equals no bucket's; taking one out edits the bucket's own
+   * list, the one kept here.
+   */
+  private readonly lastBucket: { i: number; j: number; stones: readonly Stone[] } = { i: NaN, j: NaN, stones: NO_STONES };
   private readonly one = newGridHit();
   /** One stone's spline reading, and the field's for body(). */
   private readonly stoneSlope: FieldSlope = { y: 0, sx: 0, sz: 0 };
@@ -192,6 +198,7 @@ export class StoneField implements HeightParts<Stone> {
   }
 
   private index(s: Stone): void {
+    this.lastBucket.i = NaN;
     for (const [i, j] of this.bucketsOf(s)) {
       const column = this.cells.get(i) ?? new Map<number, Stone[]>();
       this.cells.set(i, column);
@@ -207,8 +214,19 @@ export class StoneField implements HeightParts<Stone> {
     }
   }
 
+  /**
+   * A bucket's stones. The bucket asked for last is kept until a stone is put in any (lastBucket): a
+   * body's points are asked in turn, thousands a frame, each beside the last, so most lie in the
+   * bucket just read and cost no lookup (board task 106f2db8).
+   */
   private bucket(i: number, j: number): readonly Stone[] {
-    return this.cells.get(i)?.get(j) ?? NO_STONES;
+    const last = this.lastBucket;
+    if (i !== last.i || j !== last.j) {
+      last.i = i;
+      last.j = j;
+      last.stones = this.cells.get(i)?.get(j) ?? NO_STONES;
+    }
+    return last.stones;
   }
 
   private near(x: number, z: number): readonly Stone[] {
