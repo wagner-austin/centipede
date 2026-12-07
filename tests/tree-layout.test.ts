@@ -12,6 +12,8 @@ import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
 import { NONE } from "../src/grid.js";
 import { Ground } from "../src/ground.js";
 import { ORIGIN_START, startGap, type StartPose } from "../src/start.js";
+import { CLEARANCE } from "../src/steering.js";
+import { ROUTES } from "../src/routes.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import {
   BURIED, SCALE, SCANS, SOIL_LINE, START_CELL, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
@@ -158,6 +160,24 @@ describe("placing the world's trees", () => {
   test("differs from world to world and is the same each time for one", () => {
     expect(placeTrees(0, ORIGIN_START)).toStrictEqual(WORLD);
     expect(placeTrees(1, ORIGIN_START).map(t => t.x)).not.toStrictEqual(WORLD.map(t => t.x));
+  });
+
+  test("refuses a start pose whose body enters or crowds any tree's bark, and accepts ORIGIN_START and every route", () => {
+    const own = WORLD.find(t => t.i === START_CELL && t.j === START_CELL);
+    if (own === undefined) throw new Error("no start tree");
+    // ORIGIN_START keeps full START_CLEAR; every fixed route (including close-to-bark foot) passes CLEARANCE
+    expect(LAYOUT.assertStartClear(ORIGIN_START, START_CLEAR)).toBeGreaterThanOrEqual(START_CLEAR);
+    for (const start of ROUTES.values()) expect(LAYOUT.assertStartClear(start, CLEARANCE)).toBeGreaterThanOrEqual(CLEARANCE);
+    // Starting inside the start tree's wood (or its wrapped twin) throws START_IN_TREE naming start and tree
+    expect(() => LAYOUT.assertStartClear({ x: own.x, z: own.z, heading: 0 }, CLEARANCE))
+      .toThrow(new RegExp(`^START_IN_TREE: start \\(${own.x.toFixed(1)}, ${own.z.toFixed(1)}, heading 0\\.000\\) comes within 0\\.00 of tree ${own.i},${own.j}`));
+    expect(() => LAYOUT.assertStartClear({ x: own.x + WORLD_SIZE, z: own.z, heading: 0 }, CLEARANCE))
+      .toThrow(new RegExp(`^START_IN_TREE:.*tree ${own.i},${own.j}`));
+    // A start whose head is clear but whose trailing body enters another tree's bark is also refused
+    const other = held(WORLD[0], 0, WORLD.length);
+    const tailInTree: StartPose = { x: other.x, z: other.z + 6, heading: 0 };
+    expect(() => LAYOUT.assertStartClear(tailInTree, CLEARANCE))
+      .toThrow(new RegExp(`^START_IN_TREE:.*tree ${other.i},${other.j}`));
   });
 });
 
