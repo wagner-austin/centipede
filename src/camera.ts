@@ -27,7 +27,9 @@ const ARM_START = 1, ARM_STEP = 0.2;
 /** Wall-time rates (per second) for easing arm pull-in, arm release, and steep-bark normal smoothing. */
 export const PULL_IN_RATE = 10;
 export const REACH_EASE_RATE = 3;
-const UP_SMOOTH_RATE = 6;
+export const UP_SMOOTH_RATE = 6;
+/** Two unit directions whose angle has a sine under this are in line: the same way, or exactly opposite. */
+const IN_LINE = 1e-9;
 /**
  * When bark shortens the following camera arm below this share of its desired distance on steep bark,
  * orbit azimuth smoothly toward the open side at up to ORBIT_CLEAR_RATE (rad/s), bounded within
@@ -57,7 +59,37 @@ export const UNDER_START = -0.2, UNDER_FULL = -0.7;
 export function elevationShare(upY: number): number {
   return 1 - 2 * smoothstep(UNDER_START, UNDER_FULL, upY);
 }
-const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
+const _arm = new THREE.Vector3(), _probe = new THREE.Vector3(), _across = new THREE.Vector3(), _aside = new THREE.Vector3();
+
+/**
+ * Turn a unit direction toward a unit goal by a share of the angle between them, along the great
+ * circle through both, so the angle left shrinks by that share whatever its size (a straight-line
+ * blend of the two, made unit again, does not move at all toward a goal exactly opposite, and barely
+ * toward one nearly so). A goal exactly opposite names no great circle of its own: the turn then
+ * swings past `aside`, or past world up where `aside` is itself in line with the direction.
+ *
+ * Args:
+ *   up (THREE.Vector3): the direction, unit; turned in place.
+ *   goal (THREE.Vector3): where it is turning to, unit.
+ *   share (number): how much of the angle between them to turn through, 0 to 1.
+ *   aside (THREE.Vector3): a level unit direction, which a turn right round swings past.
+ *
+ * Returns:
+ *   THREE.Vector3: `up`, turned.
+ */
+export function turnToward(up: THREE.Vector3, goal: THREE.Vector3, share: number, aside: THREE.Vector3): THREE.Vector3 {
+  // the goal's part square to the direction is the way to turn, and as long as the sine of the angle between
+  const along = up.dot(goal), sine = _across.copy(goal).addScaledVector(up, -along).length();
+  let across = sine;
+  if (sine < IN_LINE) {
+    if (along > 0) return up.copy(goal);
+    across = _across.copy(aside).addScaledVector(up, -aside.dot(up)).length();
+    // a level `aside` in line with the direction leaves the direction level, so world up is square to it
+    if (across < IN_LINE) across = _across.set(0, 1, 0).addScaledVector(up, -up.y).length();
+  }
+  const by = share * Math.atan2(sine, along);
+  return up.multiplyScalar(Math.cos(by)).addScaledVector(_across, Math.sin(by) / across).normalize();
+}
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
 export interface Bark { barkClearance(p: THREE.Vector3): number }
@@ -182,7 +214,8 @@ export class OrbitCam {
       this.smoothUp.copy(goalUp);
       this.hasUp = true;
     } else {
-      this.smoothUp.lerp(goalUp, 1 - Math.exp(-UP_SMOOTH_RATE * dt)).normalize();
+      // right round, it swings past the side the camera stands on
+      turnToward(this.smoothUp, goalUp, 1 - Math.exp(-UP_SMOOTH_RATE * dt), _aside.set(Math.sin(this.az), 0, Math.cos(this.az)));
     }
     this.share = elevationShare(this.smoothUp.y);
     const steep = Math.hypot(this.smoothUp.x, this.smoothUp.z) > 0.35;
