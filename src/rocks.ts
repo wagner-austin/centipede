@@ -189,6 +189,9 @@ export function rockEnvelope(geo: THREE.BufferGeometry, bins: number): Envelope 
  *   number: its height there, or -Infinity outside its footprint.
  */
 export function rockTopAt(rock: Obstacle, x: number, z: number): number {
+  // a point is never nearer the middle than it is along x alone, so one off the footprint along x is
+  // off it, answered without its distance (most of what is asked: every rock about, for every point)
+  if (Math.abs(x - rock.x) >= rock.r) return -Infinity;
   const d = Math.hypot(x - rock.x, z - rock.z);
   if (d >= rock.r) return -Infinity;
   const b = Math.min(rock.env.length - 1, Math.floor((d / rock.r) * rock.env.length));
@@ -211,7 +214,9 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
  * in f, q the base's and h the direction's horizontal part, clamped to the stretch, and is empty
  * where there is no root (the stretch misses the circle: the root is NaN and no comparison takes it);
  * an upright stretch, with no horizontal part (a = 0), is over the disc along all of its length or
- * none of it.
+ * none of it. The rings are judged from the outermost in and the judging ends at the first disc the
+ * stretch has no part over, the answer every ring would give: a stretch passing no rock, as most
+ * asked about do, costs one ring and not the envelope's twenty-four (board task 106f2db8).
  *
  * Args:
  *   rock (Obstacle): the obstacle.
@@ -219,7 +224,7 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
  *   d (THREE.Vector3): its unit direction.
  *   len (number): its length, 0 or more.
  *   gap (number): how far above the top it must stand.
- *   radialGap (number): how far outside a ring's side it must stand when below its enlarged top.
+ *   radialGap (number): how far outside a ring's side it must stand when below its enlarged top, 0 or more.
  *
  * Returns:
  *   boolean: false where some point enters the enlarged obstacle, true otherwise.
@@ -227,12 +232,17 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
 export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number, radialGap: number): boolean {
   const qx = p.x - rock.x, qz = p.z - rock.z, n = rock.env.length;
   const a = d.x * d.x + d.z * d.z, b = 2 * (qx * d.x + qz * d.z), c = qx * qx + qz * qz;
-  for (let k = 0; k < n; k++) {
+  // from the outermost ring in: the discs lie one inside the next, so the part of the stretch over
+  // each lies within the part over the one before (a smaller R gives a root no greater, so a lo no
+  // less and a hi no greater, or no root at all), and a stretch with no part over one disc has none
+  // over any further in. Most stretches asked about pass no rock, and end at the outermost ring.
+  for (let k = n - 1; k >= 0; k--) {
     const R = ((k + 1) / n) * rock.r + radialGap, top = rock.y + held(rock.env[k], k, n) + gap;
     const root = Math.sqrt(b * b - 4 * a * (c - R * R));
     const lo = a === 0 ? (c <= R * R ? 0 : Infinity) : Math.max(0, (-b - root) / (2 * a));
     const hi = a === 0 ? len : Math.min(len, (-b + root) / (2 * a));
-    if (lo <= hi && Math.min(p.y + d.y * lo, p.y + d.y * hi) < top) return false;
+    if (!(lo <= hi)) return true;
+    if (Math.min(p.y + d.y * lo, p.y + d.y * hi) < top) return false;
   }
   return true;
 }

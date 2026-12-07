@@ -10,7 +10,7 @@ import type { Body } from "./body.js";
 import { BODY, BUG_SCALE, SEGMENTS, segWidth } from "./dimensions.js";
 import type { Leg } from "./gait.js";
 import { legReach } from "./leg-pose.js";
-import { rockTopAt } from "./rocks.js";
+import { rockTopAt, type Obstacle } from "./rocks.js";
 import type { BugStats } from "./stats.js";
 import type { Stone } from "./stones.js";
 import { newWallHit } from "./tree-shape.js";
@@ -22,6 +22,16 @@ const _hit = newWallHit();
  * segment sunk well past its own height still reads its depth.
  */
 const BELLY_REACH = 2;
+
+/**
+ * The lesser of `least` and how far (x, z) stands outside rock r's footprint, less `margin`: what
+ * Math.min(least, Math.hypot(x - r.x, z - r.z) - r.r - margin) gives. A point is never nearer the
+ * rock's middle than it is along x alone, so a rock that part alone holds farther than `least` is
+ * answered without its distance: all but the few rocks beside the body, of the world's two hundred
+ * odd asked about for every foot and segment each frame (board task 106f2db8).
+ */
+const leastGap = (least: number, r: Obstacle, x: number, z: number, margin: number): number =>
+  Math.abs(x - r.x) - r.r - margin > least ? least : Math.min(least, Math.hypot(x - r.x, z - r.z) - r.r - margin);
 
 /** The belly's sample points in a segment's frame, scaled by its half-width w. */
 export const bellyPoints = (w: number): readonly [number, number, number][] => {
@@ -59,7 +69,7 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     // down (Body.over)
     s.minFootGround = Math.min(s.minFootGround, body.over(leg.foot, body.stance(leg.i), legReach(leg.i)));
     for (const r of body.rocks) {
-      s.minFootRock = Math.min(s.minFootRock, Math.hypot(leg.foot.x - r.x, leg.foot.z - r.z) - r.r);
+      s.minFootRock = leastGap(s.minFootRock, r, leg.foot.x, leg.foot.z, 0);
       if (leg.knee.y < rockTopAt(r, leg.knee.x, leg.knee.z)) s.kneeInRock++;
     }
     // femur and tibia sampled along their length: none of it may be inside soil, stone or bark
@@ -68,7 +78,7 @@ export function measure(stats: BugStats, body: Body, legs: readonly Leg[], lastS
     if (inside) s.legInSurface++;
   }
   for (const p of body.segPoses) {
-    for (const r of body.rocks) s.minBodyRock = Math.min(s.minBodyRock, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28 * BUG_SCALE);
+    for (const r of body.rocks) s.minBodyRock = leastGap(s.minBodyRock, r, p.x, p.z, 0.28 * BUG_SCALE);
     s.minBodyWall = Math.min(s.minBodyWall, g.trees.wall(p.x, p.z, true, _hit).dist);
   }
   // the belly (sternites) and the sides of the plates must stay out of soil, stone and bark: how deep
