@@ -242,6 +242,9 @@ export function keepUnfolded(i: number, hip: THREE.Vector3, foot: THREE.Vector3,
   foot.addScaledVector(_lv, (Math.max(r, out) - r) / _lv.length());
 }
 
+/** What poseLeg judged last: whether its last bend's leg was in the ground, and the ankle it was judged with. */
+const _tested = { inside: false, ankle: new THREE.Vector3() };
+
 /**
  * Pose leg i from its hip onto a foothold: the tarsus placed (placeTarsus), then the knee by two-bone
  * IK, held high over the body, and on a steep leg bent the other way where that would put femur or
@@ -273,7 +276,8 @@ export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.V
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
   const placed = (bend: THREE.Vector3): boolean => {
     knee.copy(hip).addScaledVector(_d, a * cosA).addScaledVector(bend, a * sinA);
-    return !legInside(body, hip, knee, ankle);
+    _tested.inside = legInside(body, hip, knee, ankle);
+    return !_tested.inside;
   };
   const pulled = (upward: number): THREE.Vector3 => {
     _pole.copy(up).multiplyScalar(upward).add(out);
@@ -286,7 +290,34 @@ export function poseLeg(body: Body, i: number, hip: THREE.Vector3, foot: THREE.V
     _bend.copy(pulled(HIGH));
     if (!KNEE_TURNS.some(turn => placed(_pole.copy(_bend).applyQuaternion(_turn.setFromAxisAngle(_d, turn))))) placed(_bend);
   }
-  // an ankle past femur plus tibia is drawn in to their reach
+  // an ankle past femur plus tibia is drawn in to their reach; the last bend was judged with it as it
+  // stood before
+  _tested.ankle.copy(ankle);
   ankle.copy(hip).addScaledVector(_d, Math.min(dist, a + b));
+  return dist;
+}
+
+/** Whether a posed leg has femur or tibia in the ground. */
+export interface PoseVerdict { inside: boolean }
+
+/**
+ * poseLeg, and whether the pose it writes has femur or tibia in the ground: legInside of that pose.
+ * poseLeg judges the last bend it tries, the one it keeps, with the ankle where the tarsus put it, and
+ * then draws the ankle in to the leg's reach, which leaves it there to the bit unless the leg is
+ * stretched past its reach or the sum's last place rounds otherwise (some 4 in 100 on a walk). Where
+ * it is left there the pose was judged already, and that is the answer; the leg is judged again only
+ * where the ankle moved. A foothold judged through its stance, and a swinging foot held out of the
+ * bark, asked legInside a second time of each pose (board task 106f2db8).
+ *
+ * Args:
+ *   body, i, hip, foot, up, stand, pose: as poseLeg takes them.
+ *   verdict (PoseVerdict): written.
+ *
+ * Returns:
+ *   number: what poseLeg returns.
+ */
+export function poseLegJudged(body: Body, i: number, hip: THREE.Vector3, foot: THREE.Vector3, up: THREE.Vector3, stand: THREE.Vector3, pose: LegPose, verdict: PoseVerdict): number {
+  const dist = poseLeg(body, i, hip, foot, up, stand, pose), { ankle } = pose, was = _tested.ankle;
+  verdict.inside = ankle.x === was.x && ankle.y === was.y && ankle.z === was.z ? _tested.inside : legInside(body, hip, pose.knee, ankle);
   return dist;
 }
