@@ -564,22 +564,28 @@ target is set modestly and stated.
 
 ### Delivered parameters and single-source contract (revision 10, board task 2fa1ca90)
 
-- **Crown placement (`src/tree-leaves.ts`):** `LEAVES_PER_TREE = 56` deterministic leaves per tree
-  anchored on upper sunlit branch vertices (`sy >= 0.78 * scan.hi[1]`, `ny >= 0.15`), keeping bare
-  lower limbs (including `LIMB_ROUTE`) completely clear. Blade dimensions are `LEAF_LENGTH = 14..18`
-  units and `LEAF_HALF_WIDTH = 3.4..4.5` units (`leafWidthProfile` shared identically by
-  `leafBladeGeometry()` and contact/cast queries).
+- **Crown placement (`src/tree-leaves.ts`):** `LEAVES_PER_TREE = 40` deterministic leaves per tree
+  distributed across upper sunlit branch vertices (`sy >= 0.80 * scan.hi[1]`, `ny >= 0.45`) via
+  per-species cached greedy farthest-point sampling, radiating outward level to gently drooping
+  (`pitch` in `-0.14..0.06` rad) while keeping bare lower limbs (including `LIMB_ROUTE`) completely
+  clear. Blade dimensions are `LEAF_LENGTH = 8..11` units, `LEAF_HALF_WIDTH = 2.2..3.0` units, and
+  `STEM_MIN_WIDTH = 0.12` (petiole half-width `<= 0.36`, guaranteeing every stem point stays within
+  `PATH_REACH = 1.0` of supporting bark by triangle inequality). `leafWidthProfile` is shared
+  identically by `leafBladeGeometry()` and contact/cast queries.
 - **Dynamics (`LeafField.step`):** cantilever stem pivot around each leaf's horizontal right axis
   with `LEAF_MAX_BEND = 0.34` rad (~19.5°), `LEAF_BEND_PER_LOAD = 0.32` rad, and critically damped
   spring-damper `LEAF_OMEGA = 10` rad/s (`ζ = 1.0`, `LEAF_REST_EPS = 1e-5`), integrated with the
   exact closed-form analytical solution over only the `active` set so settling and recovery are
   frame-rate invariant across `1/30`, `1/60`, and `1/120` s and resting leaves cost zero CPU.
 - **Single-source geometry, contact, and carry:** `SurfaceKind.Leaf` participates in `Surface.nearest`
-  and `Surface.cast` behind an O(1) per-cell `cellMinY` height guard (`LeafField.mayHoldLeaf`).
-  Planted feet (`Gait.carryLeaves`) and trail points (`Trail.carryLeaves`) store leaf-local `(u, v,
-  side)` coordinates and transport every sub-step from `leafPointNear` and `leafNormal`;
+  and `Surface.cast` on the walkable top face behind an O(1) per-cell `cellMinY` height guard
+  (`LeafField.mayHoldLeaf`, sparse `Map` grid). When a supporting solid is within `reach`
+  (`allowEdgeClamp = false`), leaves yield past their blade boundary so the centipede steps cleanly
+  off any leaf edge onto bark; `Trail.advance` doubles interpolation step across sharp bark-to-leaf
+  seams. Planted feet (`Gait.carryLeaves`) and trail points (`Trail.carryLeaves`) store leaf-local
+  `(u, v)` coordinates and transport every sub-step from `leafPointNear` and `leafNormal`;
   `TreeField.syncLeaves` writes the exact same `writeLeafMatrix` into each tree's single
-  `InstancedMesh` (+1 draw call, 560 triangles per loaded tree).
+  `InstancedMesh` (+1 draw call, 400 triangles per loaded tree).
 
 The drawn, deformed leaf and the surface the feet stand on agree every frame. A planted foot rides
 the leaf's deformation, neither hovering nor sliding through. A shader-only bend over static
