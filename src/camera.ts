@@ -36,6 +36,8 @@ const IN_LINE = 1e-9;
  * ORBIT_MAX_SWING of the player's chosen azimuth so climbing never winds the camera around a tree.
  */
 export const ORBIT_CLEAR_SHARE = 0.55;
+/** Maximum camera distance scaled by ORBIT_CLEAR_SHARE so wider default/zoom-out views do not auto-orbit on distant limbs. */
+export const ORBIT_CLEAR_CAP = 24;
 export const ORBIT_CLEAR_RATE = 2;
 export const ORBIT_MAX_SWING = Math.PI / 2;
 /**
@@ -233,9 +235,10 @@ export class OrbitCam {
     }
     if (Number.isNaN(this.anchorAz)) this.anchorAz = this.az;
     const distance = this.dist;
+    const clearLimit = Math.min(distance, ORBIT_CLEAR_CAP) * ORBIT_CLEAR_SHARE;
     this.arm(_arm);
     let clear = this.reach(distance);
-    if (this.follow && !this.dragging && steep && clear < distance * ORBIT_CLEAR_SHARE) {
+    if (this.follow && !this.dragging && steep && clear < clearLimit) {
       const want = Math.atan2(this.smoothUp.x, this.smoothUp.z);
       const goalAz = this.anchorAz + clamp(angleDiff(want, this.anchorAz), -ORBIT_MAX_SWING, ORBIT_MAX_SWING);
       this.az += angleDiff(goalAz, this.az) * (1 - Math.exp(-ORBIT_CLEAR_RATE * dt));
@@ -245,7 +248,7 @@ export class OrbitCam {
     // under a limb the open side is below: sink toward it while the limb's wood shortens the arm
     const under = this.share < 0, ease = 1 - Math.exp(-ORBIT_CLEAR_RATE * dt);
     if (!this.follow || !under) this.dip -= this.dip * (this.follow ? ease : 1);
-    else if (!this.dragging && clear < distance * ORBIT_CLEAR_SHARE) {
+    else if (!this.dragging && clear < clearLimit) {
       this.dip += (MAX_EL + this.el * this.share - this.dip) * ease;
       this.arm(_arm);
       clear = this.reach(distance);
