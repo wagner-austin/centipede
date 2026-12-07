@@ -16,6 +16,8 @@ import { newStats } from "../src/stats.js";
 import { newContact } from "../src/surface.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, newWallHit, standTree } from "../src/tree-shape.js";
+import { held } from "../src/util.js";
+import { seededRandom } from "../src/world/random.js";
 import { box, openTrees, ramp } from "./tree-fixtures.js";
 
 const SCALE = 4.2, K = SCALE * METRE;
@@ -87,5 +89,42 @@ describe("measure", () => {
     expect(expectedBark).toBeLessThan(expectedWall);
     expect(stats.minBodyRock).toBeCloseTo(expectedRock, 12);
     expect(stats.minBodyWall).toBeCloseTo(expectedWall, 12);
+  });
+
+  test("its least gaps to the rocks are the plain formula's over every rock, to the bit, most of them never measured", () => {
+    // 200 rocks scattered 60 about a body at the origin, as a world's are about a walk. A foot's gap to
+    // a rock is its distance from the rock's middle less the rock's radius, and a segment's that less
+    // 0.28 of the body's scale; the least is taken over every rock, worked here with no rock skipped
+    const rng = seededRandom(17);
+    const rocks: Obstacle[] = Array.from({ length: 200 }, () => ({ kind: "rock", x: 120 * rng() - 60, z: 120 * rng() - 60, y: -5, r: 0.2 + 1.5 * rng(), env: new Float32Array(8).fill(0.3) }));
+    const body = new Body(new Ground(openTrees()), rocks, ORIGIN_START);
+    const feet: readonly (readonly [number, number])[] = [[0.4, 0.3], [-0.5, -1.2], [30, -20], [-44.5, 12.25]];
+    const legs = feet.map(([x, z]) => {
+      const s = body.ground.surface(x, z);
+      return makeLeg(new THREE.Vector3(x, s + 0.3, z), new THREE.Vector3(x, s + 0.5, z), new THREE.Vector3(x, s + 0.2, z), new THREE.Vector3(x, s, z));
+    });
+    const stats = newStats();
+    measure(stats, body, legs, null);
+    let foot = Infinity, seg = Infinity;
+    for (const [x, z] of feet) for (const r of rocks) foot = Math.min(foot, Math.hypot(x - r.x, z - r.z) - r.r);
+    for (const p of body.segPoses) for (const r of rocks) seg = Math.min(seg, Math.hypot(p.x - r.x, p.z - r.z) - r.r - 0.28 * BUG_SCALE);
+    expect(stats.minFootRock).toBe(foot);
+    expect(stats.minBodyRock).toBe(seg);
+    // the rocks lie well below every knee, so none holds one
+    expect(stats.kneeInRock).toBe(0);
+    // and the case is one the skipping meets: most rocks stand farther along x alone than the least gap
+    const [x0] = held(feet[0], 0, feet.length);
+    expect(rocks.filter(r => Math.abs(x0 - r.x) - r.r > foot).length).toBeGreaterThan(150);
+  });
+
+  test("a foot that is not a number leaves its least gap not a number, as the plain formula does", () => {
+    const rock: Obstacle = { kind: "rock", x: 3, z: -2, y: -5, r: 1.2, env: new Float32Array(8).fill(0.3) };
+    const body = new Body(new Ground(openTrees()), [rock], ORIGIN_START);
+    const s = body.ground.surface(0, 0);
+    const leg = makeLeg(new THREE.Vector3(0, s + 0.3, 0), new THREE.Vector3(0, s + 0.5, 0), new THREE.Vector3(0, s + 0.2, 0), new THREE.Vector3(Number.NaN, s, 0));
+    const stats = newStats();
+    measure(stats, body, [leg], null);
+    expect(stats.nonFinite).toBe(1);
+    expect(stats.minFootRock).toBeNaN();
   });
 });

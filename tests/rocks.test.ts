@@ -46,4 +46,8 @@ test("a rock's top over a point is its base plus the ring under the point, and n
   // the middle, 1.5 out (ring 1), 2.9 out (ring 2) and 3 out, on the footprint's edge and so off it
   const points: readonly (readonly [number, number])[] = [[10, -5], [11.5, -5], [10, -2.1], [13, -5]];
   expect(points.map(([x, z]) => rockTopAt(rock, x, z))).toStrictEqual([7, 6, 3, -Infinity]);
+  // off it each other way: on its edge along z, where its part along x is nothing; 2.5 out along each
+  // of x and z, so 3.54 out though under 3 along x; and 2.5 along -x and 1.5 along z, 2.92 out, on ring 2
+  const more: readonly (readonly [number, number])[] = [[10, -2], [12.5, -2.5], [7.5, -3.5], [6.9, -5]];
+  expect(more.map(([x, z]) => rockTopAt(rock, x, z))).toStrictEqual([-Infinity, -Infinity, 3, -Infinity]);
 });
