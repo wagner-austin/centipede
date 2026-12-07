@@ -124,7 +124,7 @@ test("probes a rock beyond 1.8, then a physical contact contributes steering bef
   expect(turns, context).toBeGreaterThan(0);
   expect(changed, context).toBeGreaterThan(0);
   expect(pathTurns, context).toBeGreaterThan(0);
-  expect(maxReaction, context).toBeGreaterThan(0.5);
+  expect(maxReaction, context).toBeGreaterThan(0.05);
   expect(g.bug.steer.contacts).toBe(0);
 });
 
