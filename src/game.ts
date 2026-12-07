@@ -26,7 +26,7 @@ import type { TelemetrySnapshot } from "./telemetry.js";
 import { WORLD_HALF, WORLD_SIZE } from "./terrain.js";
 import { LOAD_MARGIN, UNLOAD_SLACK } from "./tree-field.js";
 import { newWallHit } from "./tree-shape.js";
-import { buildWorld, type World } from "./world.js";
+import { buildWorld, worldTreeLayout, type World } from "./world.js";
 
 /** Left alone this long (seconds), the centipede wanders on its own; any control hands it straight back. */
 export const IDLE_TO_AUTO = 1.8;
@@ -101,9 +101,11 @@ export class Game {
    *   Error: ELEMENT_MISSING or ELEMENT_WRONG_KIND when the page lacks one of its controls.
    */
   constructor(deps: GameDeps) {
-    const { win, doc } = deps;
+    const { win, doc, start } = deps;
+    const layout = worldTreeLayout();
+    layout.assertStartClear(start, CLEARANCE);
     this.win = win;
-    this.lastSafePose = deps.start;
+    this.lastSafePose = start;
     this.hint = find(doc, "#hint", HTMLElement);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: deps.preserveDrawingBuffer });
     this.renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
@@ -118,8 +120,7 @@ export class Game {
     // drawn as far as any tree is kept: the ground is lost to the scene's haze long before, and bark
     // to its own; a far plane farther back costs depth precision next to nothing, which the near sets
     this.camera = new THREE.PerspectiveCamera(42, win.innerWidth / win.innerHeight, 0.03, LOAD_MARGIN + UNLOAD_SLACK);
-    const { start } = deps;
-    this.world = buildWorld(this.scene, this.renderer, CLEARANCE, start, deps.assets);
+    this.world = buildWorld(this.scene, this.renderer, CLEARANCE, start, deps.assets, layout);
     // a bark texture that failed to load is named on the page, and stays there
     void this.world.barkLoaded.then(fault => { if (fault !== null) this.showFault(fault); });
     // the ground and trees round the start, made before the centipede stands on it (its body lies
@@ -173,6 +174,13 @@ export class Game {
     if (this.onFault !== null) this.onFault(message);
   }
 
+  /** Clear a displayed page fault and hide the fault banner (used when recovering via Stuck?). */
+  clearFault(): void {
+    this.faultText = null;
+    this.hint.textContent = "";
+    this.hint.style.opacity = "0";
+  }
+
   /** Release this game's input, window subscriptions and renderer when its page is replaced. */
   dispose(): void {
     if (this.disposed) return;
@@ -214,6 +222,7 @@ export class Game {
 
   /** Reset the centipede and camera cleanly back to spawn (used by the "Stuck?" recovery button). */
   resetToSpawn(target: StartPose = ORIGIN_START): void {
+    this.world.ground.trees.assertStartClear(target, CLEARANCE);
     const midX = target.x - Math.sin(target.heading) * 4, midZ = target.z - Math.cos(target.heading) * 4;
     this.world.chunks.fill(midX, midZ);
     this.world.trees.fill(midX, midZ);

@@ -118,6 +118,11 @@ export interface World {
   resetEnvironment(): void;
 }
 
+/** Build the world's authoritative tree layout for WORLD_SEED around ORIGIN_START. */
+export function worldTreeLayout(): TreeLayout {
+  return new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
+}
+
 /**
  * Build the sky, light, haze, ground and chunk field, and add them to the scene.
  *
@@ -127,11 +132,12 @@ export interface World {
  *   clearance (number): how far the head keeps outside an obstacle.
  *   start (StartPose): where the centipede starts: the chunks place nothing on its body.
  *   assets (string): where the page's static files are served from (Vite's BASE_URL): the bark's textures.
+ *   layout (TreeLayout): the world's placed tree layout, already validated against `start`.
  *
  * Returns:
  *   World: the world.
  */
-export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string): World {
+export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string, layout: TreeLayout): World {
   // The reflection map is only needed when a frame is drawn, not while simulating a walk.
   scene.environment = null;
   const fogColor = new THREE.Color(SKY.horizon);
@@ -215,7 +221,6 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.add(soilMesh);
 
   const rocks: Obstacle[] = [];
-  const layout = new TreeLayout(placeTrees(WORLD_SEED, ORIGIN_START));
   const ground = new Ground(layout);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
   const bark = barkSet(SCANS.map(s => s.id), assets, renderer.capabilities.getMaxAnisotropy(), soilTex);

@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { find } from "./dom.js";
+import { formatErrorChain } from "./error-format.js";
 import { HapticService } from "./services/HapticService.js";
 import { buildHapticDeps } from "./services/production-hooks.js";
 import { frameProbe } from "./frame-probe.js";
@@ -96,14 +97,14 @@ export function start(win: Window, doc: Document): Loop {
   const clock = new THREE.Clock();
   const events = new AbortController();
   const signal = events.signal;
-  let drawn = 0, counted = 0, since = startedAt, lastSaved = since, next = 0, contextLost = false;
+  let drawn = 0, counted = 0, since = startedAt, lastSaved = since, next = 0, contextLost = false, faulted = false;
   const savePose = (): void => { if (!hasRoute) poseStore.save(game.savedPose()); };
   const pause = (): void => {
     if (next !== 0) { win.cancelAnimationFrame(next); next = 0; }
     clock.stop();
   };
   const schedule = (): void => {
-    if (!doc.hidden && !contextLost && next === 0) next = win.requestAnimationFrame(frame);
+    if (!doc.hidden && !contextLost && !faulted && next === 0) next = win.requestAnimationFrame(frame);
   };
   const resume = (): void => {
     clock.start();
@@ -115,8 +116,16 @@ export function start(win: Window, doc: Document): Loop {
     next = 0;
     const t0 = win.performance.now();
     const dt = Math.min(clock.getDelta(), MAX_STEP);
-    game.tick(dt);
-    game.render(dt);
+    try {
+      game.tick(dt);
+      game.render(dt);
+    } catch (err: unknown) {
+      faulted = true;
+      pause();
+      game.showFault(formatErrorChain(err));
+      paintHud();
+      return;
+    }
     const now = nowMs();
     telemetry.recordFrame(now, { frameMs: now - t0, ...game.lastTimings }, snapshot());
     paintHud();
@@ -139,8 +148,11 @@ export function start(win: Window, doc: Document): Loop {
   find(doc, "#stuck", HTMLButtonElement).addEventListener("click", (): void => {
     telemetry.reportStuck(nowMs(), snapshot());
     poseStore.clear();
+    faulted = false;
+    game.clearFault();
     game.resetToSpawn();
     paintHud();
+    resume();
   }, { signal });
   wireTelemetryErrors(win, telemetry, nowMs, snapshot, signal);
   doc.addEventListener("visibilitychange", (): void => {

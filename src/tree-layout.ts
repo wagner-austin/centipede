@@ -11,12 +11,12 @@
  */
 import islandTree01 from "./assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "./assets/trees/island_tree_02.trunk.bin?inline";
-import { BODY_FRONT, startGap, type StartPose } from "./start.js";
+import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
 import { closeCut, dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
 import { barkColumnReach, barkNearest, barkSegmentClear, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
 import { SEAM_GAP, type FieldAtFoot } from "./bark-seam.js";
 import {
-  HASH_CELL, START_CLEAR, WOOD_REACH, barkTop, buildScan, mayHoldWood, nearestWall, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
+  HASH_CELL, START_CLEAR, WOOD_REACH, barkTop, buildScan, mayHoldWood, nearestWall, newWallHit, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "./tree-shape.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
 import { held } from "./util.js";
@@ -335,6 +335,44 @@ export class TreeLayout {
       }
     }
     return this.woodGapWithin(x, y, z, Math.abs(whisker)) < whisker;
+  }
+
+  /**
+   * Refuse a starting pose whose body line (BODY_FRONT ahead of the head to BODY_BACK behind it)
+   * enters or comes within `minClear` of any placed tree's bark.
+   *
+   * Args:
+   *   start (StartPose): the proposed starting pose.
+   *   minClear (number): minimum horizontal clearance outside every tree's bark (units).
+   *
+   * Returns:
+   *   number: the nearest bark clearance among trees within broad-phase range, or Infinity if all trees are farther.
+   *
+   * Raises:
+   *   Error: START_IN_TREE naming the start and the tree when any point along the body line is closer than minClear.
+   */
+  assertStartClear(start: StartPose, minClear: number): number {
+    const fx = Math.sin(start.heading), fz = Math.cos(start.heading);
+    const gap = startGap(start);
+    const hit = newWallHit();
+    let best = Infinity;
+    for (const t of this.trees) {
+      if (gap(t.x, t.z) >= t.shape.footprint + minClear) continue;
+      let closest = Infinity;
+      for (let s = -BODY_FRONT; s <= BODY_BACK; s += 0.5) {
+        const p = this.toLocal(t, start.x - fx * s, start.z - fz * s);
+        hit.dist = Infinity;
+        nearestWall(t.shape, p.x, p.z, false, hit);
+        if (hit.dist < closest) closest = hit.dist;
+      }
+      if (closest < minClear) {
+        throw new Error(
+          `START_IN_TREE: start (${start.x.toFixed(1)}, ${start.z.toFixed(1)}, heading ${start.heading.toFixed(3)}) comes within ${closest.toFixed(2)} of tree ${t.i},${t.j} (need ${minClear.toFixed(2)})`,
+        );
+      }
+      best = Math.min(best, closest);
+    }
+    return best;
   }
 
   /**
