@@ -18,10 +18,10 @@ import { ORIGIN_START, type StartPose } from "./start.js";
  * walks beside the bark across chunk edges.
  */
 export const ROUTES: ReadonlyMap<string, StartPose> = new Map([
-  ["open", { x: 240, z: -250, heading: 0 }],
-  ["foot", { x: 5.7, z: 71.6, heading: -2.952 }],
-  ["between", { x: 740.6, z: 911.2, heading: 0.085 }],
-  ["crossing", { x: 36.2, z: 50, heading: 3.22 }],
+  ["open", { x: 240, z: -310, heading: 0 }],
+  ["foot", { x: 3, z: 66, heading: 3.05 }],
+  ["between", { x: -419.8, z: -506, heading: -1.925 }],
+  ["crossing", { x: 34.4, z: 50, heading: -3.062 }],
 ]);
 
 /**

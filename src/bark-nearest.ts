@@ -379,6 +379,7 @@ export function barkColumnReach(s: TreeShape, x: number, z: number): number {
  */
 export function deepInWood(s: TreeShape, x: number, y: number, z: number): boolean {
   const m = s.scan, { u, v } = toScan(s, x, z, _uv), h = y / s.k;
+  if (u < m.lo[0] || u > m.hi[0] || h < m.lo[1] || h > m.hi[1] || v < m.lo[2] || v > m.hi[2]) return false;
   const slot = tableSlot(m.crossings, columnKey(cell(u), cell(v)));
   if (slot === -1) return false;
   // the first of the column's heights above the point, by halving

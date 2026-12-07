@@ -11,6 +11,8 @@
  */
 import islandTree01 from "./assets/trees/island_tree_01.trunk.bin?inline";
 import islandTree02 from "./assets/trees/island_tree_02.trunk.bin?inline";
+import islandTree03 from "./assets/trees/island_tree_03.trunk.bin?inline";
+import quiverTree01 from "./assets/trees/quiver_tree_01.trunk.bin?inline";
 import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
 import { closeCut, dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
 import { barkColumnReach, barkNearest, barkSegmentClear, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
@@ -23,17 +25,21 @@ import { held } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
 
-/** The side of a cell of the trees' grid: sixteen trees in the world, each sapling footprint far inside its cell. */
+/** The side of a cell of the trees' grove grid: sixteen 3-tree groves (48 trees) across the world, leaving wide open clearings between groves. */
 export const TREE_CELL = 500;
 const PER_SIDE = WORLD_SIZE / TREE_CELL;
-/** How far a tree may stand from its cell's middle, along each axis. */
-export const TREE_JITTER = 70;
+/** How many trees stand in each grove cell (one primary plus two companion species flanking it). */
+export const GROVE_TREES = 3;
+/** Distance range (units) from a grove's primary trunk to each companion tree in the grove. */
+export const GROVE_RADIUS = { lo: 82, hi: 112 } as const;
+/** How far a grove's primary tree may stand from its cell's middle, along each axis. */
+export const TREE_JITTER = 55;
 /**
- * The scale over each scan's own size, drawn per tree: a young tree / sapling, its trunk 25 to 40
- * units (19 to 30 cm) across, as the operator chose on 2026-12-05 (docs/plans/trees.md, revision 5).
+ * The scale over each scan's own size, drawn per tree: smaller varied young trees and saplings
+ * (board task 795f4884) while keeping WOOD_REACH * k > 5.0 (past feeler reach) and GRID_MARGIN * k > START_CLEAR.
  * The scans are real trees in their own metres, so 1 is each scan's own size.
  */
-export const SCALE = { lo: 0.45, hi: 0.55 } as const;
+export const SCALE = { lo: 0.38, hi: 0.48 } as const;
 /** The cell round the start, whose middle is the origin. */
 export const START_CELL = PER_SIDE / 2;
 /**
@@ -65,26 +71,29 @@ export const LAST_BARK_SLACK = 1e-9;
 const NO_TREES: readonly PlacedTree[] = [];
 
 /**
- * Each scan's soil line, metres above its cut: where the ground the photographs baked into its foot
- * gives way to bark. Read off the scans' own diffuse maps (docs/plans/trees.md, revision 4): the mean
- * luminance of the vertices' texels, by 1 cm band, stays 115 to 120 through the bottom 3 cm of
- * island_tree_01 and 100 to 106 through the bottom 5 cm of island_tree_02, each falling to within 6
- * of its trunk's mean (83 and 80) by 5 and 6 cm.
+ * Each scan's soil line, metres above its cut: where the ground baked into its foot gives way to bark.
  */
-export const SOIL_LINE = { island_tree_01: 0.05, island_tree_02: 0.06 } as const;
+export const SOIL_LINE = {
+  island_tree_01: 0.05,
+  island_tree_02: 0.06,
+  island_tree_03: 0.03,
+  quiver_tree_01: 0.05,
+} as const;
 /**
- * How far under its soil line a scan's bark is kept, in metres: 0.60 to 0.73 units at the trees'
- * sapling scale (and the closed cut floor twice that), against the soil's rise and fall of at most
- * 0.42 units under any of the world's sixteen trunks, so no gap opens between bark and soil.
+ * How far under its soil line a scan's bark is kept, in metres: >= 0.68 units at the smaller sapling
+ * scale so every trunk's cut floor lies below the lowest drawn terrain everywhere in the world.
  */
-export const BURIED = 0.01;
+export const BURIED = 0.02;
 
 /**
  * Each scan's contact data, stood in the soil to its soil line with its cut closed BURIED under its
- * lowest bark (closeCut), built once when the module loads.
+ * lowest bark (closeCut), built once when the module loads. Ordered so the start grove pairs three
+ * distinct species (island_tree_01, quiver_tree_01, island_tree_03) and neighboring groves mix all four.
  */
 export const SCANS: readonly ScanModel[] = [
   buildScan("island_tree_01", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree01)), SOIL_LINE.island_tree_01, BURIED), BURIED)),
+  buildScan("quiver_tree_01", closeCut(standInSoil(decodeTrunk(dataUrlBytes(quiverTree01)), SOIL_LINE.quiver_tree_01, BURIED), BURIED)),
+  buildScan("island_tree_03", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree03)), SOIL_LINE.island_tree_03, BURIED), BURIED)),
   buildScan("island_tree_02", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree02)), SOIL_LINE.island_tree_02, BURIED), BURIED)),
 ];
 
@@ -127,17 +136,32 @@ const SIGNED_RING_MIN = 0.015;
 export function placeTrees(seed: number, start: StartPose): PlacedTree[] {
   const trees: PlacedTree[] = [], gap = startGap(start);
   for (const dj of FROM_START) for (const di of FROM_START) {
-    const i = di + START_CELL, j = dj + START_CELL, rng = seededRandom(fnv1a32(`tree:${i}:${j}`) ^ seed), which = (i + j) % 2;
-    const shape = standTree(held(SCANS[which], which, SCANS.length), SCALE.lo + rng() * (SCALE.hi - SCALE.lo), rng() * 2 * Math.PI);
-    // the start tree stands off from the body's front, which the line behind it covers; no other is
-    // placed by it
-    const own = di === 0 && dj === 0, ahead = own ? BODY_FRONT + standOff(shape, start.heading, START_CLEAR) : NaN;
-    const x = wrapCoord(own ? start.x + Math.sin(start.heading) * ahead : di * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER);
-    const z = wrapCoord(own ? start.z + Math.cos(start.heading) * ahead : dj * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER);
-    if (!own && blocksStart(gap(x, z), shape.footprint)) {
-      throw new Error(`TREE_START_BLOCKED: tree ${i},${j} stands ${gap(x, z).toFixed(1)} from the start, its footprint ${shape.footprint.toFixed(1)}`);
+    const ci = di + START_CELL, cj = dj + START_CELL;
+    let cx = 0, cz = 0;
+    for (let slot = 0; slot < GROVE_TREES; slot++) {
+      const i = ci + slot * PER_SIDE, j = cj;
+      const rng = seededRandom(fnv1a32(`tree:${i}:${j}`) ^ seed), which = (ci + cj + slot) % SCANS.length;
+      const shape = standTree(held(SCANS[which], which, SCANS.length), SCALE.lo + rng() * (SCALE.hi - SCALE.lo), rng() * 2 * Math.PI);
+      const startGrove = di === 0 && dj === 0, own = startGrove && slot === 0;
+      let x: number, z: number;
+      if (slot === 0) {
+        const ahead = own ? BODY_FRONT + standOff(shape, start.heading, START_CLEAR) : NaN;
+        cx = wrapCoord(own ? start.x + Math.sin(start.heading) * ahead : di * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER);
+        cz = wrapCoord(own ? start.z + Math.cos(start.heading) * ahead : dj * TREE_CELL + (rng() * 2 - 1) * TREE_JITTER);
+        x = cx; z = cz;
+      } else {
+        const r = GROVE_RADIUS.lo + rng() * (GROVE_RADIUS.hi - GROVE_RADIUS.lo);
+        const angle = startGrove
+          ? start.heading + (slot === 1 ? 0.95 : -0.95) + (rng() - 0.5) * 0.2
+          : ((ci * 7 + cj * 13) % 12) * (Math.PI / 6) + slot * 2.094 + (rng() - 0.5) * 0.4;
+        x = wrapCoord(cx + Math.sin(angle) * r);
+        z = wrapCoord(cz + Math.cos(angle) * r);
+      }
+      if (!own && blocksStart(gap(x, z), shape.footprint)) {
+        throw new Error(`TREE_START_BLOCKED: tree ${i},${j} stands ${gap(x, z).toFixed(1)} from the start, its footprint ${shape.footprint.toFixed(1)}`);
+      }
+      trees.push({ i, j, x, y: terrainHeight(x, z), z, shape });
     }
-    trees.push({ i, j, x, y: terrainHeight(x, z), z, shape });
   }
   return trees;
 }
