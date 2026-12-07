@@ -12,7 +12,7 @@ import { canvasTexture, paint } from "./canvas.js";
 import { clamp } from "./overlay/CursorState.js";
 import { WORLD_SIZE, wrapCoord } from "./terrain.js";
 import { REACH_CELL, type PlacedTree } from "./tree-layout.js";
-import { fromScan } from "./tree-shape.js";
+import { fromScan, type ScanModel } from "./tree-shape.js";
 import { held } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
@@ -35,6 +35,25 @@ const STEM_MIN_WIDTH = 0.38;
 
 const REACH_N = WORLD_SIZE / REACH_CELL;
 const NO_LEAVES: readonly TreeLeaf[] = [];
+const crownCache = new WeakMap<ScanModel, readonly number[]>();
+
+/** Cached indices of upper sunlit branch vertices for a scan (shared across all trees of that species). */
+function crownCandidates(scan: ScanModel): readonly number[] {
+  const cached = crownCache.get(scan);
+  if (cached !== undefined) return cached;
+  const pos = scan.mesh.positions;
+  const nrm = scan.mesh.normals;
+  const nVerts = pos.length / 3;
+  const minScanY = scan.hi[1] * 0.78;
+  const list: number[] = [];
+  for (let v = 0; v < nVerts; v++) {
+    const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
+    const ny = held(nrm[v * 3 + 1], v * 3 + 1, nrm.length);
+    if (sy >= minScanY && ny >= 0.15) list.push(v);
+  }
+  crownCache.set(scan, list);
+  return list;
+}
 
 /**
  * Normalized half-width in [0, 1] at fractional distance t in [0, 1] from stem to tip.
@@ -185,14 +204,7 @@ export function buildTreeLeaves(tree: PlacedTree, startId: number): TreeLeaf[] {
   const scan = tree.shape.scan;
   const pos = scan.mesh.positions;
   const nrm = scan.mesh.normals;
-  const nVerts = pos.length / 3;
-  const minScanY = scan.hi[1] * 0.78;
-  const candidates: number[] = [];
-  for (let v = 0; v < nVerts; v++) {
-    const sy = held(pos[v * 3 + 1], v * 3 + 1, pos.length);
-    const ny = held(nrm[v * 3 + 1], v * 3 + 1, nrm.length);
-    if (sy >= minScanY && ny >= 0.15) candidates.push(v);
-  }
+  const candidates = crownCandidates(scan);
   if (candidates.length === 0) return [];
   const rng = seededRandom(fnv1a32(`leaves:${tree.i}:${tree.j}`));
   const leaves: TreeLeaf[] = [];
@@ -252,7 +264,7 @@ export function buildTreeLeaves(tree: PlacedTree, startId: number): TreeLeaf[] {
 export class LeafField {
   readonly leaves: readonly TreeLeaf[];
   readonly byTree: ReadonlyMap<PlacedTree, readonly TreeLeaf[]>;
-  private readonly grid: TreeLeaf[][];
+  private readonly grid: Map<number, TreeLeaf[]>;
   private readonly cellMinY: Float64Array;
   private readonly active = new Set<TreeLeaf>();
   private readonly movedList: TreeLeaf[] = [];
@@ -269,7 +281,7 @@ export class LeafField {
     }
     this.leaves = all;
     this.byTree = perTree;
-    this.grid = Array.from({ length: REACH_N * REACH_N }, () => []);
+    this.grid = new Map<number, TreeLeaf[]>();
     this.cellMinY = new Float64Array(REACH_N * REACH_N).fill(Infinity);
     const maxDrop = Math.sin(LEAF_MAX_BEND);
     for (const leaf of all) {
@@ -280,7 +292,11 @@ export class LeafField {
           const wi = ((ci % REACH_N) + REACH_N) % REACH_N;
           const wj = ((cj % REACH_N) + REACH_N) % REACH_N;
           const idx = wj * REACH_N + wi;
-          const cell = held(this.grid[idx], idx, this.grid.length);
+          let cell = this.grid.get(idx);
+          if (cell === undefined) {
+            cell = [];
+            this.grid.set(idx, cell);
+          }
           cell.push(leaf);
           if (lowY < held(this.cellMinY[idx], idx, this.cellMinY.length)) this.cellMinY[idx] = lowY;
         }
@@ -301,7 +317,7 @@ export class LeafField {
     if (this.leaves.length === 0 || !Number.isFinite(x) || !Number.isFinite(z)) return NO_LEAVES;
     const ci = ((Math.floor(x / REACH_CELL) % REACH_N) + REACH_N) % REACH_N;
     const cj = ((Math.floor(z / REACH_CELL) % REACH_N) + REACH_N) % REACH_N;
-    return held(this.grid[cj * REACH_N + ci], cj * REACH_N + ci, this.grid.length);
+    return this.grid.get(cj * REACH_N + ci) ?? NO_LEAVES;
   }
 
   /** Accumulate normalized lever-arm load on a leaf for the current physics step. */
