@@ -14,6 +14,7 @@ import type { Obstacle } from "../src/rocks.js";
 import { ORIGIN_START } from "../src/start.js";
 import { newStats } from "../src/stats.js";
 import { newContact } from "../src/surface.js";
+import { terrainHeight } from "../src/terrain.js";
 import { TreeLayout } from "../src/tree-layout.js";
 import { METRE, newWallHit, standTree } from "../src/tree-shape.js";
 import { held } from "../src/util.js";
@@ -115,6 +116,22 @@ describe("measure", () => {
     // and the case is one the skipping meets: most rocks stand farther along x alone than the least gap
     const [x0] = held(feet[0], 0, feet.length);
     expect(rocks.filter(r => Math.abs(x0 - r.x) - r.r > foot).length).toBeGreaterThan(150);
+  });
+
+  test("a knee in a rock every foot stands far from is counted, though the rock moves no foot's least gap", () => {
+    // the first rock stands 0.2 from the one foot at x 10; the second, 9 off that foot along x, holds
+    // the leg's knee at its middle under a top 5 over the soil, and is not passed for its feet's sake
+    const s0 = terrainHeight(0, 0);
+    const rocks: Obstacle[] = [
+      { kind: "rock", x: 10.5, z: 0, y: -5, r: 0.3, env: new Float32Array(8).fill(0.3) },
+      { kind: "rock", x: 0, z: 0, y: s0, r: 1, env: new Float32Array(8).fill(5) },
+    ];
+    const body = new Body(new Ground(openTrees()), rocks, ORIGIN_START);
+    const leg = makeLeg(new THREE.Vector3(0, s0 + 0.6, 0), new THREE.Vector3(0, s0 + 0.5, 0), new THREE.Vector3(5, s0 + 0.2, 0), new THREE.Vector3(10, body.ground.surface(10, 0), 0));
+    const stats = newStats();
+    measure(stats, body, [leg], null);
+    expect(stats.kneeInRock).toBe(1);
+    expect(stats.minFootRock).toBeCloseTo(0.2, 12);
   });
 
   test("a foot that is not a number leaves its least gap not a number, as the plain formula does", () => {
