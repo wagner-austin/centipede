@@ -12,7 +12,7 @@ import { barkSet } from "../../src/tree-bark.js";
 const loaded = (t: THREE.Texture | null): boolean => t !== null && t.image instanceof HTMLImageElement && t.image.naturalWidth > 0;
 
 /** The shipped scans by name (src/tree-layout.ts SCANS, public/trees/): their maps are what is loaded here, not their meshes. */
-const IDS = ["island_tree_01", "island_tree_02"];
+const IDS = ["island_tree_01", "quiver_tree_01", "island_tree_03", "island_tree_02"];
 
 /**
  * How a texture is read: its colour space, whether its image is flipped, its wrap each way and its
@@ -30,7 +30,7 @@ describe("the bark set", () => {
     // just made, none of its maps is in yet
     expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap]).some(loaded)).toBe(false);
     expect(await set.loaded).toBe(null);
-    expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap].map(loaded))).toStrictEqual([true, true, true, true, true, true]);
+    expect(materials.flatMap(m => [m.map, m.normalMap, m.aoMap].map(loaded))).toStrictEqual(Array.from({ length: IDS.length * 3 }, () => true));
     // a scan's maps are its own atlas, clamped at its edges, not tiled; its ARM map is its occlusion,
     // roughness and metalness alike
     const clamp = THREE.ClampToEdgeWrapping;

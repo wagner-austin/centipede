@@ -42,13 +42,13 @@ describe("game start pose and tree streaming", () => {
     expect(atOrigin.world.trees.stats.shifts).toBe(shiftsBefore + 1);
     releaseGame(atOrigin);
 
-    // open-floor start right across the x = 250 (ci = 10) and z = -250 (cj = -10) chunk edges so
-    // mid = start - (sin h, cos h) * 4 lands in chunk (9, -11), whereas + or /4 shifts ci or cj
-    const start: StartPose = { x: 250.5, z: -249.5, heading: 0.7 };
+    // open-floor start right across the x = 250 (ci = 10) and z = -300 (cj = -12) chunk edges so
+    // mid = start - (sin h, cos h) * 4 lands in chunk (9, -13), whereas + or /4 shifts ci or cj
+    const start: StartPose = { x: 250.5, z: -299.5, heading: 0.7 };
     const midX = start.x - Math.sin(start.heading) * 4;
     const midZ = start.z - Math.cos(start.heading) * 4;
     const ci = Math.floor(midX / CHUNK), cj = Math.floor(midZ / CHUNK);
-    expect([ci, cj]).toStrictEqual([9, -11]);
+    expect([ci, cj]).toStrictEqual([9, -13]);
 
     const g = makeGame(undefined, start);
     expect(g.cam.az).toBeCloseTo(START.az + start.heading, 12);

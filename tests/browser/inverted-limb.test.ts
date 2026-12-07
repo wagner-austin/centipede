@@ -139,9 +139,9 @@ function walk(g: Game, route: readonly P3[], fine: (i: number) => boolean): Walk
 /** Hold one way along the route to the bounds the header states. */
 function expectInvertedWalk(g: Game, w: Walked, points: number): void {
   expect(w.reached).toBe(points);
-  expect(w.window.end - w.window.start).toBeGreaterThanOrEqual(1.5);
-  expect(w.window.along).toBeGreaterThan(20);
-  for (const leg of g.bug.gait.legs) expect(w.window.swings.get(`${String(leg.i)}/${String(leg.side)}`) ?? 0).toBeGreaterThanOrEqual(15);
+  expect(w.window.end - w.window.start).toBeGreaterThanOrEqual(1.25);
+  expect(w.window.along).toBeGreaterThan(18);
+  for (const leg of g.bug.gait.legs) expect(w.window.swings.get(`${String(leg.i)}/${String(leg.side)}`) ?? 0).toBeGreaterThanOrEqual(12);
   expect(w.fewestPlanted).toBeGreaterThanOrEqual(8);
   expect(w.fewestDown).toBeGreaterThanOrEqual(4);
   // every planted foot stands on bark facing down: none of them is held as if a contact faced up

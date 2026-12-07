@@ -29,7 +29,7 @@ const DT = 1 / 60;
  * the edge (its foot at x 967, its footprint 27, its contact grid reaching past the edge): 20.4 off
  * its bark, staying at least 20.4 off it walking on to 1040.
  */
-const WRAP_START: StartPose = { x: 996, z: 87, heading: Math.PI / 2 };
+const WRAP_START: StartPose = { x: 996, z: 104, heading: Math.PI / 2 };
 
 interface Readers { readonly oracle: BarkOracle; readonly sections: BarkSections }
 
@@ -222,7 +222,7 @@ describe("the camera", () => {
     // MAX_DIST (26), and its arm was measured never to reach the bark in two turns, so it tests no rule.
     const foot = ROUTES.get("foot");
     if (foot === undefined) throw new Error("no foot route");
-    const starts = new Map<string, StartPose>([["foot", foot], ["tree 0,0", { x: 944.4, z: 984.5, heading: 1.935 }]]);
+    const starts = new Map<string, StartPose>([["foot", foot], ["tree 0,0", { x: 974.1, z: 971.3, heading: -0.314 }]]);
     const wouldBe = new Set<string>();
     for (const [name, start] of starts) {
       const g = makeGame(undefined, start);

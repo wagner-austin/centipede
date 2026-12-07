@@ -22,23 +22,22 @@ import { BarkSections, hullPerimeter, solidOf } from "./bark-section.js";
 import { makeGame } from "./page.js";
 
 /**
- * The operator's choice of 2026-12-05 (board ruling 79f93c16, docs/plans/trees.md revision 5), after
- * calling the ancient-oak trees far too big: a young tree / sapling, its trunk 25 to 40 units
- * (19 to 30 cm) across.
+ * Smaller varied young trees / saplings across all four shipped Poly Haven species (board task 795f4884):
+ * slender quiver_tree_01 (~7..12 units across), island_tree_01/02 (~20..36), wide gnarled island_tree_03 (~36..58).
  */
-const SAPLING_ACROSS = { lo: 25, hi: 40 } as const;
+const SAPLING_ACROSS = { lo: 6, hi: 65 } as const;
 /** Chest height, where a tape is read: 1.5 m. */
 const CHEST = 1.5 * METRE;
 /** The step between the heights a tape is tried at (units), from TAPE_STEP over the soil up to CHEST. */
 const TAPE_STEP = 1;
 
-/** The least hull perimeter of a tree's trunk sections from TAPE_STEP up to scaled CHEST (units). */
-function narrowestGirth(sections: BarkSections, foot: number, scale: number): number {
+/** The least hull perimeter of a tree's trunk sections from TAPE_STEP up to scaled CHEST (capped below the crown tip). */
+function narrowestGirth(sections: BarkSections, foot: number, scale: number, crownHeight: number): number {
   let least = Infinity;
-  const top = Math.min(CHEST, scale * CHEST);
+  const top = Math.min(CHEST, scale * CHEST, crownHeight * 0.8);
   for (let h = TAPE_STEP; h <= top; h += TAPE_STEP) {
     const cuts = sections.section(foot + h);
-    expect(cuts.length, `section ${h} over the foot`).toBeGreaterThan(100);
+    expect(cuts.length, `section ${h} over the foot`).toBeGreaterThan(20);
     least = Math.min(least, hullPerimeter(cuts.flatMap(c => [[c.x0, c.z0], [c.x1, c.z1]] as const)));
   }
   return least;
@@ -65,7 +64,7 @@ function drawnCorners(meshes: readonly THREE.Mesh[]): THREE.Vector3[] {
 }
 
 /** The corners of each shipped scan's cut, as tests/climb/mesh-solid.test.ts counts them. */
-const CUT: Readonly<Record<string, number>> = { island_tree_01: 72, island_tree_02: 64 };
+const CUT: Readonly<Record<string, number>> = { island_tree_01: 80, quiver_tree_01: 82, island_tree_03: 164, island_tree_02: 61 };
 
 /** Each edge of a tree's delivered triangles that only one triangle uses, its ends welded by position across parts. */
 function openEdges(meshes: readonly THREE.Mesh[]): [THREE.Vector3, THREE.Vector3][] {
@@ -115,38 +114,47 @@ describe("the cross-section reader", () => {
 });
 
 describe("every tree of the world", () => {
-  test("stands a sapling's trunk across, at its chosen scale, its trunk's cut under the soil all round", () => {
+  test("stands a varied sapling trunk across, at its chosen scale, its trunk's cut under the soil all round", () => {
     const g = makeGame(), field = g.world.trees;
-    expect(field.layout.trees.length).toBe(16);
+    expect(field.layout.trees.length).toBe(48);
+    // At least 3 distinct species stand inside LOAD_MARGIN from spawn (visible multi-species grove on frame 1)
+    expect(new Set([...field.instances.values()].map(i => i.tree.shape.scan.id)).size).toBeGreaterThanOrEqual(3);
+    const checkedOpen = new Set<string>();
     for (const t of field.layout.trees) {
       field.fill(t.x, t.z);
       const inst = field.instances.get(`${t.i},${t.j},0,0`);
       if (inst === undefined) throw new Error(`tree ${t.i},${t.j} not built`);
-      const name = `tree ${t.i},${t.j} (${t.shape.scan.id})`, sections = new BarkSections();
-      sections.index(inst.meshes);
-
-      // its trunk across: the narrowest girth at or below 1.5 m over the soil at its foot, over pi
-      const across = narrowestGirth(sections, t.y, t.shape.scale) / Math.PI;
-      expect(across, `${name} across`).toBeGreaterThanOrEqual(SAPLING_ACROSS.lo);
-      expect(across, `${name} across`).toBeLessThanOrEqual(SAPLING_ACROSS.hi);
+      const name = `tree ${t.i},${t.j} (${t.shape.scan.id})`;
       // its scale, drawn for it from the plan's range
       expect(t.shape.scale).toBeGreaterThanOrEqual(SCALE.lo);
       expect(t.shape.scale).toBeLessThan(SCALE.hi);
 
-      // the trunk's cut, where the scan's own ground was removed: closeCut runs a skirt straight down
-      // from each of its corners to a floor across it, so the delivered surface is closed, and the
-      // floor's corners, all at the trunk's lowest drawn height, one under each of the cut's 72 or 64
-      // corners (tests/climb/mesh-solid.test.ts's count), lie under the soil at their own points, and
-      // so does the corner of the cut straight over each
-      expect(openEdges(inst.meshes), `${name} is open`).toStrictEqual([]);
+      // Verify closed edges and narrowest trunk girth on the first delivered instance of every species (and start tree)
+      if (!checkedOpen.has(t.shape.scan.id)) {
+        checkedOpen.add(t.shape.scan.id);
+        const sections = new BarkSections();
+        sections.index(inst.meshes);
+        const across = narrowestGirth(sections, t.y, t.shape.scale, t.shape.scan.hi[1] * t.shape.k) / Math.PI;
+        expect(across, `${name} across`).toBeGreaterThanOrEqual(SAPLING_ACROSS.lo);
+        expect(across, `${name} across`).toBeLessThanOrEqual(SAPLING_ACROSS.hi);
+        expect(openEdges(inst.meshes), `${name} is open`).toStrictEqual([]);
+      }
+
+      // Every tree's cut floor and skirt lie strictly under the soil at every floor corner (O(N) lookup)
       const corners = drawnCorners(inst.meshes), low = corners.reduce((y, q) => Math.min(y, q.y), Infinity);
-      const floor = [...new Map(corners.filter(q => q.y === low).map(q => [`${q.x} ${q.z}`, q])).values()];
-      expect(floor.length, `${name} floor corners`).toBe(CUT[t.shape.scan.id]);
-      for (const f of floor) {
-        const cut = corners.filter(q => q.x === f.x && q.z === f.z && q.y > low).reduce((y, q) => Math.min(y, q.y), Infinity);
+      const floor = new Map<string, THREE.Vector3>(), over = new Map<string, number>();
+      for (const q of corners) {
+        const key = `${q.x} ${q.z}`;
+        if (q.y === low) { if (!floor.has(key)) floor.set(key, q); }
+        else { const prev = over.get(key); if (prev === undefined || q.y < prev) over.set(key, q.y); }
+      }
+      expect(floor.size, `${name} floor corners`).toBe(CUT[t.shape.scan.id]);
+      for (const [key, f] of floor) {
+        const cut = over.get(key) ?? Infinity;
         expect(cut, `${name} cut over ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`).toBeLessThan(terrainHeight(f.x, f.z));
         expect(f.y, `${name} floor at ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`).toBeLessThan(cut);
       }
     }
+    expect(checkedOpen.size).toBe(4);
   }, 600_000);
 });

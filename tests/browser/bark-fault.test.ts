@@ -17,7 +17,7 @@ describe("a game whose bark cannot load", () => {
     const g = makeGame(undefined, ORIGIN_START, "/no-such-place/"), hint = document.querySelector("#hint");
     const fault = await g.world.barkLoaded;
     // none is there: the close-up bark's two maps and each scan's three, in sorted order
-    const files = ["bark_brown_02_diff", "bark_brown_02_nor", ...SCANS.flatMap(s => ["arm", "diff", "nor"].map(m => `${s.id}_${m}`))];
+    const files = ["bark_brown_02_diff", "bark_brown_02_nor", ...SCANS.flatMap(s => ["arm", "diff", "nor"].map(m => `${s.id}_${m}`))].sort();
     expect(fault).toBe(`BARK_TEXTURE_FAILED: ${files.map(f => `/no-such-place/trees/${f}.jpg`).join(", ")}`);
     expect([g.fault, hint?.textContent, hint instanceof HTMLElement ? hint.style.opacity : ""]).toStrictEqual([fault, fault, "1"]);
     // hiding the help text, as a touch or the start's timer does, leaves the fault shown

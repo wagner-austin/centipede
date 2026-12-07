@@ -9,12 +9,12 @@ import type { StartPose } from "../../src/start.js";
  * 5's sapling trees (board task 0703982f).
  */
 export const SWEEP: readonly StartPose[] = [
-  { x: 944.4, z: 984.5, heading: 1.911 },
-  { x: 928.9, z: 934.4, heading: 1.887 },
-  { x: -438.3, z: -962.8, heading: -1.183 },
-  { x: -450, z: 999.4, heading: 1.271 },
-  { x: 972.5, z: 69.8, heading: -2.13 },
-  { x: 960.6, z: 31.1, heading: -0.483 },
-  { x: 6.2, z: 70.5, heading: -1.381 },
-  { x: -9, z: 21.1, heading: 1.154 },
+  { x: 974.1, z: 971.3, heading: -0.314 },
+  { x: 874.8, z: 943.7, heading: -2.861 },
+  { x: -450, z: -980, heading: 2.6 },
+  { x: -463.8, z: -993.4, heading: -0.572 },
+  { x: -998.5, z: 67.4, heading: 2.337 },
+  { x: 951, z: 18.4, heading: 2.672 },
+  { x: 549.1, z: -994.1, heading: 1.773 },
+  { x: 538.6, z: 971.7, heading: -1.017 },
 ];
