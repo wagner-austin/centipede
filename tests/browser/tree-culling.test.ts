@@ -101,8 +101,9 @@ describe("culling the trees", () => {
     if (start === undefined) throw new Error("no foot route");
     const g = makeGame(undefined, start), drawn = new Set<THREE.Mesh>(), meshes = watch(g, drawn);
     const cam = g.camera, sphere = new THREE.Sphere(), forward = new THREE.Vector3(), ndc = new THREE.Vector3();
-    // looking along the ground, low, so the trunk stands across the view
+    // looking along the ground, low, beside the trunk so its far parts lie behind the camera plane
     g.cam.el = 0.12;
+    g.cam.dist = 24;
     let behindAll = 0, seenAll = 0, most: THREE.Mesh[] = [], mostAz = 0;
     for (let k = 0; k < 8; k++) {
       g.cam.az = (k * Math.PI) / 4;
