@@ -566,7 +566,7 @@ target is set modestly and stated.
 
 - **Crown placement (`src/tree-leaves.ts`):** `LEAVES_PER_TREE = 40` deterministic leaves per tree
   distributed across upper sunlit branch vertices (`sy >= 0.80 * scan.hi[1]`, `ny >= 0.45`) via
-  per-species cached greedy farthest-point sampling, radiating outward level to gently drooping
+  per-species cached single-pass 3D voxel de-clustering, radiating outward level to gently drooping
   (`pitch` in `-0.14..0.06` rad) while keeping bare lower limbs (including `LIMB_ROUTE`) completely
   clear. Blade dimensions are `LEAF_LENGTH = 8..11` units, `LEAF_HALF_WIDTH = 2.2..3.0` units, and
   `STEM_MIN_WIDTH = 0.12` (petiole half-width `<= 0.36`, guaranteeing every stem point stays within
