@@ -2,9 +2,11 @@
  * The textured body, rendered: a fresh game's centipede drawn from a fixed camera close over the
  * middle of its back, with the sun, exposure and pixel ratio held, and read back off the canvas.
  * Over the pixels the back plates cover (the body mask: where hiding the plates changes the picture),
- * the body differs from the same frame drawn with the plates' material as 917fdeb made it, and taking
+ * the body differs from the same frame drawn with the plates' relief as 917fdeb made it, and taking
  * away the cuticle normal map, or putting a flat roughness of the map's own mean in place of the
- * roughness map, each changes it, so both reach the screen. The colour map is the 917fdeb one.
+ * roughness map, each changes it, so both reach the screen. The colour map is 917fdeb's painter in
+ * the plan's slate tones, and under the game's sky and sun the plates' blue field draws in the hue and
+ * saturation of the photograph's (docs/plans/body-antennae.md, "The back's colour").
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
@@ -12,7 +14,7 @@ import { canvasTexture, context2d } from "../../src/canvas.js";
 import type { Game } from "../../src/game.js";
 import { held } from "../../src/util.js";
 import { makeGame, sceneObject } from "./page.js";
-import { referencePlateCanvas } from "./reference-plate.js";
+import { referencePlateCanvas, TONES_917FDEB, TONES_SLATE } from "./reference-plate.js";
 
 const W = 320, H = 240;
 
@@ -76,7 +78,7 @@ function bodyMask(s: Shot): number[] {
 
 /** Change the plates' material, draw, and put it back. */
 function drawnWith(s: Shot, change: (m: THREE.MeshPhysicalMaterial) => void): Uint8ClampedArray {
-  const m = s.plates, saved = { normalMap: m.normalMap, roughnessMap: m.roughnessMap, roughness: m.roughness, bumpMap: m.bumpMap, bumpScale: m.bumpScale };
+  const m = s.plates, saved = { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, roughness: m.roughness, bumpMap: m.bumpMap, bumpScale: m.bumpScale };
   change(m);
   m.needsUpdate = true;
   const out = pixels(s);
@@ -95,8 +97,41 @@ function meanGreen(t: THREE.Texture): number {
   return sum / (255 * d.length / 4);
 }
 
+/** A colour's hue in degrees and its saturation (HSV), from its red, green and blue. */
+function hueSat(r: number, g: number, b: number): readonly [number, number] {
+  const most = Math.max(r, g, b), spread = most - Math.min(r, g, b);
+  if (spread === 0) return [0, 0];
+  const sixth = most === r ? ((g - b) / spread + 6) % 6 : most === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+  return [sixth * 60, spread / most];
+}
+
+/**
+ * The blue field of the pixels the mask names: those whose hue is 170 to 250 degrees and whose
+ * saturation is over 0.15, which leaves out the cream marks, the dark margins and the white of the
+ * sun's glint. Its mean colour is given as hue and saturation, with its share of the mask.
+ */
+function blueField(px: Uint8ClampedArray, mask: readonly number[]): { readonly hue: number; readonly sat: number; readonly share: number } {
+  let n = 0, r = 0, g = 0, b = 0;
+  for (const p of mask) {
+    const pr = held(px[4 * p], 4 * p, px.length), pg = held(px[4 * p + 1], 4 * p + 1, px.length), pb = held(px[4 * p + 2], 4 * p + 2, px.length);
+    const [h, s] = hueSat(pr, pg, pb);
+    if (h < 170 || h > 250 || s <= 0.15) continue;
+    n++; r += pr; g += pg; b += pb;
+  }
+  const [hue, sat] = hueSat(r / n, g / n, b / n);
+  return { hue, sat, share: n / mask.length };
+}
+
+/**
+ * The photograph's plates by the same measure: in the article's picture as its page draws it (640 by
+ * 600, IMG_3822-768x720.jpg), the pixels within 13 of the body's line from (222, 259) to (470, 332),
+ * whose blue field's mean is red 57, green 71, blue 83. By hand: the spread is 83 - 57 = 26, blue is
+ * the most, so the hue is ((57 - 71) / 26 + 4) 60 = 207.7 degrees and the saturation 26 / 83 = 0.313.
+ */
+const PHOTOGRAPH = { hue: 207.7, sat: 0.313 };
+
 describe("the textured back", () => {
-  test("drawn twice the same, differs from 917fdeb's plates, and changes without the normal map or with a flat roughness", () => {
+  test("drawn twice the same, differs from 917fdeb's relief, and changes without the normal map or with a flat roughness", () => {
     const s = shot(), mask = bodyMask(s);
     // the back fills a good share of the frame
     expect(mask.length).toBeGreaterThan(0.05 * W * H);
@@ -104,7 +139,7 @@ describe("the textured back", () => {
     expect(meanDiff(now, pixels(s), mask)).toBe(0);
     const old = drawnWith(s, m => {
       m.normalMap = null; m.roughnessMap = null; m.roughness = 0.42;
-      m.bumpMap = canvasTexture(referencePlateCanvas(11, false), false); m.bumpScale = 0.6;
+      m.bumpMap = canvasTexture(referencePlateCanvas(11, false, TONES_917FDEB), false); m.bumpScale = 0.6;
     });
     const roughness = s.plates.roughnessMap;
     if (roughness === null) throw new Error("NO_ROUGHNESS_MAP");
@@ -112,19 +147,20 @@ describe("the textured back", () => {
     const noNormal = drawnWith(s, m => { m.normalMap = null; });
     const flatRough = drawnWith(s, m => { m.roughnessMap = null; m.roughness = flat; });
     // drawn twice the frame is the same to the level, so any mean difference is the material's. Measured
-    // on Chromium on 2026-11-28 over 62641 pixels: 6.92 levels from 917fdeb's plates, 6.79 without the
-    // normal map, 0.34 with a flat roughness; the bounds sit well under each and above a redraw's zero
+    // on Chromium on 2026-11-28 over 62641 pixels, under the colour map of that day: 6.92 levels from
+    // 917fdeb's relief, 6.79 without the normal map, 0.34 with a flat roughness; the bounds sit well
+    // under each and above a redraw's zero
     expect(meanDiff(now, old, mask)).toBeGreaterThan(3);
     expect(meanDiff(now, noNormal, mask)).toBeGreaterThan(3);
     expect(meanDiff(now, flatRough, mask)).toBeGreaterThan(0.2);
   });
 
-  test("keeps 917fdeb's colour map, pixel for pixel, with no bump map", () => {
+  test("its colour map is 917fdeb's painter in the plan's slate tones, pixel for pixel, with no bump map", () => {
     const s = shot(), map = s.plates.map;
     if (map === null) throw new Error("NO_COLOUR_MAP");
     const img: unknown = map.image;
     if (!(img instanceof HTMLCanvasElement)) throw new Error("COLOUR_NOT_CANVAS");
-    const ref = context2d(referencePlateCanvas(11, true)).getImageData(0, 0, 256, 256).data;
+    const ref = context2d(referencePlateCanvas(11, true, TONES_SLATE)).getImageData(0, 0, 256, 256).data;
     const got = context2d(img).getImageData(0, 0, img.width, img.height).data;
     // counted, so a failure reports at once rather than diffing every byte
     let differ = Math.abs(got.length - ref.length);
@@ -132,5 +168,32 @@ describe("the textured back", () => {
     expect(differ).toBe(0);
     expect(s.plates.bumpMap).toBe(null);
     expect(s.plates.normalMap).not.toBe(null);
+  });
+
+  test("the measure of a colour is its hue and saturation, worked by hand", () => {
+    const [hue, sat] = hueSat(57, 71, 83);
+    expect(hue).toBeCloseTo(PHOTOGRAPH.hue, 1);
+    expect(sat).toBeCloseTo(PHOTOGRAPH.sat, 3);
+    // red the most wraps below zero: ((0 - 60) / 240 + 6) mod 6 = 5.75 sixths, 345 degrees, fully saturated
+    expect(hueSat(240, 0, 60)).toStrictEqual([345, 1]);
+    // green the most: (30 - 90) / 90 + 2 = 4 / 3 sixths, 80 degrees; and a grey has no hue or saturation
+    expect(hueSat(90, 120, 30)[0]).toBeCloseTo(80, 9);
+    expect(hueSat(90, 120, 30)[1]).toBe(0.75);
+    expect(hueSat(40, 40, 40)).toStrictEqual([0, 0]);
+  });
+
+  test("under the game's sky and sun its plates draw the photograph's slate, where 917fdeb's tones drew cobalt", () => {
+    const s = shot(), mask = bodyMask(s);
+    const slate = blueField(pixels(s), mask);
+    const cobalt = blueField(drawnWith(s, m => { m.map = canvasTexture(referencePlateCanvas(11, true, TONES_917FDEB), true); }), mask);
+    // measured on Chromium on 2026-12-06 over 68255 pixels: the slate tones draw a field of hue 210.1
+    // and saturation 0.331 over 0.805 of the plates, 917fdeb's tones hue 221.5 and saturation 0.545
+    // over 0.896. The plates must stand within 8 degrees and 0.08 of the photograph's 207.7 and 0.313,
+    // which 917fdeb's tones do not, so the measure tells the two apart
+    expect(slate.share).toBeGreaterThan(0.6);
+    expect(Math.abs(slate.hue - PHOTOGRAPH.hue)).toBeLessThan(8);
+    expect(Math.abs(slate.sat - PHOTOGRAPH.sat)).toBeLessThan(0.08);
+    expect(cobalt.hue - PHOTOGRAPH.hue).toBeGreaterThan(8);
+    expect(cobalt.sat - PHOTOGRAPH.sat).toBeGreaterThan(0.08);
   });
 });
