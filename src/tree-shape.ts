@@ -158,7 +158,7 @@ export interface TreeShape {
  * keeps WOOD_REACH inside that (HASH_REACH), so every cube a search within WOOD_REACH of it reads is in range.
  */
 export const HASH_BIAS = 512;
-/** How far from its foot a scan's mesh may reach along each axis (scan metres): 10.14. */
+/** How far from its foot a scan's mesh may reach along each axis (scan metres): 10.12. */
 export const HASH_REACH = (HASH_BIAS - Math.ceil(WOOD_REACH / HASH_CELL)) * HASH_CELL;
 
 /**
