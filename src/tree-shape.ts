@@ -39,8 +39,8 @@ export const GRID_RES = 0.01;
 export const GRID_MARGIN = 0.5;
 /** The triangle hash's cube (scan metres; 1.2 to 1.47 units drawn), keeping each cube to a handful of triangles. */
 export const HASH_CELL = 0.02;
-/** How far a signed-distance bark search reaches (scan metres; 6 to 7.3 units drawn). */
-export const WOOD_REACH = 0.1;
+/** How far a signed-distance bark search reaches (scan metres; 6.08 to 7.68 units drawn, past feeler reach). */
+export const WOOD_REACH = 0.12;
 
 /** The nearest wall to a point: where it is, the unit direction from it to the point, and how far. */
 export interface WallHit { x: number; z: number; nx: number; nz: number; dist: number }
