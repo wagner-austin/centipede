@@ -270,4 +270,60 @@ describe("the chunks round the start", () => {
     expect(buildGround.stones.stoneAt(sx, sz)).toBeNull();
     expect(buildGround.stones.stoneAt(sx + CHUNK, sz)).not.toBeNull();
   });
+
+  test("builds chunks incrementally across stages identically to build(), and cancels mid-build cleanly on unload or shift", () => {
+    const makeField = (): ChunkField => new ChunkField(new THREE.Scene(), [], CLEARANCE, new THREE.Texture(), 0, new Ground(new TreeLayout([])), ORIGIN_START);
+    const rng = seededRandom(819);
+
+    // 1) Over 6 generated chunk indices, incremental work() matches synchronous build(ci, cj) bit for bit
+    for (let k = 0; k < 6; k++) {
+      const ci = Math.floor(rng() * 12) - 6;
+      const cj = Math.floor(rng() * 12) - 6;
+      const syncField = makeField(), incField = makeField();
+      const syncChunk = syncField.build(ci, cj);
+      incField.update(ci * CHUNK + 1, cj * CHUNK + 1);
+      // 5 stages (Plan -> Rocks -> Seedlings -> Grass -> LitterAndGrit) before chunk (ci, cj) commits
+      for (let step = 0; step < 4; step++) {
+        expect(incField.work()).toBe(true);
+        expect(incField.chunks.has(`${ci},${cj}`)).toBe(false);
+      }
+      expect(incField.work()).toBe(true);
+      const incChunk = incField.chunks.get(`${ci},${cj}`);
+      if (!incChunk) throw new Error(`incremental chunk ${ci},${cj} missing after 5 stages`);
+      const syncRock = syncChunk.group.children[0], incRock = incChunk.group.children[0];
+      if (!(syncRock instanceof THREE.Mesh) || !(incRock instanceof THREE.Mesh)) throw new Error("rock mesh missing");
+      expect(Array.from(incRock.geometry.getAttribute("position").array))
+        .toStrictEqual(Array.from(syncRock.geometry.getAttribute("position").array));
+      expect(incChunk.obstacles.map(o => [o.kind, o.x, o.y, o.z, o.r, Array.from(o.env)]))
+        .toStrictEqual(syncChunk.obstacles.map(o => [o.kind, o.x, o.y, o.z, o.r, Array.from(o.env)]));
+      expect(incChunk.stones.map(s => [s.shape, s.x, s.y, s.z]))
+        .toStrictEqual(syncChunk.stones.map(s => [s.shape, s.x, s.y, s.z]));
+      expect(incChunk.tufts).toStrictEqual(syncChunk.tufts);
+      expect(incChunk.group.children.length).toBe(syncChunk.group.children.length);
+    }
+
+    // 2) Moving out of VIEW + 1 cancels an in-progress build cleanly
+    const dropField = makeField();
+    dropField.update(0, 0);
+    expect(dropField.work()).toBe(true);
+    expect(dropField.work()).toBe(true);
+    expect(dropField.chunks.size).toBe(0);
+    dropField.update(1000, 1000);
+    expect(dropField.chunks.size).toBe(0);
+
+    // 3) World wrap (shift) cancels an in-progress build cleanly
+    const shiftField = makeField();
+    shiftField.update(0, 0);
+    expect(shiftField.work()).toBe(true);
+    shiftField.shift(CHUNK, 0);
+    expect(shiftField.chunks.size).toBe(0);
+
+    // 4) Queue re-ordering mid-build still commits the in-progress chunk cleanly
+    const reorderField = makeField();
+    reorderField.update(0, 0);
+    expect(reorderField.work()).toBe(true);
+    reorderField.update(CHUNK, 0);
+    for (let step = 0; step < 4; step++) expect(reorderField.work()).toBe(true);
+    expect(reorderField.chunks.has("0,0")).toBe(true);
+  });
 });
