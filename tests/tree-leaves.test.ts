@@ -86,9 +86,9 @@ describe("canopy leaf geometry, frame, and placement", () => {
 
     for (const t of trees) {
       const list = field.byTree.get(t);
-      expect(list).toBeDefined();
-      expect(list?.length).toBe(LEAVES_PER_TREE);
-      for (const leaf of list ?? []) {
+      if (list === undefined) throw new Error(`missing leaves for tree ${t.i},${t.j}`);
+      expect(list.length).toBe(LEAVES_PER_TREE);
+      for (const leaf of list) {
         expect(leaf.length).toBeGreaterThanOrEqual(LEAF_LENGTH.lo);
         expect(leaf.length).toBeLessThanOrEqual(LEAF_LENGTH.hi);
         expect(leaf.halfWidth).toBeGreaterThanOrEqual(LEAF_HALF_WIDTH.lo);
