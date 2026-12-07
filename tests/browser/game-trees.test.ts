@@ -9,6 +9,8 @@ import { START } from "../../src/camera.js";
 import { CHUNK } from "../../src/chunks.js";
 import { ORIGIN_START, type StartPose } from "../../src/start.js";
 import { WORLD_SIZE } from "../../src/terrain.js";
+import { START_CELL } from "../../src/tree-layout.js";
+import { worldTreeLayout } from "../../src/world.js";
 import { makeGame, releaseGame } from "./page.js";
 
 describe("game start pose and tree streaming", () => {
@@ -64,5 +66,13 @@ describe("game start pose and tree streaming", () => {
     expect(g.world.trees.stats.built).toBeGreaterThan(0);
     expect(g.world.trees.stats.parts).toBeGreaterThan(0);
     releaseGame(g);
+  });
+
+  test("refuses a start inside a tree's wood with START_IN_TREE before any surface query or canvas creation", () => {
+    const own = worldTreeLayout().trees.find(t => t.i === START_CELL && t.j === START_CELL);
+    if (own === undefined) throw new Error("no start tree");
+    expect(() => makeGame(undefined, { x: own.x, z: own.z, heading: 0 }))
+      .toThrow(new RegExp(`^START_IN_TREE: start \\(${own.x.toFixed(1)}, ${own.z.toFixed(1)}, heading 0\\.000\\) comes within 0\\.00 of tree ${own.i},${own.j}`));
+    expect(document.querySelectorAll("canvas").length).toBe(0);
   });
 });

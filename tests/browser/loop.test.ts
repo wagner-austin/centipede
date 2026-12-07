@@ -3,6 +3,7 @@
  * draws the game once with a step never longer than MAX_STEP, `?fps` shows a measured frame rate, the
  * help text fades after seven seconds, and a stopped loop draws nothing more and releases its game.
  */
+import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { TEMPO } from "../../src/centipede.js";
 import { find } from "../../src/dom.js";
@@ -233,5 +234,65 @@ describe("the frame loop", () => {
       loop.stop();
     }
     expect(window.__centipedeTelemetry).toBeUndefined();
+  });
+
+  test("catches throws from Game.tick and Game.render through showFault and telemetry, stays paused without silent retry, and revives on Stuck?", async () => {
+    history.replaceState(null, "", "?telemetry");
+    const loop = start(window, document);
+    try {
+      await frames(3);
+      const hint = find(document, "#hint", HTMLElement);
+      const stuck = find(document, "#stuck", HTMLButtonElement);
+
+      // 1) Throw inside Game.tick: drive forward with head moved off every exposed surface
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
+      loop.game.bug.trail.head.y = 1e6;
+      await frames(3);
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
+      expect(loop.game.fault).toMatch(/^SURFACE_NONE:/);
+      expect(hint.textContent).toBe(loop.game.fault);
+      expect(hint.style.opacity).toBe("1");
+      expect(loop.telemetry.summary().errors).toBe(1);
+      const frozenAfterTick = loop.frames();
+      // Visibility/pageshow events must not silently retry a faulted loop
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      await frames(3);
+      expect(loop.frames()).toBe(frozenAfterTick);
+
+      // Clicking Stuck? clears the fault, resets to spawn, and resumes drawing frames
+      stuck.click();
+      expect(loop.game.fault).toBeNull();
+      expect(hint.style.opacity).toBe("0");
+      expect(loop.game.bug.trail.head.x).toBeCloseTo(ORIGIN_START.x, 3);
+      expect(loop.game.bug.trail.head.z).toBeCloseTo(ORIGIN_START.z, 3);
+      await frames(4);
+      expect(loop.frames()).toBeGreaterThan(frozenAfterTick);
+
+      // 2) Throw inside Game.render: attach a mesh whose onBeforeRender throws
+      const faultMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+      faultMesh.frustumCulled = false;
+      faultMesh.onBeforeRender = (): void => { throw new Error("RENDER_FAULT_TEST"); };
+      loop.game.scene.add(faultMesh);
+      await frames(3);
+      expect(loop.game.fault).toBe("RENDER_FAULT_TEST");
+      expect(hint.textContent).toBe("RENDER_FAULT_TEST");
+      expect(hint.style.opacity).toBe("1");
+      expect(loop.telemetry.summary().errors).toBe(2);
+      const frozenAfterRender = loop.frames();
+      await frames(3);
+      expect(loop.frames()).toBe(frozenAfterRender);
+
+      // Removing the faulting mesh and clicking Stuck? revives rendering cleanly
+      loop.game.scene.remove(faultMesh);
+      faultMesh.geometry.dispose();
+      faultMesh.material.dispose();
+      stuck.click();
+      expect(loop.game.fault).toBeNull();
+      await frames(4);
+      expect(loop.frames()).toBeGreaterThan(frozenAfterRender);
+    } finally {
+      loop.stop();
+    }
   });
 });
