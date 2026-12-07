@@ -84,8 +84,7 @@ test("probes a reachable butterfly ahead, ignores out-of-range or behind butterf
   expect(sense.contacts).toEqual([null, null]);
   expect(sense.response(true)).toBe(0);
 
-  // Flip first article backward so a point within total reach exceeds freeReach.
-  for (const chain of feelers.antennae) for (const d of chain.targets) d.set(0, 0, -1);
+  // A butterfly past the comfortable inspection radius (0.78 * freeReach) is ignored.
   sense.setButterflies([new THREE.Vector3(0, 2, reach - 0.05)]);
   sense.prepare(1 / 60, frame, body, feelers, headMat);
   expect(sense.probeKinds).toEqual([ProbeKind.None, ProbeKind.None]);
