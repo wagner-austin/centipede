@@ -238,9 +238,16 @@ describe("the camera", () => {
         g.render(DT);
         if (n % 15 === 0) refresh(r, g);
         expect(inBark(r, g.camera.position), `camera at frame ${n} on ${name}`).toBeNull();
-        // where the arm alone would have put it
+        // where the arm alone would have passed through bark (at MAX_DIST the far end can exit a sapling trunk)
         arm.set(Math.cos(g.cam.el) * Math.sin(g.cam.az), Math.sin(g.cam.el), Math.cos(g.cam.el) * Math.cos(g.cam.az));
-        if (inBark(r, g.cam.target.clone().addScaledVector(arm, g.cam.dist)) !== null) wouldBe.add(name);
+        if (!wouldBe.has(name)) {
+          for (let t = 4; t <= g.cam.dist; t += 4) {
+            if (inBark(r, g.cam.target.clone().addScaledVector(arm, t)) !== null) {
+              wouldBe.add(name);
+              break;
+            }
+          }
+        }
       }
       await disposeGames();
     }

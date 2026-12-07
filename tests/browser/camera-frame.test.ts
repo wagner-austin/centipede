@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_MAX_SWING, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, TARGET_CLEAR,
+  MAX_DIST, MIN_DIST, ORBIT_CLEAR_RATE, ORBIT_CLEAR_SHARE, ORBIT_MAX_SWING, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START, TARGET_CLEAR,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -221,5 +221,21 @@ test("through the level world-up camera, screen pushes map cleanly onto floor, v
   // Branch underside (n = -y): W runs +z, continuous with the camera's screen-up
   wishAlong(wFloor, new THREE.Vector3(0, -1, 0), out);
   expect(out.distanceTo(new THREE.Vector3(0, 0, 1))).toBeLessThan(1e-9);
+  cam.dispose();
+});
+
+test("defaults further back from the centipede and zooms out past the default up to MAX_DIST", () => {
+  const elNode = document.createElement("div");
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
+  const cam = new OrbitCam(camera, elNode, () => undefined, new Ground(openTrees()));
+  expect(START.dist).toBe(36);
+  expect(MAX_DIST).toBe(72);
+  expect(MAX_DIST).toBeGreaterThan(START.dist);
+  expect(cam.dist).toBe(START.dist);
+  elNode.dispatchEvent(new WheelEvent("wheel", { deltaY: 300 }));
+  expect(cam.dist).toBeGreaterThan(START.dist);
+  expect(cam.dist).toBeLessThan(MAX_DIST);
+  elNode.dispatchEvent(new WheelEvent("wheel", { deltaY: 10000 }));
+  expect(cam.dist).toBe(MAX_DIST);
   cam.dispose();
 });
