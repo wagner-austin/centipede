@@ -515,7 +515,9 @@ export class Steering {
       const d = Math.hypot(dx, dz), min = r.r + CLEARANCE;
       if (d >= min) continue;
       this.contacts++;
-      const nx = dx / d, nz = dz / d;
+      // Exactly at an obstacle's centre has no radial direction: push back along the way the head came (-heading).
+      const nx = d > 0 ? dx / d : -Math.sin(h);
+      const nz = d > 0 ? dz / d : -Math.cos(h);
       pos.x = r.x + nx * min; pos.z = r.z + nz * min;
       h = slide(h, nx, nz);
     }

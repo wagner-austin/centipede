@@ -192,7 +192,7 @@ export class Gait {
     _sf.copy(pose.fwd).addScaledVector(up, -pose.fwd.dot(up)).normalize();
     _sr.crossVectors(up, _sf);
     out.set(pose.x, pose.y, pose.z).addScaledVector(_sr, lat).addScaledVector(_sf, fwd);
-    this.body.offRocks(out);
+    this.body.offRocks(out, pose);
     this.setDown(i, out, up);
     return out;
   }
@@ -513,7 +513,7 @@ export class Gait {
     const t = (leg.p - sw.start) / (sw.end - sw.start);
     const clear = this.stepClearance(leg, _target, up);
     leg.foot.lerpVectors(leg.lift, _target, swingAlong(t));
-    this.body.offRocks(leg.foot);
+    this.body.offRocks(leg.foot, seg);
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
     const rise = (swingH * legScale(leg.i) + clear) * arc;
     // lifted along the leg's up, from no lower than standing on the surface

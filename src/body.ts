@@ -286,14 +286,28 @@ export class Body {
   }
 
   /**
-   * Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. On
-   * the floor the trees' bark needs no slide: the autopilot's head keeps WALL_CLEARANCE off it, and a
-   * player's head that meets it climbs it; off the floor keepOut keeps a raised foot off bark.
+   * Slide a point within a leg's reach of the body horizontally out of any obstacle's footprint. When
+   * `p` lies exactly at an obstacle's centre, pushes out toward `from` (the segment or hip), or along
+   * +x when `from` also lies at that centre. On the floor the trees' bark needs no slide: the
+   * autopilot's head keeps WALL_CLEARANCE off it, and a player's head that meets it climbs it; off
+   * the floor keepOut keeps a raised foot off bark.
+   *
+   * Args:
+   *   p (THREE.Vector3): the point, its x and z written.
+   *   from (Point3): reference point (segment centre or hip) defining the push direction at d === 0.
    */
-  offRocks(p: THREE.Vector3): void {
+  offRocks(p: THREE.Vector3, from: Point3): void {
     for (const r of this.nearRocks) {
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz), min = r.r + 0.035;
-      if (d < min) { p.x = r.x + (dx / d) * min; p.z = r.z + (dz / d) * min; }
+      if (d >= min) continue;
+      let nx: number, nz: number;
+      if (d > 0) {
+        nx = dx / d; nz = dz / d;
+      } else {
+        const fx = from.x - r.x, fz = from.z - r.z, fd = Math.hypot(fx, fz);
+        if (fd > 0) { nx = fx / fd; nz = fz / fd; } else { nx = 1; nz = 0; }
+      }
+      p.x = r.x + nx * min; p.z = r.z + nz * min;
     }
   }
 
