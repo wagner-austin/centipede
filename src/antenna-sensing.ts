@@ -120,7 +120,7 @@ export class AntennalSensing {
         }
       }
       // Positive right-axis rotation presses down; opposite phases lift the other side.
-      goal.tap = (0.22 * walking + 0.12 * this.search) * tapWave - 0.14 * reaction;
+      goal.tap = (0.16 * walking + 0.12 * this.search) * tapWave - 0.14 * reaction;
       goal.spread = sign * ((0.85 + 0.15 * Math.sin(this.phase * 1.5 + side * Math.PI)) * this.search + 0.22 * reaction);
     });
     feelers.explore(f, this.goals, antennaLength);
@@ -174,10 +174,8 @@ export class AntennalSensing {
     for (const bp of this.butterflies) {
       this.toward.subVectors(bp, this.point);
       const fromSocket = this.toward.length();
-      if (fromSocket >= distance || this.toward.dot(h.fwd) <= 0.2 * fromSocket) continue;
+      if (fromSocket >= Math.min(distance, freeReach * 0.78) || this.toward.dot(h.fwd) <= 0.2 * fromSocket) continue;
       if (side * this.toward.dot(h.right) < -0.35 * fromSocket) continue;
-      const fromRoot = bp.distanceTo(this.end);
-      if (fromRoot > freeReach || fromRoot < innerReach) continue;
       this.target.copy(bp);
       distance = fromSocket; kind = ProbeKind.Butterfly;
     }
