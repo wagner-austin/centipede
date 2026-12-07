@@ -136,19 +136,22 @@ export class AntennalSensing {
     let distance = reach, kind = ProbeKind.None;
     // Roots and climbed bark ridges can stand below the head's forward plane. Sample downward as
     // well as ahead and to the side, using the same surface cast; outer bearings sweep between taps.
-    for (const bearing of [0, 0.3, 0.6]) {
-      const sweep = bearing === 0 ? 0 : 0.12 * Math.sin(this.phase);
-      for (const down of [0, 0.15, 0.3]) {
-        this.ray.direction.copy(h.fwd).applyAxisAngle(h.right, down).applyAxisAngle(h.up, side * (bearing + sweep));
-        const hit = body.surface.cast(this.ray, reach, this.cast);
-        if (hit !== null && hit.kind === SurfaceKind.Bark && hit.t < distance) {
-          const facing = hit.nx * h.fwd.x + hit.ny * h.fwd.y + hit.nz * h.fwd.z < -0.1;
-          const surfaceTap = onBark && tapping && down > 0 && hit.nx * h.up.x + hit.ny * h.up.y + hit.nz * h.up.z > 0.4;
-          if (facing || surfaceTap) {
-            this.candidate.set(hit.x, hit.y, hit.z);
-            const fromRoot = this.candidate.distanceTo(this.end);
-            if (fromRoot <= freeReach && fromRoot >= innerReach) {
-              this.target.copy(this.candidate); distance = hit.t; kind = ProbeKind.Bark;
+    // Skip the bark-only ray fan when no tree's wood can reach within `reach` of the socket.
+    if (body.ground.trees.mayHoldWood(this.point.x, this.point.y, this.point.z, reach)) {
+      for (const bearing of [0, 0.3, 0.6]) {
+        const sweep = bearing === 0 ? 0 : 0.12 * Math.sin(this.phase);
+        for (const down of [0, 0.15, 0.3]) {
+          this.ray.direction.copy(h.fwd).applyAxisAngle(h.right, down).applyAxisAngle(h.up, side * (bearing + sweep));
+          const hit = body.surface.cast(this.ray, reach, this.cast);
+          if (hit !== null && hit.kind === SurfaceKind.Bark && hit.t < distance) {
+            const facing = hit.nx * h.fwd.x + hit.ny * h.fwd.y + hit.nz * h.fwd.z < -0.1;
+            const surfaceTap = onBark && tapping && down > 0 && hit.nx * h.up.x + hit.ny * h.up.y + hit.nz * h.up.z > 0.4;
+            if (facing || surfaceTap) {
+              this.candidate.set(hit.x, hit.y, hit.z);
+              const fromRoot = this.candidate.distanceTo(this.end);
+              if (fromRoot <= freeReach && fromRoot >= innerReach) {
+                this.target.copy(this.candidate); distance = hit.t; kind = ProbeKind.Bark;
+              }
             }
           }
         }
