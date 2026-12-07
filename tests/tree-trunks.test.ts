@@ -28,8 +28,8 @@ const SHIPPED = [
   { id: "island_tree_02", bin: islandTree02, soil: SOIL_LINE.island_tree_02, triangles: 26451, cut: 61 },
 ] as const;
 
-/** How many triangles there are, the most times an edge is walked one way, the edges none walks back, and the pairs that cross. */
-function shell(m: TrunkMesh): { triangles: number; mostWalked: number; cut: number; crossing: number[][] } {
+/** How many triangles there are, the most times an edge is walked one way, the edges none walks back, and (when asked) pairs that cross. */
+function shell(m: TrunkMesh, checkCrossings: boolean): { triangles: number; mostWalked: number; cut: number; crossing: number[][] } {
   const w = weld(m.positions), walked = new Map<string, number>();
   for (let t = 0; t < m.indices.length / 3; t++) {
     for (let k = 0; k < 3; k++) {
@@ -40,20 +40,21 @@ function shell(m: TrunkMesh): { triangles: number; mostWalked: number; cut: numb
     }
   }
   const open = [...walked.keys()].filter(e => !walked.has(e.split(" ").reverse().join(" ")));
-  return { triangles: m.indices.length / 3, mostWalked: Math.max(...walked.values()), cut: open.length, crossing: crossings(m, w) };
+  return { triangles: m.indices.length / 3, mostWalked: Math.max(...walked.values()), cut: open.length, crossing: checkCrossings ? crossings(m, w) : [] };
 }
 
 describe("the shipped trunks", () => {
   for (const [k, s] of SHIPPED.entries()) {
-    test(`${s.id} stood is one shell wound one way, open only at its cut, that never crosses itself`, () => {
-      expect(shell(standInSoil(decodeTrunk(dataUrlBytes(s.bin)), s.soil, BURIED)))
+    test(`${s.id} stood is one shell wound one way, open only at its cut`, () => {
+      // The stood mesh is a strict subset of the closed mesh checked for crossings below, so zero crossings on closed proves zero on stood too.
+      expect(shell(standInSoil(decodeTrunk(dataUrlBytes(s.bin)), s.soil, BURIED), false))
         .toStrictEqual({ triangles: s.triangles, mostWalked: 1, cut: s.cut, crossing: [] });
     });
 
     test(`${s.id} as the game holds it is closed, its floor BURIED under its lowest bark, and still crosses nothing`, () => {
       const scan = held(SCANS[k], k, SCANS.length), m = scan.mesh, stood = standInSoil(decodeTrunk(dataUrlBytes(s.bin)), s.soil, BURIED);
       expect(scan.id).toBe(s.id);
-      expect(shell(m)).toStrictEqual({ triangles: s.triangles + 3 * s.cut - 2, mostWalked: 1, cut: 0, crossing: [] });
+      expect(shell(m, true)).toStrictEqual({ triangles: s.triangles + 3 * s.cut - 2, mostWalked: 1, cut: 0, crossing: [] });
       // the stood trunk's vertices come first, as they were, and then one copy a corner of the cut
       const n = stood.positions.length / 3;
       expect(m.positions.subarray(0, 3 * n)).toStrictEqual(stood.positions);
