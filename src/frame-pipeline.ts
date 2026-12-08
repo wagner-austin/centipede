@@ -57,7 +57,15 @@ export class FramePipeline {
 
   /** Draw scene radiance, spread over-threshold emissive light, and tone-map once to sRGB. */
   render(): void {
-    this.composer.render(0);
+    // Accumulate full-frame draw calls and triangles across RenderPass, bloom mips, and OutputPass
+    // so renderer.info.render reflects the complete frame instead of only OutputPass's final quad.
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
+    try {
+      this.composer.render(0);
+    } finally {
+      this.renderer.info.autoReset = true;
+    }
   }
 
   /** Release composer targets and every pass (including r160's omitted materialHighPassFilter). */
