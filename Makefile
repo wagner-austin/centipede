@@ -1,4 +1,4 @@
-.PHONY: hooks lint test mutation check _check-unbudgeted build lift-refresh trees-import
+.PHONY: hooks lint types lint-rules test mutation check _check-unbudgeted build lift-refresh trees-import
 
 # Coverage reuse is supplied only by the browser recipe, never by the caller's environment.
 unexport CENTIPEDE_NODE_COVERAGE
@@ -12,13 +12,21 @@ run-script = node --input-type=module -e "const m = await import('./.scratch/$(1
 
 # Types, the lifted eslint rules, every lifted file against lift-lock.json, then the lifted guard over
 # src, tests and scripts. Nothing here writes to the tree except .scratch/.
+# The types and the eslint rules are independent, and the rules are typed (eslint.base.js reads
+# tsconfig.json), so each builds the same program: they run side by side, each target's output kept
+# whole, and either failing fails lint (centipede board task 86fd7e56).
 lint:
-	npx tsc --noEmit
-	npx eslint "src/**/*.ts" "tests/**/*.ts" "scripts/**/*.ts" "*.config.ts" --max-warnings=0
+	$(MAKE) --no-print-directory -j2 -Otarget types lint-rules
 	$(call bundle-script,lift-lock)
 	$(call run-script,lift-lock)
 	$(call bundle-script,repo-guard)
 	$(call run-script,repo-guard)
+
+types:
+	npx tsc --noEmit
+
+lint-rules:
+	npx eslint "src/**/*.ts" "tests/**/*.ts" "scripts/**/*.ts" "*.config.ts" --max-warnings=0
 
 # Collect full-source coverage once from the focused cases. Long walking regressions still run in
 # this required target, with every simulated frame and assertion, without recounting coverage on
