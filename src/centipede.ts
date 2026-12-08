@@ -231,24 +231,31 @@ export class Centipede {
     const tr = this.body.trail;
     const prop = this.gait.propulsion(D);
     const v = vWant * (prop === 0 && isClimbSurface(tr.head.kind) ? BARK_RESCUE_PROPULSION : prop);
+    const dir = st.dir;
     let stepRate = freq;
     if (v > 1e-4) {
       st.bark = onTreeBark(tr.head) ? tr : null;
-      st.antennaTurn = this.sensing.response(st.auto);
-      tr.turn(st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt);
-      // a step along the head's forward, which runs along the surface
-      const h = tr.head, f = tr.fwd, np = { x: h.x + f.x * v * dt, y: h.y + f.y * v * dt, z: h.z + f.z * v * dt };
-      const was = tr.heading;
-      const slideTo = st.constrain(np, was, this.body.segPoses);
-      if ((np.x - h.x) * f.x + (np.y - h.y) * f.y + (np.z - h.z) * f.z > 0) {
-        tr.turn(angleDiff(slideTo, was));
-        tr.overHead(_before);
-        tr.advance(np);
-        // held back (pressed against something): the legs step no faster than the body goes, as far as
-        // the body over the head moved, not the step asked for nor the head's touch
-        stepRate = freq * Math.min(1, tr.overHead(_after).distanceTo(_before) / (v * dt));
+      if (dir > 0) {
+        st.antennaTurn = this.sensing.response(st.auto);
+        tr.turn(st.turnRate(tr.head.x, tr.head.z, tr.heading, this.t, this.body.segPoses) * dt);
+        // a step along the head's forward, which runs along the surface
+        const h = tr.head, f = tr.fwd, np = { x: h.x + f.x * v * dt, y: h.y + f.y * v * dt, z: h.z + f.z * v * dt };
+        const was = tr.heading;
+        const slideTo = st.constrain(np, was, this.body.segPoses);
+        if ((np.x - h.x) * f.x + (np.y - h.y) * f.y + (np.z - h.z) * f.z > 0) {
+          tr.turn(angleDiff(slideTo, was));
+          tr.overHead(_before);
+          tr.advance(np);
+          // held back (pressed against something): the legs step no faster than the body goes, as far as
+          // the body over the head moved, not the step asked for nor the head's touch
+          stepRate = freq * Math.min(1, tr.overHead(_after).distanceTo(_before) / (v * dt));
+        } else {
+          stepRate = 0;
+        }
       } else {
-        stepRate = 0;
+        const turn = st.reverseTurnRate() * dt;
+        const moved = tr.retreat(v * dt, turn, (cand, prev) => st.constrainTail(cand, prev, onTreeBark(prev), this.body.segPoses));
+        stepRate = freq * Math.min(1, moved / (v * dt));
       }
     }
     if (st.hugging > 0.2) this.stats.hugFrames++;
@@ -258,7 +265,7 @@ export class Centipede {
     this.body.refreshPoses();
     this.body.findNearRocks();
 
-    this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats, deferArc);
+    this.gait.update(dt, this.phi, stepRate * dt, v, S, D, this.stats, deferArc, dir);
     this.updateHead(dt, v);
   }
 

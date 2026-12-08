@@ -23,6 +23,8 @@ export const UNDULATION_WAVELENGTH = 2.9 * BUG_SCALE;
 /** The sideways undulation's amplitude a body walking at v eases to (Trail.undA). */
 export const swayAt = (v: number): number => 0.045 * BUG_SCALE * smoothstep(1.4, 3.2, v);
 const MAX_POINTS = 560;
+/** Extra arc length retained behind the last segment while backing up so gait and pose frames stay inside the trail. */
+const TAIL_MARGIN = 2.4;
 /**
  * How far from the surface a point the path is set down from may lie: a head moves some 0.05 a frame
  * and a point laid behind it STEP along a chord, so a point farther off than this is a fault, and
@@ -233,6 +235,57 @@ export class Trail {
     }
     if (this.pts.length > MAX_POINTS) this.pts.length = MAX_POINTS;
     this.recompute();
+  }
+
+  /**
+   * Walk the head backward along the existing trail by up to `dist`, trimming excess stale history
+   * past `TAIL_MARGIN` behind the last segment and extending the tail along the surface with optional
+   * steering `turn` (rad) and tail constraint `constrainTail`. Returns actual distance moved.
+   */
+  retreat(dist: number, turn: number, constrainTail: (pos: Point3, prev: PathPoint) => boolean): number {
+    if (dist <= 0) return 0;
+    const wantArc = held(this.joints[SEGMENTS], SEGMENTS, this.joints.length) + TAIL_MARGIN;
+    while (this.pts.length > 2 && held(this.cum[this.pts.length - 2], this.pts.length - 2, this.cum.length) >= wantArc) {
+      this.pts.pop();
+    }
+    let curArc = held(this.cum[this.pts.length - 1], this.pts.length - 1, this.cum.length);
+    let steer = turn;
+    while (curArc < wantArc + dist && this.pts.length < MAX_POINTS) {
+      const last = held(this.pts[this.pts.length - 1], this.pts.length - 1, this.pts.length);
+      const prev = held(this.pts[this.pts.length - 2], this.pts.length - 2, this.pts.length);
+      normalOf(last, _now);
+      _vd.subVectors(centreOf(last, _va), centreOf(prev, _vb));
+      _vd.addScaledVector(_now, -_vd.dot(_now)).normalize();
+      if (steer !== 0) {
+        _vd.applyAxisAngle(_now, steer);
+        steer = 0;
+      }
+      const cand: Point3 = { x: last.x + _vd.x * STEP, y: last.y + _vd.y * STEP, z: last.z + _vd.z * STEP };
+      if (!constrainTail(cand, last)) break;
+      const next = this.setDown(_at.set(cand.x, cand.y, cand.z).addScaledVector(_now, PATH_LIFT), newPathPoint());
+      curArc += centreOf(last, _va).distanceTo(centreOf(next, _vb));
+      this.cum[this.pts.length] = curArc;
+      this.pts.push(next);
+    }
+    const actual = Math.min(dist, Math.max(0, curArc - wantArc));
+    if (actual <= 1e-9) {
+      this.recompute();
+      return 0;
+    }
+    centreOf(this.head, _ahead);
+    const target = this.point(actual, _a);
+    const h = this.head;
+    this.setDown(centreOf(target, _at), h);
+    let drop = 0;
+    while (drop < this.pts.length - 2 && held(this.cum[drop], drop, this.cum.length) <= actual) drop++;
+    if (drop > 0) this.pts.splice(0, drop);
+    centreOf(h, _at);
+    normalOf(h, _now);
+    _vd.subVectors(_ahead, _at);
+    _vd.addScaledVector(_now, -_vd.dot(_now)).normalize();
+    this.fwd.copy(_vd);
+    this.recompute();
+    return _ahead.distanceTo(_at);
   }
 
   /**

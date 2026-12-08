@@ -1,5 +1,4 @@
-/** Keyboard and analogue thumb movement expressed in the centipede camera's coordinates. */
-import * as THREE from "three";
+/** Keyboard and analogue thumb movement expressed in the centipede's body-relative coordinates. */
 import type { HeldKeys } from "./client/held-keys.js";
 import type { AnalogJoystick } from "./overlay/AnalogJoystick.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
@@ -46,26 +45,25 @@ export function screenPush(stick: AnalogJoystick, keys: HeldKeys): Push | null {
   return mag > 0 ? { x: stick.x, y: stick.y, mag } : null;
 }
 
-/** The camera a push is made in: its level horizontal forward direction (OrbitCam). */
-export interface PushCamera {
-  ahead(out: THREE.Vector3): THREE.Vector3;
-}
+/** Downward unit-push threshold above which the stick engages slow reverse (~20 deg below horizontal). */
+export const REVERSE_CONE = 0.35;
 
 /**
- * The steering's wish for a screen push: the push itself, its analogue strength kept, with the
- * camera's level vertical plane (outward horizontal arm as frame up, world up as ahead). On the
- * floor (n = +y) this maps pushes to exact horizontal camera forward/right; on vertical trunks it
- * keeps holding W aligned straight up (+y) at every elevation and azimuth offset without spiraling.
+ * Convert a screen-space stick or keyboard push into a body-relative drive command:
+ * up drives forward along the current heading, left/right steer left/right relative to the body,
+ * and pulling down past REVERSE_CONE engages slow reverse.
  *
  * Args:
  *   push (Push | null): the stick's or the keys' push, null when neither pushes.
- *   camera (PushCamera): the camera it is made in.
  *
  * Returns:
- *   Drive | null: the wish, null with no push.
+ *   Drive | null: the body-relative drive command, null with no push.
  */
-export function cameraWish(push: Push | null, camera: PushCamera): Drive | null {
+export function bodyDrive(push: Push | null): Drive | null {
   if (push === null) return null;
-  const ahead = camera.ahead(new THREE.Vector3());
-  return { x: push.x, y: push.y, mag: push.mag, up: { x: -ahead.x, y: 0, z: -ahead.z }, ahead: { x: 0, y: 1, z: 0 } };
+  const len = Math.hypot(push.x, push.y);
+  if (len === 0) return null;
+  const ux = push.x / len, uy = push.y / len;
+  const throttle = uy > REVERSE_CONE ? -push.mag : push.mag;
+  return { x: push.x, y: push.y, mag: push.mag, throttle, steer: -ux };
 }

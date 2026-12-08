@@ -26,6 +26,10 @@ export const BASE_SPEED = 2.3;   // a wandering walk; the player's full-stick wa
 export const DRIVEN_WALK = 1.65;
 /** A dash is as fast as the gait carries the body cleanly, whatever the walk. */
 export const AUTO_DASH = 4.5, DRIVEN_DASH = 5.2;
+/** Slow reverse speed when the player pulls the stick or key downward. */
+export const REVERSE_SPEED = 1.45;
+/** Body-relative turn gain (rad/s at full left/right push) when walking forward, and when reversing. */
+export const STEER_RATE = 1.6, REVERSE_TURN_RATE = 0.8;
 /** The turn limit is v / MIN_TURN_RADIUS + CREEP_TURN radians a second: a near-stationary head may still turn slowly. */
 const MIN_TURN_RADIUS = 0.75, CREEP_TURN = 0.15;
 /** Widest circle the head's path draws turning at the turn limit (PROPULSION_MOST times the asked speed). */
@@ -93,13 +97,16 @@ export const climbing = (p: PathPoint): boolean => isClimbSurface(p.kind) && p.n
 export enum Pace { Walk = "walk", Pause = "pause", Dash = "dash" }
 
 /**
- * The player's wish: which way the stick or keys push on the screen (x right, y down), how hard
- * (0..1), and the camera's frame they push in (OrbitCam): its up, which follows the way out of the
- * surface the body rides, and its level way ahead, from the camera toward what it looks at, unit
- * world vectors. wishAlong carries the push onto the surface under the head, so it means the same on
- * the floor, up a trunk and under a limb.
+ * The player's body-relative driving command: raw stick/key push (`x` right, `y` down, `mag` in 0..1),
+ * signed body throttle (`> 0` forward, `< 0` slow reverse), and body-relative steer (`+1` left, `-1` right).
  */
-export interface Drive { readonly x: number; readonly y: number; readonly mag: number; readonly up: Point3; readonly ahead: Point3 }
+export interface Drive {
+  readonly x: number;
+  readonly y: number;
+  readonly mag: number;
+  readonly throttle: number;
+  readonly steer: number;
+}
 
 interface Escape { readonly until: number; readonly to: number }
 /** A rock being run along, until when, and how far the head was from its centre last frame. */
@@ -109,36 +116,6 @@ interface Follow { readonly rock: Obstacle; readonly until: number; dist: number
  * floor, where y is 0, and along the surface, height and all, on bark (`bark`).
  */
 interface Check { t: number; x: number; y: number; z: number; expected: number; bark: boolean }
-
-/**
- * Which way the player's push runs on a surface whose way out is n, unit. In the camera's frame a
- * push up the screen runs ahead, away from the camera, and a push right along ahead crossed with the
- * frame's up, mixed as the push mixes them, at any height of the camera, looking straight along the
- * frame's up too. That level wish is carried onto the surface by the least rotation from the frame's
- * up to n, as a trunk's forward is carried up onto it. It is continuous in n everywhere but opposite
- * the frame's up, which follows what the body's middle rides (OrbitCam.update, Centipede.groundUp):
- * the head stands near opposite it only on a surface facing away from the body's own, and every n
- * within 1.41e-3 rad of opposite (1 + up.n under 1e-6), not that one direction alone, is refused by
- * name. On the floor, where both are up, the wish is the camera's own level push.
- *
- * Args:
- *   d (Drive): the wish, its push and its camera's frame.
- *   n (THREE.Vector3): the surface's way out, unit.
- *   out (THREE.Vector3): written and returned.
- *
- * Returns:
- *   THREE.Vector3: out.
- *
- * Raises:
- *   Error: STEER_WISH_OPPOSED when 1 + up.n is under 1e-6, n within 1.41e-3 rad of opposite the
- *     frame's up, about where the least rotation turns too fast in n to carry the wish.
- */
-export function wishAlong(d: Drive, n: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const up = _frameUp.set(d.up.x, d.up.y, d.up.z), ahead = _ahead.set(d.ahead.x, d.ahead.y, d.ahead.z);
-  if (1 + up.dot(n) < 1e-6) throw new Error(`STEER_WISH_OPPOSED: the surface's way out (${String(n.x)}, ${String(n.y)}, ${String(n.z)}) is opposite the camera frame's up`);
-  out.crossVectors(ahead, up).multiplyScalar(d.x).addScaledVector(ahead, -d.y).normalize();
-  return out.applyQuaternion(_carry.setFromUnitVectors(up, n));
-}
 
 /**
  * The heading after meeting a wall whose normal (nx, nz) points toward the head: if it was heading
@@ -188,8 +165,12 @@ export class Steering {
   private readonly rng: Uniform;
   state = Pace.Walk;
   private timer = 6;
-  /** The intended speed. */
-  v = 0;
+  private signedV = 0;
+  /** The intended speed magnitude (nonnegative). */
+  get v(): number { return Math.abs(this.signedV); }
+  set v(speed: number) { this.signedV = speed; }
+  /** Body travel direction: 1 forward, -1 reversing slowly. */
+  get dir(): 1 | -1 { return this.signedV < 0 ? -1 : 1; }
   /** The autopilot drives until the player takes over. */
   auto = true;
   /** The player's wish, or null when idle. */
@@ -226,7 +207,6 @@ export class Steering {
   private escape: Escape | null = null;
   /** Times the autopilot found itself wedged and turned round. */
   escapes = 0;
-  private lastSign = 1;
 
   /**
    * Steering among the given rocks.
@@ -271,11 +251,13 @@ export class Steering {
       if (this.dash) target = AUTO_DASH;
     } else {
       const d = this.drive;
-      target = d ? (this.dash ? DRIVEN_DASH : BASE_SPEED * DRIVEN_WALK) * d.mag : 0;
-      this.state = target === 0 ? Pace.Pause : this.dash ? Pace.Dash : Pace.Walk;
+      target = d === null ? 0 : d.throttle < 0 ? REVERSE_SPEED * d.throttle : (this.dash ? DRIVEN_DASH : BASE_SPEED * DRIVEN_WALK) * d.throttle;
+      this.state = target === 0 ? Pace.Pause : target > 0 && this.dash ? Pace.Dash : Pace.Walk;
     }
-    // speeding up by at most 6.5 a second each second, slowing by at most 9
-    this.v += clamp(target - this.v, -9 * dt, 6.5 * dt);
+    // speeding up away from zero by at most 6.5/s^2, slowing toward zero by at most 9/s^2
+    const maxUp = this.signedV >= 0 ? 6.5 : 9;
+    const maxDown = this.signedV <= 0 ? 6.5 : 9;
+    this.signedV += clamp(target - this.signedV, -maxDown * dt, maxUp * dt);
     this.check.expected += this.v * dt;
     return this.v;
   }
@@ -364,23 +346,34 @@ export class Steering {
     return { t, x: c.x, y: c.y, z: c.z, expected: 0, bark: true };
   }
 
+  /** Tail bend rate (rad/s) while reversing slowly under body-relative player steering. */
+  reverseTurnRate(): number {
+    const d = this.drive;
+    if (this.auto || d === null) return 0;
+    const limit = this.v / MIN_TURN_RADIUS + CREEP_TURN;
+    return clamp(REVERSE_TURN_RATE * d.steer, -limit, limit);
+  }
+
   /**
-   * How far the head must turn, about the way out of what it stands on, from its forward to the
-   * player's wish carried onto that surface (wishAlong): up on the floor, whose steering is in plan,
-   * and the bark's way out on bark. Where the head stands opposite the camera frame's up (on a far-side
-   * branch flip), the level screen push is already nearly tangent to n and is projected directly onto n's
-   * plane so steering stays continuous instead of throwing STEER_WISH_OPPOSED mid-frame.
+   * Keep a reversing tail extension out of floor rocks and the front half of the body.
+   * Returns false when an obstacle blocks backward progress past `prev`.
    */
-  private wishTurn(d: Drive, heading: number): number {
-    const b = this.bark;
-    const n = b ? _n.set(b.head.nx, b.head.ny, b.head.nz) : _n.copy(_up);
-    const fwd = b ? b.fwd : _f.set(Math.sin(heading), 0, Math.cos(heading));
-    let w: THREE.Vector3;
-    if (1 + d.up.x * n.x + d.up.y * n.y + d.up.z * n.z < 1e-6) {
-      w = _w.crossVectors(_ahead.set(d.ahead.x, d.ahead.y, d.ahead.z), _frameUp.set(d.up.x, d.up.y, d.up.z)).multiplyScalar(d.x).addScaledVector(_ahead, -d.y);
-      w.addScaledVector(n, -w.dot(n)).normalize();
-    } else w = wishAlong(d, n, _w);
-    return Math.atan2(_c.crossVectors(fwd, w).dot(n), fwd.dot(w));
+  constrainTail(pos: Point3, prev: Point3, onBark: boolean, body: readonly Point3[]): boolean {
+    if (onBark) return true;
+    const bx = pos.x - prev.x, bz = pos.z - prev.z;
+    for (const r of this.rocks) {
+      const dx = pos.x - r.x, dz = pos.z - r.z, d = Math.hypot(dx, dz), min = r.r + CLEARANCE;
+      if (d >= min || d === 0) continue;
+      pos.x = r.x + (dx / d) * min;
+      pos.z = r.z + (dz / d) * min;
+    }
+    for (const p of body.slice(0, 10)) {
+      const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz);
+      if (Math.hypot(dx, pos.y - p.y, dz) >= SELF_CLEAR || d === 0) continue;
+      pos.x = p.x + (dx / d) * SELF_CLEAR;
+      pos.z = p.z + (dz / d) * SELF_CLEAR;
+    }
+    return (pos.x - prev.x) * bx + (pos.z - prev.z) * bz > 0;
   }
 
   private playerTurn(x: number, z: number, heading: number, t: number, body: readonly Point3[]): number {
@@ -388,10 +381,7 @@ export class Steering {
     this.check = this.here(t, x, z);
     const d = this.drive;
     if (!d) return 0;
-    let diff = this.wishTurn(d, heading);
-    // asked to turn right round: commit to one side rather than dithering across the back
-    if (Math.abs(diff) > 2.7) diff = this.lastSign * Math.abs(diff); else this.lastSign = Math.sign(diff) || 1;
-    let turn = 3.4 * diff;
+    let turn = STEER_RATE * d.steer;
     const b = this.bark;
     if (b) {
       const n = _n.set(b.head.nx, b.head.ny, b.head.nz), across = _c.crossVectors(n, b.fwd), o = b.head;
@@ -403,9 +393,9 @@ export class Steering {
       }
       return turn;
     }
-    // a little of the autopilot's caution, so it bends round a boulder rather than scraping it
+    // a little of the autopilot's caution, so it bends round a floor boulder rather than scraping it;
+    // tree walls are not avoided here so driving straight into a trunk climbs cleanly
     for (const r of this.rocks) turn += this.avoid(x, z, heading, r.x, r.z, r.r + CLEARANCE, 0.3);
-    turn += this.avoidWall(x, z, heading, 0.3);
     for (const p of body.slice(6)) turn += this.avoid(x, z, heading, p.x, p.z, 0.95, 0.5);
     return turn;
   }
@@ -586,8 +576,6 @@ export class Steering {
   }
 }
 
-const _n = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Vector3(), _f = new THREE.Vector3(), _ahead = new THREE.Vector3(), _frameUp = new THREE.Vector3();
-const _carry = new THREE.Quaternion();
-const _up = new THREE.Vector3(0, 1, 0);
+const _n = new THREE.Vector3(), _c = new THREE.Vector3();
 /** Where the body rides over the head on bark, for a wedge check (here). */
 const _centre = new THREE.Vector3();
