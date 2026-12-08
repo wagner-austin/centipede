@@ -4,8 +4,8 @@
  * stand is refused; beside a tall boulder whose edge would put a foot in under its hip, where the leg
  * drawn on it goes into the boulder, the foot lands at the first spot along the body where the drawn
  * leg is clear; with no such spot the foot is not set down but swings again, held up, until the way is
- * clear. The 25 long autopilot walks live in foothold-walks-*.test.ts so each browser file can finish
- * independently while retaining every start, simulated frame and assertion.
+ * clear. The 13 long autopilot walks live in foothold-walks-*.test.ts so each browser file can finish
+ * independently; foothold-walks.ts says which starts they keep and why.
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";

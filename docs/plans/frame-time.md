@@ -163,6 +163,33 @@ that swing. What was worked out and must hold for the cut to be exact:
 Smaller, after it: `writeLegs` poses each leg again that the last sub-step's `standable` or swing
 posed from the same hip, foot and stance (some 2 parts in 100).
 
+## The check's walks, cut by count (board task 86fd7e56)
+
+By 2026-12-08 `make check` was back over its budget: on lavender it passed in 284 s at abe08671
+and was stopped at 301 s with every test passing at 61b02f58 and cd453549 (fleet jobs 4e0418be,
+b3230e5f, e3a757aa), 0 s stalled. Sedona ran the same suite in 229 s. Lavender is about 1.3 times
+slower in every stage (node 40 s against 31, browser 110 against 90, walks 111 against 85): a GTX
+1630 and an i7-11700K against an RTX 3070 Ti and an i7-12700H, not contention.
+
+The walks stage was the 25 autopilot walks of `tests/browser/foothold-walks.ts`, 240 own seconds
+each (3600 ticks at TEMPO 4, about 22 s of CPU each on a fleet node), added on 2026-11-27 and 28 and
+spread over eight files on 2026-12-02 for parallelism without cutting their cost; each feature
+since made a tick dearer. Measured at 697d78a on ziggurat, sampled every 2 own seconds:
+
+- Every walk passed with room to spare: no leg in a surface, no stretch past reach, nothing
+  non-finite, the nearest foot to rock 0.03493 to 0.03500, at most 1 forced step of the 4 allowed.
+- The walks are not redundant. Begun a quarter second apart they part within their first minute,
+  end up to 210 units apart and visit 2410 distinct unit cells between them, 96 to 109 each; a
+  greedy cover needs all 25. 15, 43 and 71 percent of those cells are first reached by 60, 120 and
+  180 own seconds.
+
+So any cut gives up terrain in proportion to the time it saves. The cut is by count, keeping each
+walk's full length: ground far from the start is reached only late, each walk stands 10 to 40 own
+seconds before the autopilot takes over, and forced steps were found at 230 and 240 seconds. Kept
+are the 13 starts with a finding: the eight d343145 put a fault on (2.9, 0, 0.5, 2.25, 2.75, 4.25,
+4.75 and 5.25 s late), the four forcing a step at 697d78a (0.75, 1, 1.25 and 5.5) and the nearest
+rock at 697d78a (0.25). Dropped: 1.5, 1.75, 2, 2.5, 3, 3.25, 3.5, 3.75, 4, 4.5, 5 and 5.75.
+
 ## Still to measure
 
 - The remaining spikes: chunk building does one chunk's work in a single frame. Under load the probe
