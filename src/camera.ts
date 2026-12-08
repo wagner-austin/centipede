@@ -10,7 +10,7 @@ import { TEMPO } from "./centipede.js";
 import { clamp } from "./overlay/CursorState.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 import { terrainHeight } from "./terrain.js";
-import { smoothstep } from "./util.js";
+import { angleDiff, smoothstep } from "./util.js";
 
 /**
  * Behind and above the tail, pulled comfortably back with a low enough elevation that the trees,
@@ -30,6 +30,13 @@ const ARM_START = 1, ARM_STEP = 0.2;
 export const PULL_IN_RATE = 10;
 export const REACH_EASE_RATE = 3;
 export const UP_SMOOTH_RATE = 6;
+/**
+ * Gentle, collision-independent azimuth ease toward a steep trunk's outward face (rad/s), bounded
+ * within +/-CLIMB_FOLLOW_MAX of the player's chosen azimuth and paused while dragging. Keeps W
+ * aligned up curved trunks without whipping or reacting to intervening branches.
+ */
+export const CLIMB_FOLLOW_RATE = 0.8;
+export const CLIMB_FOLLOW_MAX = Math.PI / 2;
 /** Two unit directions whose angle has a sine under this are in line: the same way, or exactly opposite. */
 const IN_LINE = 1e-9;
 /**
@@ -107,6 +114,10 @@ export class OrbitCam {
   private hasUp = false;
   /** The share of `el` the arm stands at this frame (elevationShare of the smoothed way out). */
   private share = 1;
+  /** Whether the player currently holds a pointer on the view (pauses gentle trunk-face ease). */
+  private dragging = false;
+  /** Player-chosen azimuth anchor: gentle trunk-face ease stays within +/-CLIMB_FOLLOW_MAX of this. */
+  private anchorAz = NaN;
   /** Told of every touch on the view. */
   private readonly onTouch: () => void;
   private readonly bark: Bark;
@@ -133,6 +144,7 @@ export class OrbitCam {
       if (e.button !== 0 || pointers.size >= 2) return;
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.dragging = true;
       this.onTouch();
     }, options);
     el.addEventListener("pointermove", e => {
@@ -141,6 +153,7 @@ export class OrbitCam {
       const before = spread();
       if (pointers.size === 1) {
         this.az -= (e.clientX - p.x) * 0.008;
+        this.anchorAz = this.az;
         this.el = clamp(this.el + (e.clientY - p.y) * 0.006, MIN_EL, MAX_EL);
       }
       p.x = e.clientX; p.y = e.clientY;
@@ -149,6 +162,7 @@ export class OrbitCam {
     }, options);
     const up = (e: PointerEvent): void => {
       pointers.delete(e.pointerId);
+      this.dragging = pointers.size > 0;
     };
     el.addEventListener("pointerup", up, options);
     el.addEventListener("pointercancel", up, options);
@@ -156,6 +170,7 @@ export class OrbitCam {
     const release = (): void => {
       const ids = [...pointers.keys()];
       pointers.clear();
+      this.dragging = false;
       for (const id of ids) if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     };
     const unsubscribe = releaseWhenInactive(el.ownerDocument, release);
@@ -173,6 +188,7 @@ export class OrbitCam {
   /** Restore a saved orbit view, clamped to valid elevation and zoom bounds. */
   setView(az: number, el: number, dist: number): void {
     this.az = az;
+    this.anchorAz = az;
     this.el = clamp(el, MIN_EL, MAX_EL);
     this.dist = clamp(dist, MIN_DIST, MAX_DIST);
   }
@@ -208,6 +224,12 @@ export class OrbitCam {
         this.target.addScaledVector(this.smoothUp, step);
         lifted += step;
       }
+    }
+    if (Number.isNaN(this.anchorAz)) this.anchorAz = this.az;
+    if (this.follow && !this.dragging && steep && this.smoothUp.y < 0.7) {
+      const want = Math.atan2(this.smoothUp.x, this.smoothUp.z);
+      const goalAz = this.anchorAz + clamp(angleDiff(want, this.anchorAz), -CLIMB_FOLLOW_MAX, CLIMB_FOLLOW_MAX);
+      this.az += angleDiff(goalAz, this.az) * (1 - Math.exp(-CLIMB_FOLLOW_RATE * dt));
     }
     const distance = this.dist;
     this.arm(_arm);
