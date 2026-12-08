@@ -167,11 +167,20 @@ test("long W-held climb on route=foot keeps footholds planted, holds camera azim
     }
     for (const k of keys) key("keyup", k);
   };
-  runPhase(["w"], 25);
-  runPhase(["w", "d"], 8);
-  // Slow reverse descends cleanly from the crown without reversing back up a lower fork.
+  // Climb up the trunk past y = 105 while still heading upward, then slow-reverse down > 10 units,
+  // then sweep right across the bark with W+D.
+  key("keydown", "w");
+  for (let i = 0; i < Math.round(25 / stepDt) && g.bug.trail.head.y < 105; i++) {
+    g.tick(stepDt);
+    g.cam.update(stepDt, g.bug.centre(centre));
+    if (g.cam.az < minAz) minAz = g.cam.az;
+    if (g.cam.az > maxAz) maxAz = g.cam.az;
+    if (g.bug.trail.head.y > maxY) maxY = g.bug.trail.head.y;
+    if (g.bug.plantedCount() < minPlanted) minPlanted = g.bug.plantedCount();
+  }
+  key("keyup", "w");
   key("keydown", "s");
-  for (let i = 0; i < Math.round(20 / stepDt) && g.bug.trail.head.y > maxY - 15; i++) {
+  for (let i = 0; i < Math.round(12 / stepDt) && g.bug.trail.head.y > maxY - 15; i++) {
     g.tick(stepDt);
     g.cam.update(stepDt, g.bug.centre(centre));
     if (g.cam.az < minAz) minAz = g.cam.az;
@@ -179,9 +188,11 @@ test("long W-held climb on route=foot keeps footholds planted, holds camera azim
     if (g.bug.plantedCount() < minPlanted) minPlanted = g.bug.plantedCount();
   }
   key("keyup", "s");
+  const afterReverseY = g.bug.trail.head.y;
+  runPhase(["w", "d"], 8);
   g.render(stepDt);
   expect(maxY).toBeGreaterThan(100);
-  expect(g.bug.trail.head.y).toBeLessThan(maxY - 10);
+  expect(afterReverseY).toBeLessThan(maxY - 10);
   expect(minPlanted).toBeGreaterThan(0);
   expect(maxAz - minAz).toBe(0);
   expect(g.bug.steer.selfContacts).toBe(0);

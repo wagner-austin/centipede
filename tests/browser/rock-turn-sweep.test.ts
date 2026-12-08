@@ -32,11 +32,14 @@ test("across 16 stick directions at full and 0.4 strength, rock deflections stay
 
   for (const strength of [1.0, 0.4] as const) {
     for (let i = 0; i < DIRECTIONS; i++) {
+      g.resetToSpawn(ORIGIN_START);
       const ang = (i / DIRECTIONS) * Math.PI * 2;
-      g.resetToSpawn({ ...ORIGIN_START, heading: ORIGIN_START.heading + ang });
-      g.stick.updatePosition(0, -strength);
 
       for (let k = 0; k < FRAMES; k++) {
+        const diff = angleDiff(ang, g.bug.trail.heading);
+        const ux = Math.max(-1, Math.min(1, -diff / 0.5));
+        const uy = -Math.sqrt(Math.max(0, 1 - ux * ux));
+        g.stick.updatePosition(ux * strength, uy * strength);
         const was = g.bug.trail.heading;
         const v0 = g.bug.steer.v;
         g.tick(DT);
