@@ -238,4 +238,78 @@ describe("Gait steep-bark swing lift", () => {
     poseLeg(sim.body, leg.i, hip, leg.foot, seg.ground, stand, pose);
     expect(legInside(sim.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
+
+  test("tucks a swinging foot inward toward its hip when an overhanging trunk flare blocks lifting beside the floor", () => {
+    // Walk on level soil (up.y === 1, no rocks, Soil contact) with an overhanging bark shelf directly
+    // over leg 8's swinging ankle (above foot.y and spanning +y past 8 lifts). Switching stand to Soil
+    // does not change stand (already +y), so the pull loop must lerp leg.foot toward _swingHip to clear.
+    const open = new Ground(new TreeLayout([]));
+    const openBody = new Body(open, [], { x: 0, z: 0, heading: 0 });
+    const openGait = new Gait(openBody);
+    const openLeg = openGait.legs.find(l => l.i === 8 && l.side === 1);
+    if (openLeg === undefined) throw new Error("missing leg 8 side 1");
+    const openHip = hipOf(openBody, openLeg.i, openLeg.side, new THREE.Vector3());
+    const startP = openLeg.p - 0.005, endP = openLeg.p + 0.5;
+    const S = stride(1), D = duty(1);
+    openLeg.lift.copy(openLeg.foot);
+    openLeg.step = { kind: "swinging", start: startP, end: endP };
+    openGait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+    const up = new THREE.Vector3(0, 1, 0);
+    const plainPose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(openBody, openLeg.i, openHip, openLeg.foot, up, up, plainPose);
+
+    // Overhanging bark canopy sitting directly on plainPose.ankle and extending +2.0 upward along +y
+    // so all 8 +y lifts stay inside it, while leaving _swingHip completely clear on the -x side.
+    const a = plainPose.ankle;
+    const flare = boxMesh(
+      (a.x - 0.12) * TO_SCAN, (a.x + 0.5) * TO_SCAN,
+      (a.y - 0.04) * TO_SCAN, (a.y + 2.0) * TO_SCAN,
+      (a.z - 0.12) * TO_SCAN, (a.z + 0.12) * TO_SCAN,
+    );
+    const flareLayout = new TreeLayout([tree(standTree(buildScan("flare", flare), SCALE, 0))]);
+    const simGround = new Ground(flareLayout);
+    const simBody = new Body(simGround, [], { x: 0, z: 0, heading: 0 });
+    const simGait = new Gait(simBody);
+    const leg = simGait.legs.find(l => l.i === 8 && l.side === 1);
+    if (leg === undefined) throw new Error("missing leg 8 side 1");
+    const hip = hipOf(simBody, leg.i, leg.side, new THREE.Vector3());
+    expect(simBody.stance(leg.i).y).toBe(1);
+    expect(legInside(simBody, hip, plainPose.knee, plainPose.ankle)).toBe(true);
+
+    leg.lift.copy(openLeg.lift);
+    leg.foot.copy(openLeg.lift);
+    leg.contact.kind = SurfaceKind.Soil;
+    leg.step = { kind: "swinging", start: startP, end: endP };
+    simGait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+
+    const pose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(simBody, leg.i, hip, leg.foot, up, up, pose);
+    expect(leg.foot.distanceTo(hip)).toBeLessThan(openLeg.foot.distanceTo(openHip));
+    expect(legInside(simBody, hip, pose.knee, pose.ankle)).toBe(false);
+  });
+
+  test("grips the side of a skinny upper twig via inward wrap when downward drops miss past its edges", () => {
+    // Narrow horizontal twig (x in [-0.14, 0.14], y in [20, 22], z in [-20, 20]): its top half-width
+    // (0.14) is narrower than leg 10's smallest downward drop spread (segWidth + 0.15 * lateral > 0.35),
+    // so spotAt falls through to Body.wrap and grips the twig's vertical side face at x = +/- 0.14.
+    const twig = boxMesh(-0.14 * TO_SCAN, 0.14 * TO_SCAN, 20 * TO_SCAN, 22 * TO_SCAN, -20 * TO_SCAN, 20 * TO_SCAN);
+    const layout = new TreeLayout([tree(standTree(buildScan("twig", twig), SCALE, 0))]);
+    const ground = new Ground(layout);
+    const body = new Body(ground, [], { x: 0, z: 8, heading: 0 });
+    body.trail.place({ x: 0, y: 22, z: 8 }, 0);
+    body.refreshPoses();
+    const gait = new Gait(body);
+    const leg = gait.legs.find(l => l.i === 10 && l.side === 1);
+    if (leg === undefined) throw new Error("missing leg 10 side 1");
+    const spot = new THREE.Vector3();
+    expect(gait.landingSpot(leg, 0, stride(1), duty(1), spot)).toBe(true);
+    expect(Math.abs(spot.x)).toBeCloseTo(0.144, 2);
+    expect(spot.y).toBeLessThan(22);
+  });
 });

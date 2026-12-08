@@ -130,6 +130,16 @@ describe("of triangles exactly as near, sharing no point", () => {
     // V's face tipped to (-1, 0, 1) / sqrt 2: W's, straight on, stays
     expect(search(exact(W(0), V(c)), p)).toStrictEqual([-b, -b, 0, v, 0, 1, 0, 2, 2]);
   });
+
+  test("within HASH_TIE, a squarer front-face beats a grazing back-face closer by float64 rounding noise", () => {
+    // Moving p's y up by 1e-14 puts W(c) (grazing back-face) 1e-14 closer than V(0) (straight-on
+    // front-face), within HASH_TIE = 1e-12: V(0) still wins so the open-air point stays positive.
+    const hit = barkNearest(exact(W(c), V(0)), -b, -b + 1e-14, v, 1, null, newBarkHit());
+    expect(hit.gap).toBeGreaterThan(0);
+    expect(hit.gap).toBeCloseTo(b, 12);
+    expect([hit.fx, hit.fy, hit.fz]).toStrictEqual([-1, 0, 0]);
+    expect(hit.nx).toBeCloseTo(-1, 11);
+  });
 });
 
 describe("a triangle whose bounding sphere comes exactly as near as the nearest found", () => {

@@ -184,8 +184,19 @@ describe("the turn rate", () => {
     const farBehind = Array.from({ length: 6 }, () => ({ x: 0, y: 5, z: 0 }));
     const offPlane: Point3[] = [...farBehind, { x: -0.2, y: 11.2, z: SELF_CLEAR + 0.5 }];
     expect(st.turnRate(0, 0, 0, 0, offPlane)).toBeCloseTo(0, 12);
+    const farSide: Point3[] = [...farBehind, { x: -0.2, y: 11.2, z: -0.3 }];
+    expect(st.turnRate(0, 0, 0, 0, farSide)).toBeCloseTo(0, 12);
     const inPlane: Point3[] = [...farBehind, { x: -0.2, y: 11.2, z: 0 }];
     expect(st.turnRate(0, 0, 0, 0, inPlane)).toBeLessThan(0);
+
+    // Constrain on bark also ignores a trailing segment on the opposite side of a thin twig (q.y < 0)
+    // while still pushing off a segment on the same face (q.y >= 0).
+    const posFar = { x: 0, y: 10, z: 0.2 };
+    st.constrain(posFar, 0, [...farBehind, { x: 0.1, y: 10.1, z: -0.2 }]);
+    expect(st.selfContacts).toBe(0);
+    const posSame = { x: 0, y: 10, z: 0.2 };
+    st.constrain(posSame, 0, [...farBehind, { x: 0.1, y: 10.1, z: 0.2 }]);
+    expect(st.selfContacts).toBe(1);
   });
 });
 

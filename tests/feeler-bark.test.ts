@@ -147,3 +147,17 @@ test("turnFromBark falls back to the tangent ring and world up when an overhang 
   expect(d.length()).toBeCloseTo(1, 12);
   expect(d.y).toBeGreaterThanOrEqual(-0.02);
 });
+
+test("restOnBark relaxes across multiple passes to clear both faces of a concave branch crotch", () => {
+  // Two boxes meeting at an inside 90-degree corner at (x = 12.5, z = 12.5):
+  // Box A covers x in [-12.5, 12.5], z in [-12.5, 37.5]; Box B covers x in [-12.5, 37.5], z in [-12.5, 12.5].
+  const crotch = new TreeLayout([
+    tree(standTree(buildScan("wall-x", boxMesh(-0.125, 0.125, 0, 0.5, -0.125, 0.375)), 0.75, 0)),
+    tree(standTree(buildScan("wall-z", boxMesh(-0.125, 0.375, 0, 0.5, -0.125, 0.125)), 0.75, 0)),
+  ]);
+  const p = new THREE.Vector3(12.501, 25, 12.502);
+  expect(restOnBark(crotch, p, 0.005)).toBe(true);
+  expect(p.x).toBeGreaterThanOrEqual(12.505 - 1e-6);
+  expect(p.z).toBeGreaterThanOrEqual(12.505 - 1e-6);
+  expect(crotch.woodGap(p.x, p.y, p.z)).toBeGreaterThanOrEqual(0.005 - 1e-6);
+});

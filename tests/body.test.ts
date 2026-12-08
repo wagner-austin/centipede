@@ -112,3 +112,36 @@ test("is under a point in a trunk's wood high over the soil, and not under one j
   expect(body.liftOver(over(AT + SIDE + 0.02, 50), sideUp, 1, 0.05)).toBeCloseTo(0.03, 6);
   expect(body.liftOver(over(AT + SIDE + 0.5, 50), sideUp, 1, 0.05)).toBe(0);
 });
+
+test("Body.wrap casts horizontally inward onto bark and returns null for inside origins, zero spans, or open air", () => {
+  const body = new Body(boxAt(), [], ORIGIN_START);
+  const up = new THREE.Vector3(0, 1, 0), out = new THREE.Vector3();
+  const spine = over(AT + SIDE - 2, 50);
+  // Outside the +x face looking inward toward spine: hits x = AT + SIDE.
+  const hit = body.wrap(over(AT + SIDE + 1, 50), spine, up, 0.5, out);
+  expect(hit).not.toBeNull();
+  expect(out.x).toBeCloseTo(AT + SIDE, 4);
+  // Origin inside solid wood returns null safely.
+  expect(body.wrap(over(AT + SIDE - 1, 50), spine, up, 0.5, out)).toBeNull();
+  // Zero horizontal span (from === spine) returns null.
+  expect(body.wrap(over(0, 50), over(0, 50), up, 0.5, out)).toBeNull();
+  // Open air far from any trunk returns null.
+  expect(body.wrap(over(5, 50), over(0, 50), up, 0.5, out)).toBeNull();
+});
+
+test("Body.keepOut clamps beside bark even on level floor, skips bare floor, and guards inside segment origins", () => {
+  const body = new Body(boxAt(), [], ORIGIN_START);
+  const floorUp = new THREE.Vector3(0, 1, 0);
+  // Bare floor far from wood: keepOut leaves p untouched.
+  const openP = over(2, 0.5);
+  body.keepOut(openP, floorUp, over(0, 0.5), 0.01);
+  expect(openP.x).toBe(2);
+  // Level floor right beside trunk: mayHoldWood is true, so keepOut stops p before entering bark.
+  const nearBark = over(AT + SIDE - 0.5, 5);
+  body.keepOut(nearBark, floorUp, over(AT + SIDE + 1, 5), 0.05);
+  expect(nearBark.x).toBeGreaterThanOrEqual(AT + SIDE + 0.04);
+  // Segment centre inside solid bark: returns safely without throwing SURFACE_CAST_INSIDE.
+  const target = over(AT + SIDE + 2, 50);
+  body.keepOut(target, new THREE.Vector3(1, 0, 0), over(AT + SIDE - 1, 50), 0.05);
+  expect(target.x).toBeCloseTo(AT + SIDE + 2, 9);
+});
