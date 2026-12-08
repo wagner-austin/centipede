@@ -35,7 +35,7 @@ export const UP_SMOOTH_RATE = 6;
  * within +/-CLIMB_FOLLOW_MAX of the player's chosen azimuth and paused while dragging. Keeps W
  * aligned up curved trunks without whipping or reacting to intervening branches.
  */
-export const CLIMB_FOLLOW_RATE = 0.8;
+export const CLIMB_FOLLOW_RATE = 1.2;
 export const CLIMB_FOLLOW_MAX = Math.PI / 2;
 /** Two unit directions whose angle has a sine under this are in line: the same way, or exactly opposite. */
 const IN_LINE = 1e-9;
