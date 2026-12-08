@@ -27,7 +27,7 @@ import { Centipede } from "../../src/centipede.js";
 import type { Gait, Leg } from "../../src/gait.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { Ground } from "../../src/ground.js";
-import { cameraWish } from "../../src/input.js";
+import { bodyDrive } from "../../src/input.js";
 import { buildModel } from "../../src/model.js";
 import { TreeLayout } from "../../src/tree-layout.js";
 import { standTree } from "../../src/tree-shape.js";
@@ -121,7 +121,7 @@ test("a swing searches once at lift-off and once at touchdown, and only until a 
   const crease = searched(bug.gait, ticked => {
     for (let k = 0; k < 175; k++) {
       for (let i = 0; i < 4; i++) {
-        bug.steer.drive = cameraWish({ x: 0, y: -1, mag: 1 }, cam);
+        bug.steer.drive = bodyDrive({ x: 0, y: -1, mag: 1 });
         bug.update(DT);
         ticked();
       }

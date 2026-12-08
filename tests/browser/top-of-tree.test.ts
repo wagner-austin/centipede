@@ -98,7 +98,7 @@ describe("top-of-tree stability, speed, and spawn reset", () => {
     g.bug.body.findNearRocks();
     g.bug.steer.auto = false;
     g.bug.steer.v = 3;
-    g.bug.steer.drive = { x: 0, y: -1, mag: 1, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
+    g.bug.steer.drive = { x: 0, y: -1, mag: 1, throttle: 1, steer: 0 };
     const beforeX = h.x, beforeZ = h.z;
     g.bug.update(1 / 60);
     expect(g.bug.trail.head.x).toBe(beforeX);

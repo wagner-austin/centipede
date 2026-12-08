@@ -15,7 +15,7 @@ import { Centipede } from "../../src/centipede.js";
 import { BUG_SCALE } from "../../src/dimensions.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "../../src/feeler-motion.js";
 import { Ground } from "../../src/ground.js";
-import { cameraWish } from "../../src/input.js";
+import { bodyDrive } from "../../src/input.js";
 import { buildModel } from "../../src/model.js";
 import { climbing } from "../../src/steering.js";
 import { TreeLayout } from "../../src/tree-layout.js";
@@ -40,7 +40,7 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
   let alongCrease = 0, top = 0;
   for (let k = 0; k < 210; k++) {
     for (let i = 0; i < TICKS; i++) {
-      bug.steer.drive = cameraWish({ x: 0, y: -1, mag: 1 }, cam);
+      bug.steer.drive = bodyDrive({ x: 0, y: -1, mag: 1 });
       bug.update(DT);
     }
     cam.update(TICKS * DT, bug.centre(c));

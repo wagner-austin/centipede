@@ -9,9 +9,8 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { IDLE_TO_AUTO, type Game } from "../../src/game.js";
-import { cameraWish } from "../../src/input.js";
 import { ROUTES } from "../../src/routes.js";
-import { climbing, wishAlong } from "../../src/steering.js";
+import { climbing } from "../../src/steering.js";
 import { angleDiff } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
@@ -104,8 +103,8 @@ test("holding W up the start sapling climbs straight up without spiraling around
   expectWhole(g);
 });
 
-test("orbited round the body on the trunk, the camera stays out of the wood and a push still runs where it shows", () => {
-  const g = makeGame(), ground = g.bug.body.ground, n = new THREE.Vector3(), wish = new THREE.Vector3();
+test("orbited round the body on the trunk, the camera stays out of the wood and holding up continues along body forward", () => {
+  const g = makeGame(), ground = g.bug.body.ground;
   g.stick.updatePosition(0, -1);
   untilBark(g, 150);
   for (let k = 0; k < 50; k++) frame(g);
@@ -118,16 +117,14 @@ test("orbited round the body on the trunk, the camera stays out of the wood and 
     if (ground.trees.woodGap(c.x, c.y, c.z) <= 0) inWood++;
   }
   expect(inWood).toBe(0);
-  // held still for 5 own seconds, the head runs along the push carried onto what it stands on
+  // held straight up, the head continues along its own body forward regardless of camera orbit azimuth
   for (let k = 0; k < 25; k++) frame(g);
   const h = g.bug.trail.head, was = new THREE.Vector3(h.x, h.y, h.z);
-  const drive = cameraWish({ x: 0, y: -1, mag: 1 }, g.cam);
-  if (drive === null) throw new Error("TEST_WISH_MISSING");
-  wishAlong(drive, n.set(h.nx, h.ny, h.nz), wish);
+  const bodyFwd = g.bug.trail.fwd.clone();
   frame(g);
   const moved = new THREE.Vector3(g.bug.trail.head.x, g.bug.trail.head.y, g.bug.trail.head.z).sub(was);
   expect(climbing(g.bug.trail.head)).toBe(true);
-  expect(moved.normalize().angleTo(wish)).toBeLessThan(0.35);
+  expect(moved.normalize().angleTo(bodyFwd)).toBeLessThan(0.35);
   expectWhole(g);
 });
 

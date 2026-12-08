@@ -16,8 +16,8 @@ import {
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
-import { cameraWish } from "../../src/input.js";
-import { climbing, wishAlong } from "../../src/steering.js";
+import { bodyDrive } from "../../src/input.js";
+import { climbing } from "../../src/steering.js";
 import { terrainHeight } from "../../src/terrain.js";
 import { newPathPoint } from "../../src/trail.js";
 import { openTrees } from "../tree-fixtures.js";
@@ -65,7 +65,6 @@ test("keeps world up (0, 1, 0), azimuth, and elevation fixed while slowly tracki
   expect(view.distanceTo(cam.arm(new THREE.Vector3()).negate())).toBeLessThan(1e-9);
   expect(up.distanceTo(cam.screenUp(new THREE.Vector3()))).toBeLessThan(1e-9);
   expect(Math.abs(right.y)).toBeLessThan(1e-12);
-  expect(cam.ahead(new THREE.Vector3()).toArray().map(v => v + 0)).toStrictEqual([0, 0, -1]);
   cam.dispose();
 });
 
@@ -167,23 +166,17 @@ test("on a real Game's floor walk, over the soil's dips and slopes, the frame st
   g.dispose();
 });
 
-test("through the level world-up camera, screen pushes map cleanly onto floor, vertical trunk and underside", () => {
-  const { camera, cam } = rig(0, 0.66), target = new THREE.Vector3(), out = new THREE.Vector3();
+test("body-relative drive commands stay independent of camera orbit azimuth", () => {
+  const { cam } = rig(0, 0.66), target = new THREE.Vector3();
   cam.update(1 / 60, target);
-  const { right } = axes(camera);
-  const wFloor = cameraWish({ x: 0, y: -1, mag: 1 }, cam);
-  const dFloor = cameraWish({ x: 1, y: 0, mag: 1 }, cam);
-  if (wFloor === null || dFloor === null) throw new Error("TEST_WISH_MISSING");
-  wishAlong(wFloor, new THREE.Vector3(0, 1, 0), out);
-  expect(out.distanceTo(new THREE.Vector3(0, 0, -1))).toBeLessThan(1e-9);
-  wishAlong(dFloor, new THREE.Vector3(0, 1, 0), out);
-  expect(out.distanceTo(right)).toBeLessThan(1e-9);
-  wishAlong(wFloor, new THREE.Vector3(0, 0, 1), out);
-  expect(out.distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-9);
-  wishAlong(dFloor, new THREE.Vector3(0, 0, 1), out);
-  expect(out.distanceTo(right)).toBeLessThan(1e-9);
-  wishAlong(wFloor, new THREE.Vector3(0, -1, 0), out);
-  expect(out.distanceTo(new THREE.Vector3(0, 0, 1))).toBeLessThan(1e-9);
+  const up0 = bodyDrive({ x: 0, y: -1, mag: 1 });
+  const right0 = bodyDrive({ x: 1, y: 0, mag: 1 });
+  const down0 = bodyDrive({ x: 0, y: 1, mag: 1 });
+  cam.az += 1.7;
+  cam.update(1 / 60, target);
+  expect(bodyDrive({ x: 0, y: -1, mag: 1 })).toStrictEqual(up0);
+  expect(bodyDrive({ x: 1, y: 0, mag: 1 })).toStrictEqual(right0);
+  expect(bodyDrive({ x: 0, y: 1, mag: 1 })).toStrictEqual(down0);
   cam.dispose();
 });
 
