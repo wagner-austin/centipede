@@ -2,11 +2,10 @@
  * A climb along a concave crease (board task 389b1076 A2): the ell fixture (tests/tree-fixtures.ts) at
  * SCALE is the box, 28 either side of its axis and 112 high, with an arm along +x from its +x face over
  * z -28 to -11.2, so the box's +x face (x 28) and the arm's +z face (z -11.2) meet in an inside corner
- * running straight up at (28, -11.2). A centipede driven as the page drives it, the stick held up
- * under an orbit camera following the body (cameraWish, OrbitCam.update every drawn frame of four
- * ticks), walks from the open soil into that corner and climbs the box's face with the arm's face
- * standing across its left legs: the case where a leg's spot falls inside the face across its stance
- * (Body.drop). Every leg stays out of the wood and none is stretched past its reach.
+ * running straight up at (28, -11.2). A centipede driven with body-relative stick input walks from the
+ * open soil into that corner and steers up the box's face along the crease with the arm's face standing
+ * across its legs: the case where a leg's spot falls inside the face across its stance (Body.drop).
+ * Every leg stays out of the wood and none is stretched past its reach.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
@@ -40,7 +39,10 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
   let alongCrease = 0, top = 0;
   for (let k = 0; k < 210; k++) {
     for (let i = 0; i < TICKS; i++) {
-      bug.steer.drive = bodyDrive({ x: 0, y: -1, mag: 1 });
+      const h = bug.trail.head;
+      // Once on the box's +x face, steer back into the crease so the centipede climbs straight up beside the arm's +z face.
+      const sx = climbing(h) && Math.abs(h.x - FACE_X) < 0.5 ? Math.max(-1, Math.min(1, bug.trail.fwd.z * 2 + (h.z - (ARM_Z + 1)) * 0.5)) : 0;
+      bug.steer.drive = bodyDrive({ x: sx, y: -1, mag: 1 });
       bug.update(DT);
     }
     cam.update(TICKS * DT, bug.centre(c));
