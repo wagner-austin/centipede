@@ -668,6 +668,12 @@ Per live operator playtesting on 2026-12-08 ("im noticing some legs rhat are gli
 - **Unfolded swinging-foot fallback (`src/gait.ts`):** Treated `across(hip, foot, stand) < ankleInboard(i)` as cramped during swinging clearance, switching to segment stance (`SurfaceKind.Soil`) and enforcing `keepUnfolded(..., FOLD_LAND)` across fallback pulls so swinging ankles never cross the hip.
 - **Temporally smooth rendered knees (`src/leg-pose.ts`, `src/skeleton.ts`):** Added `poseLegSmooth` (`MAX_KNEE_STEP = 0.22` rad/frame) using per-leg `Leg.bend` memory in `writeLegs` to rotate knees smoothly across steep `tan θ = 1/1.2` pole flips and obstacle edges while preserving exact bone lengths and zero `legInSurface`.
 
+### Revision 18: tighter camera follow leash and further zoomed-out start (`a16dfda3`)
+
+Per live operator playtesting on 2026-12-08 ("i wish the camera like followed slowly like if i go rightward the bug goes off screen. and the camera starts a bit too zoomed in... lets do the tighter follow leash further zoomed out. no auto turn yet"):
+- **Zoomed-out framing (`src/camera.ts`):** Raised default `START.dist` from `36` to `52` and `MAX_DIST` from `72` to `96` so the centipede and clearing sit comfortably in frame from start.
+- **Responsive follow + soft lag leash (`src/camera.ts`):** Raised `FOLLOW_RATE` from `1.8` to `5.5` and added `MAX_FOLLOW_LAG = 3.5` in `OrbitCam.update` so sideways walking and dashing never outrun the viewport while keeping azimuth strictly manual (no auto-turn).
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
