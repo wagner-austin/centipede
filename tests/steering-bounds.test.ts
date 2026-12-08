@@ -54,11 +54,11 @@ describe("the autopilot's pace", () => {
     expect(walking.state).toBe(Pace.Walk);
   });
 
-  test("pauses on a draw under 0.6 and dashes on a draw of 0.6 itself", () => {
-    const dash = new Steering([], OPEN, draws(0.6, 0.5));
+  test("pauses on a draw under 0.7 and dashes on a draw of 0.7 itself", () => {
+    const dash = new Steering([], OPEN, draws(0.7, 0.5));
     dash.updateBehaviour(6, 1);
     expect(dash.state).toBe(Pace.Dash);
-    const pause = new Steering([], OPEN, draws(0.5999, 0.5));
+    const pause = new Steering([], OPEN, draws(0.6999, 0.5));
     pause.updateBehaviour(6, 1);
     expect(pause.state).toBe(Pace.Pause);
   });

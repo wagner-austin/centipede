@@ -1,7 +1,7 @@
 /** A contact observation must depend on the physical constraint, and player bark entry stays available. */
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { AntennalSensing, ProbeKind } from "../src/antenna-sensing.js";
+import { AntennalSensing, GROOM_DELAY, GROOM_DURATION, GROOM_GAP, ProbeKind } from "../src/antenna-sensing.js";
 import { Body } from "../src/body.js";
 import { ANTENNA_REACH, Feelers, type FeelerFrame } from "../src/feeler-motion.js";
 import { antennaLength } from "../src/feelers.js";
@@ -113,5 +113,53 @@ test("skips bark ray fan safely when an antenna socket grazes inside solid bark 
   const body = new Body(new Ground(new TreeLayout([{ ...solid, x: 100, z: 100 }])), [], ORIGIN_START);
   feelers.aim(0, frame);
   sense.prepare(1 / 60, frame, body, feelers, new THREE.Matrix4().makeTranslation(100, 2, 100));
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+});
+
+test("calmly resting grooms one antenna at a time across alternating bouts, skips solid bark, and yields when walking or probing", () => {
+  const { feelers, frame } = sensor(), sense = new AntennalSensing();
+  const body = new Body(new Ground(new TreeLayout([])), [], ORIGIN_START);
+  const idleFrame: FeelerFrame = { ...frame, v: 0 };
+  const headMat = new THREE.Matrix4().makeTranslation(0, body.seg(0).y, 0);
+  const step = (dt: number, f: FeelerFrame, b: Body): void => {
+    feelers.aim(dt, f);
+    sense.prepare(dt, f, b, feelers, headMat);
+  };
+
+  // Before GROOM_DELAY no grooming runs.
+  step(GROOM_DELAY - 0.1, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+
+  // First grooming bout activates left antenna (side 0) only across multiple ticks so smoothing runs.
+  step(0.5, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.Groom, ProbeKind.None]);
+  expect(sense.probeDistances[0]).toBeGreaterThan(0.5);
+  step(0.4, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.Groom, ProbeKind.None]);
+
+  // Obstacle/butterfly probe preempts grooming on the active side.
+  sense.setButterflies([new THREE.Vector3(-0.3, body.seg(0).y + 0.1, 1.8)]);
+  step(0.1, idleFrame, body);
+  expect(sense.probeKinds[0]).toBe(ProbeKind.Butterfly);
+  sense.setButterflies([]);
+
+  // Calm gap between bouts returns both antennae to None.
+  step(GROOM_DURATION, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+
+  // Second grooming bout switches to the right antenna (side 1).
+  step(GROOM_GAP, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.Groom]);
+
+  // If the grooming point would sit inside solid bark, grooming skips cleanly.
+  const solid = tree(standTree(buildScan("groom bark", boxMesh(-1, 1, -0.1, 1, -1, 1)), 0.75, 0));
+  const blocked = new Body(new Ground(new TreeLayout([{ ...solid, x: 0, z: 0 }])), [], ORIGIN_START);
+  step(0.1, idleFrame, blocked);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+
+  // Walking resets restTime and clears grooming immediately.
+  step(0.1, frame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+  step(0.5, idleFrame, body);
   expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
 });

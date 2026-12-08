@@ -113,7 +113,7 @@ describe("the speed each driver asks for", () => {
     expect(st.v).toBeCloseTo(AUTO_DASH, 12);
   });
 
-  test("the autopilot walks 5 to 14 seconds at a time, then pauses 1.2 to 3.4 or dashes 0.9 to 2.1, pausing more often", () => {
+  test("the autopilot walks 5 to 14 seconds at a time, then pauses 8 to 20 or dashes 0.9 to 2.1, pausing more often", () => {
     const st = new Steering([], OPEN, seededRandom(99));
     const spells: { pace: Pace; seconds: number }[] = [];
     let t = 0, pace = st.state, since = 0;
@@ -128,16 +128,16 @@ describe("the speed each driver asks for", () => {
     expect(held(spells[0], 0, spells.length).pace).toBe(Pace.Walk);
     expect(held(spells[0], 0, spells.length).seconds).toBeCloseTo(6, 1);
     for (const s of walks) { expect(s).toBeGreaterThan(5 - 2 * DT); expect(s).toBeLessThan(14 + 2 * DT); }
-    for (const s of pauses) { expect(s).toBeGreaterThan(1.2 - 2 * DT); expect(s).toBeLessThan(3.4 + 2 * DT); }
+    for (const s of pauses) { expect(s).toBeGreaterThan(8 - 2 * DT); expect(s).toBeLessThan(20 + 2 * DT); }
     for (const s of dashes) { expect(s).toBeGreaterThan(0.9 - 2 * DT); expect(s).toBeLessThan(2.1 + 2 * DT); }
     // spells spread over their ranges rather than sitting at one end
     expect(Math.max(...walks) - Math.min(...walks)).toBeGreaterThan(6);
-    expect(Math.max(...pauses) - Math.min(...pauses)).toBeGreaterThan(1.4);
+    expect(Math.max(...pauses) - Math.min(...pauses)).toBeGreaterThan(8);
     expect(Math.max(...dashes) - Math.min(...dashes)).toBeGreaterThan(0.8);
-    // six in ten breaks are pauses
+    // seven in ten breaks are calm standing-still pauses
     const share = pauses.length / (pauses.length + dashes.length);
-    expect(share).toBeGreaterThan(0.5);
-    expect(share).toBeLessThan(0.7);
+    expect(share).toBeGreaterThan(0.6);
+    expect(share).toBeLessThan(0.8);
     // every break is followed by a walk
     for (let k = 1; k < spells.length; k++) {
       if (held(spells[k - 1], k - 1, spells.length).pace !== Pace.Walk) expect(held(spells[k], k, spells.length).pace).toBe(Pace.Walk);
