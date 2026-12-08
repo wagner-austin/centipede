@@ -132,10 +132,9 @@ export class BarkOracle {
       const distance = q.distanceTo(p), previous = best.get(tri.solid);
       if (distance > reach) continue;
       const signed = q.subVectors(p, q).dot(tri.n);
-      // At a shared vertex/edge where multiple triangles tie at the exact minimum distance, pick the
-      // face the point faces most squarely (largest |signed|), matching src/bark-nearest.ts so an
-      // outside point past a convex edge does not read a grazing adjacent face's negative side.
-      if (previous && (previous.distance < distance || (previous.distance === distance && Math.abs(previous.signed) >= Math.abs(signed)))) continue;
+      // At a shared vertex/edge where multiple triangles tie within float64 rounding tolerance, pick
+      // the face the point faces most squarely (largest |signed|), matching src/bark-nearest.ts.
+      if (previous && (previous.distance < distance - 1e-10 || (Math.abs(previous.distance - distance) <= 1e-10 && Math.abs(previous.signed) >= Math.abs(signed)))) continue;
       best.set(tri.solid, { solid: tri.solid, distance, signed, tri });
     }
     return [...best.values()];
