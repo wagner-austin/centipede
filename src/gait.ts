@@ -564,15 +564,15 @@ export class Gait {
       if (_verdict.inside || cramped) {
         leg.contact.kind = SurfaceKind.Soil;
         leg.foot.copy(_preLift);
-        this.body.offRocks(leg.foot, seg);
         keepOnSideUnfolded(leg.i, leg.side, _swingHip, seg.fwd, up, up, leg.foot, FOLD_LAND);
+        this.body.offRocks(leg.foot, seg);
         this.keepReachable(leg, _swingHip, up, leg.foot);
         for (let pull = 0; pull < 6; pull++) {
           poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, up, _trial, _verdict);
           if (!_verdict.inside) break;
           leg.foot.lerp(_swingHip, 0.35);
-          this.body.offRocks(leg.foot, seg);
           keepOnSideUnfolded(leg.i, leg.side, _swingHip, seg.fwd, up, up, leg.foot, FOLD_LAND);
+          this.body.offRocks(leg.foot, seg);
           this.pullIn(leg, leg.foot, 1);
           this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
           this.keepReachable(leg, _swingHip, up, leg.foot);
