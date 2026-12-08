@@ -574,6 +574,17 @@ Following operator live playtesting on `centipede.austinwagner.org`:
   solid) are smoothly opened by a branchless 4x4 Bayer ordered dither cut-out (`CUTOUT_RADIUS = 3.2`)
   updated each rendered frame in `World.place` (`tests/occlusion.test.ts`,
   `tests/browser/occlusion-cutout.test.ts`).
+- **Live-playtest stability fixes (`src/antenna-sensing.ts`, `src/feeler-bark.ts`, `src/feelers.ts`,
+  `src/gait.ts`):**
+  - Guarded `AntennalSensing.probe` against casting when an antenna socket sits inside bark
+    (`!body.ground.inside(this.point, 0)`), preventing `SURFACE_CAST_INSIDE` crashes.
+  - Added a full-sphere + world-up fallback in `turnFromBark` (`src/feeler-bark.ts`) when an
+    overhanging boulder/root near the soil or a concave bark fork blocks the closest face's 5-direction
+    outward cone, and released head/tail sockets against bark (`meets.bark(p, meets.gap(0))`) before
+    laying article 0 (`src/feelers.ts`), preventing `FEELER_BARK_BASE_NOT_CLEAR` crashes.
+  - Raised `Gait.placeSwingArc`'s steep-bark ankle-clearance lift cap from 4 to 8 steps with a
+    segment-stance (`SurfaceKind.Soil`) swing-frame fallback if an overhanging branch keeps a
+    future-landing-tilted ankle inside bark (`tests/gait-swing-bark.test.ts`).
 
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
