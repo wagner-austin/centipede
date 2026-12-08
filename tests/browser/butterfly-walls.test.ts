@@ -9,6 +9,7 @@ import { Butterfly, Flight, WALL_BERTH, keepOffWood, type PlateClaims } from "..
 import { ChunkField } from "../../src/chunks.js";
 import { Flock, SPAWN_FAR, SPAWN_START_NEAR, type FlockHost } from "../../src/flock.js";
 import { Ground } from "../../src/ground.js";
+import { newSkyState } from "../../src/sky-cycle.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
 import { ORIGIN_START } from "../../src/start.js";
 import { CLEARANCE } from "../../src/steering.js";
@@ -48,6 +49,8 @@ function makeWorld(scene: THREE.Scene, layout: TreeLayout): World {
   const trees = new TreeField(scene, layout, new Map());
   return {
     sun: new THREE.DirectionalLight(),
+    hemi: new THREE.HemisphereLight(),
+    sky: newSkyState(),
     rocks, chunks, trees, ground,
     barkLoaded: Promise.resolve(null),
     place: () => undefined,
