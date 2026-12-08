@@ -105,7 +105,6 @@ export default defineConfig({
     hookTimeout: 120_000,
     maxWorkers,
     sequence: { sequencer: SimulationSequencer },
-    bail: 1,
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],
