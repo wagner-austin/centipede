@@ -600,6 +600,26 @@ Per live operator feedback on 2026-12-08:
   shader hooks from `src/bark-shader.ts`, `src/tree-bark.ts`, `src/boulders.ts`, and `src/world.ts`
   so trees and boulders render completely solid.
 
+### Revision 13: top-of-tree stability, leg clips, and climb crashes (`09f3181a`)
+
+Per live operator feedback and phone telemetry (`portal_telemetry` rows `27449` and `27451`) on 2026-12-08, verified across a 4-species × 4-angle (16-climb, 22,400-frame) headless sweep:
+- **Shared-edge float64 tie-break (`src/bark-nearest.ts`, `tests/browser/bark-oracle.ts`):** Added
+  `HASH_TIE = 1e-12` (`1e-10` in the oracle) so grazing back-faces folded along a shared edge cannot
+  win by 1–2 float64 ULPs over a perpendicular front-face and poison `signedBalls` with negative open-air
+  gaps (fixes `quiver_tree_01` `SURFACE_CAST_INSIDE` crash in `Body.keepOut`).
+- **Multi-pass feeler bark relaxation (`src/feeler-bark.ts`):** `restOnBark` now relaxes up to 6
+  passes instead of 1 so sockets and joints in concave two-face branch crotches clear every adjacent
+  face (fixes `island_tree_02` `FEELER_BARK_BASE_NOT_CLEAR` crash).
+- **Skinny upper-twig side-grip (`src/body.ts`, `src/gait.ts`):** Added `Body.wrap` and inward
+  side/underside casting in `Gait.spotAt` (after spreads `[1, 0.4, 0.15]`) so legs grip narrow crown
+  twigs instead of stalling at zero planted feet (`island_tree_03` `lowPl: 0 -> 5`, `maxZero: 92 -> 0`).
+- **Overhanging trunk-flare leg clearance (`src/body.ts`, `src/gait.ts`):** Extended `Body.keepOut`
+  and `Gait.placeSwingArc` to run beside bark even when `up.y === 1`, guarded `keepOut` against
+  inside-bark segment origins, and restored pre-lift foot position before tucking toward `_swingHip`
+  when overhanging bark blocks upward lifts (`island_tree_03` swinging `legInSurface: 13 -> 0`).
+- **Same-side twig self-avoidance (`src/steering.ts`):** Filtered out trailing body segments wrapped
+  around the far side of a thin twig (`alongN < 0` / `q.y < 0`) in `playerTurn` and `offBodyOnBark`.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
