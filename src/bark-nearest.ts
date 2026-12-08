@@ -241,15 +241,16 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
         if (distance > best + HASH_TIE) continue;
         // under a field, only what stands over it is bark the point may find, its seam included
         const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
-        if (d > best + HASH_TIE) continue;
+        if (d > r || d > best + HASH_TIE) continue;
         const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
-        // how squarely the point faces it, times d: shared-edge projections from opposite vertex
+        // how squarely the point faces it (|cos|): shared-edge projections from opposite vertex
         // orders can differ by 1-2 float64 ULPs (~1e-15), so distances within HASH_TIE break by
-        // largest |facing| rather than letting a grazing back-face win by rounding noise
+        // largest |cos| rather than letting a grazing back-face win by rounding noise
         _face.fromArray(m.normals, t * 3);
         const fu = _face.x, fh = _face.y, fv = _face.z, facing = dx * fu + dy * fh + dz * fv;
-        if (d < best - HASH_TIE || Math.abs(facing) > square) {
-          best = Math.min(best, d); side = facing < 0 ? -1 : 1; square = Math.abs(facing); bu = _q.x; bh = _q.y; bv = _q.z;
+        const cos = d > 0 ? Math.abs(facing) / d : 1;
+        if (d < best - HASH_TIE || cos > square) {
+          best = Math.min(best, d); side = facing < 0 ? -1 : 1; square = cos; bu = _q.x; bh = _q.y; bv = _q.z;
           tri = t; wu = fu; wh = fh; wv = fv;
           // the way out: from the bark point toward the point, turned back where the point is inside, or
           // the face's own where the point is on the bark
