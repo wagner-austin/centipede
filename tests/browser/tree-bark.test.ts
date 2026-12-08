@@ -6,7 +6,6 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { newOcclusionUniforms } from "../../src/occlusion.js";
 import { barkSet } from "../../src/tree-bark.js";
 
 /** Whether a texture's image is in: an image element with its pixels. */
@@ -25,7 +24,7 @@ const reading = (t: THREE.Texture | null): readonly (string | boolean | number)[
 
 describe("the bark set", () => {
   test("is loaded once every scan's colour, normal and ARM maps are in, and not before, each read as glTF stores it", async () => {
-    const set = barkSet(IDS, import.meta.env.BASE_URL, 4, new THREE.Texture(), newOcclusionUniforms());
+    const set = barkSet(IDS, import.meta.env.BASE_URL, 4, new THREE.Texture());
     const materials = [...set.materials.values()];
     expect([...set.materials.keys()]).toStrictEqual(IDS);
     // just made, none of its maps is in yet
@@ -45,7 +44,7 @@ describe("the bark set", () => {
 
   test("settles naming every texture that is not there, sorted, once every one has", async () => {
     // asked for out of order, so the names are sorted rather than listed as they were asked for or failed
-    const set = barkSet(["no_such_scan_b", "no_such_scan_a"], import.meta.env.BASE_URL, 1, new THREE.Texture(), newOcclusionUniforms());
+    const set = barkSet(["no_such_scan_b", "no_such_scan_a"], import.meta.env.BASE_URL, 1, new THREE.Texture());
     const fault = await set.loaded, m = [...set.materials.values()];
     // each one's colour, normal and ARM maps; the close-up bark they share with every scan is there
     const missing = ["a_arm", "a_diff", "a_nor", "b_arm", "b_diff", "b_nor"].map(f => `/trees/no_such_scan_${f}.jpg`);
@@ -55,7 +54,7 @@ describe("the bark set", () => {
   });
 
   test("is dressed by the bark shader when the renderer compiles it, its close-up bark and the soil bound, front faces only", async () => {
-    const soil = new THREE.Texture(), occlusion = newOcclusionUniforms(), set = barkSet(["island_tree_01"], import.meta.env.BASE_URL, 1, soil, occlusion);
+    const soil = new THREE.Texture(), set = barkSet(["island_tree_01"], import.meta.env.BASE_URL, 1, soil);
     expect(await set.loaded).toBe(null);
     const bark = set.materials.get("island_tree_01");
     if (bark === undefined) throw new Error("no bark for island_tree_01");

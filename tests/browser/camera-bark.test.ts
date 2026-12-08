@@ -24,7 +24,7 @@ function rig(az: number, target: THREE.Vector3): { camera: THREE.PerspectiveCame
   cam.el = 0.06;
   cam.dist = 17;
   cam.target.copy(target);
-  cam.update(0, target, cam.up);
+  cam.update(0, target);
   return { camera, cam };
 }
 

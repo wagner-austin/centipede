@@ -115,8 +115,8 @@ test("a swing searches once at lift-off and once at touchdown, and only until a 
   const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: 90, z: 50, heading: -3 * Math.PI / 4 }, new Feelers(FEELER_RATE, ANTENNA_REACH));
   const cam = new OrbitCam(new THREE.PerspectiveCamera(50, 1), document.createElement("div"), () => undefined, ground);
   cam.az = Math.PI / 4; cam.el = 0.5; cam.dist = 12;
-  const c = new THREE.Vector3(), u = new THREE.Vector3();
-  cam.update(0, bug.centre(c), bug.groundUp(u));
+  const c = new THREE.Vector3();
+  cam.update(0, bug.centre(c));
   bug.steer.auto = false;
   const crease = searched(bug.gait, ticked => {
     for (let k = 0; k < 175; k++) {
@@ -125,7 +125,7 @@ test("a swing searches once at lift-off and once at touchdown, and only until a 
         bug.update(DT);
         ticked();
       }
-      cam.update(4 * DT, bug.centre(c), bug.groundUp(u));
+      cam.update(4 * DT, bug.centre(c));
     }
   });
   console.log(`SEARCHES walk ${JSON.stringify(walked)} crease ${JSON.stringify(crease)}`);

@@ -9,7 +9,6 @@ import { Butterfly, Flight, WALL_BERTH, keepOffWood, type PlateClaims } from "..
 import { ChunkField } from "../../src/chunks.js";
 import { Flock, SPAWN_FAR, SPAWN_START_NEAR, type FlockHost } from "../../src/flock.js";
 import { Ground } from "../../src/ground.js";
-import { newOcclusionUniforms } from "../../src/occlusion.js";
 import { SPECIES, type SpeciesId } from "../../src/species.js";
 import { ORIGIN_START } from "../../src/start.js";
 import { CLEARANCE } from "../../src/steering.js";
@@ -50,7 +49,6 @@ function makeWorld(scene: THREE.Scene, layout: TreeLayout): World {
   return {
     sun: new THREE.DirectionalLight(),
     rocks, chunks, trees, ground,
-    occlusion: newOcclusionUniforms(),
     barkLoaded: Promise.resolve(null),
     place: () => undefined,
     resetEnvironment: () => undefined,

@@ -1,11 +1,10 @@
 import type {} from "@vitest/browser-playwright";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
-import { TEMPO } from "../../src/centipede.js";
 import { find } from "../../src/dom.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
-import { MAX_DIST, MIN_DIST, START } from "../../src/camera.js";
+import { FOLLOW_RATE, MAX_DIST, MIN_DIST, START } from "../../src/camera.js";
 import { refuseExternalAction } from "../../src/input.js";
 
 let game: Game;
@@ -163,7 +162,7 @@ test("a blur between capture release and its event leaves camera input at rest",
 });
 
 test("landscape framing keeps the full resting camera distance without shrinking by aspect", (): void => {
-  game.cam.update(1 / 60, game.cam.target, game.cam.up);
+  game.cam.update(1 / 60, game.cam.target);
   // Full START.dist resting distance in both portrait and landscape viewports.
   expect(game.camera.position.distanceTo(game.cam.target)).toBeCloseTo(START.dist, 6);
   expect(game.cam.dist).toBe(START.dist);
@@ -258,21 +257,18 @@ test("camera limits zoom and elevation and can hold a fixed follow target", asyn
   await mouse("mouseReleased", 430, 200);
   game.cam.follow = false;
   const target = game.cam.target.clone();
-  game.cam.update(1, target.clone().set(100, 100, 100), game.cam.up);
+  game.cam.update(1, target.clone().set(100, 100, 100));
   expect(game.cam.target.equals(target)).toBe(true);
 });
 
-test("following, the camera closes its gap as quickly as the centipede lives, and the grass sways to the wall clock", (): void => {
-  // eased at 2.2 a second at the pace the centipede was tuned at, and tripled with it: a hundredth of a
-  // second closes 0.066 of a 10 m gap, whatever the camera's height
+test("following, the camera tracks the target slowly by exponential wall-time ease, and the grass sways to the wall clock", (): void => {
   game.cam.follow = true;
   const from = game.cam.target.clone();
-  game.cam.update(0.01, from.clone().setX(from.x + 10), game.cam.up);
-  expect(game.cam.target.x - from.x).toBeCloseTo(10 * 2.2 * TEMPO * 0.01, 9);
-  // a step long enough to close more than the whole gap (half a second is 3.3 of it) lands on the goal, never past it
+  game.cam.update(0.01, from.clone().setX(from.x + 10));
+  expect(game.cam.target.x - from.x).toBeCloseTo(10 * (1 - Math.exp(-FOLLOW_RATE * 0.01)), 9);
   const goal = game.cam.target.clone().setX(game.cam.target.x + 10);
-  game.cam.update(0.5, goal, game.cam.up);
-  expect(game.cam.target.x).toBeCloseTo(goal.x, 9);
+  game.cam.update(0.5, goal);
+  expect(game.cam.target.x).toBeCloseTo(goal.x - 10 * Math.exp(-FOLLOW_RATE * 0.5), 9);
   // the wind's clock is the game's own seconds, not the centipede's three times quicker ones
   game.tick(0.02);
   game.render(0.02);

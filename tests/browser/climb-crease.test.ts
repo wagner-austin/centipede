@@ -33,8 +33,8 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
   const bug = new Centipede(buildModel(new THREE.Scene()), ground, [], { x: 90, z: 50, heading: -3 * Math.PI / 4 }, new Feelers(FEELER_RATE, ANTENNA_REACH));
   const cam = new OrbitCam(new THREE.PerspectiveCamera(50, 1), document.createElement("div"), () => undefined, ground);
   cam.az = Math.PI / 4; cam.el = 0.5; cam.dist = 12;
-  const c = new THREE.Vector3(), u = new THREE.Vector3();
-  cam.update(0, bug.centre(c), bug.groundUp(u));
+  const c = new THREE.Vector3();
+  cam.update(0, bug.centre(c));
   bug.steer.auto = false;
   // frames with the head on the box's face within 2 of the arm's, so beside the crease
   let alongCrease = 0, top = 0;
@@ -43,7 +43,7 @@ test("driven up into the ell's inside corner, it climbs the box's face along the
       bug.steer.drive = cameraWish({ x: 0, y: -1, mag: 1 }, cam);
       bug.update(DT);
     }
-    cam.update(TICKS * DT, bug.centre(c), bug.groundUp(u));
+    cam.update(TICKS * DT, bug.centre(c));
     const h = bug.trail.head;
     if (climbing(h) && Math.abs(h.x - FACE_X) < 0.5 && Math.abs(h.z - ARM_Z) < 2 * BUG_SCALE) { alongCrease++; top = Math.max(top, h.y); }
   }

@@ -150,18 +150,19 @@ test("let go on the trunk, the walk passes to the autopilot there and stays whol
   expectWhole(g);
 });
 
-test("long W-held climb on route=foot keeps footholds planted, bounds camera azimuth, never knots, and S descends cleanly", () => {
+test("long W-held climb on route=foot keeps footholds planted, holds camera azimuth fixed, never knots, and S descends cleanly", () => {
   const footStart = ROUTES.get("foot");
   if (footStart === undefined) throw new Error("TEST_ROUTE_MISSING");
   const g = makeGame(undefined, footStart);
-  const stepDt = 1 / 40, centre = new THREE.Vector3(), up = new THREE.Vector3();
+  g.cam.az = 0.5;
+  const stepDt = 1 / 40, centre = new THREE.Vector3();
   let minAz = g.cam.az, maxAz = g.cam.az, maxY = -Infinity, minPlanted = Infinity;
   const runPhase = (keys: readonly string[], secs: number): void => {
     for (const k of keys) key("keydown", k);
     const steps = Math.round(secs / stepDt);
     for (let i = 0; i < steps; i++) {
       g.tick(stepDt);
-      g.cam.update(stepDt, g.bug.centre(centre), g.bug.groundUp(up));
+      g.cam.update(stepDt, g.bug.centre(centre));
       if (g.cam.az < minAz) minAz = g.cam.az;
       if (g.cam.az > maxAz) maxAz = g.cam.az;
       if (g.bug.trail.head.y > maxY) maxY = g.bug.trail.head.y;
@@ -176,7 +177,7 @@ test("long W-held climb on route=foot keeps footholds planted, bounds camera azi
   expect(maxY).toBeGreaterThan(100);
   expect(g.bug.trail.head.y).toBeLessThan(maxY - 10);
   expect(minPlanted).toBeGreaterThan(0);
-  expect(maxAz - minAz).toBeLessThan(Math.PI);
+  expect(maxAz - minAz).toBe(0);
   expect(g.bug.steer.selfContacts).toBe(0);
   expectWhole(g);
 }, 120_000);

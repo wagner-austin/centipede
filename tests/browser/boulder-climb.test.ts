@@ -41,12 +41,12 @@ describe("climbable boulders in the real game", () => {
       // Drive straight forward (stick up) onto and across the boulder; on steep large outcrops, pull
       // stick down once the crown is reached to descend cleanly back to the soil.
       g.stick.updatePosition(0, -1);
-      const centre = new THREE.Vector3(), up = new THREE.Vector3();
+      const centre = new THREE.Vector3();
       const totalFrames = label === "medium" ? 240 : 420;
       let descending = false;
       for (let f = 0; f < totalFrames; f++) {
         g.tick(DT);
-        g.cam.update(DT, g.bug.centre(centre), g.bug.groundUp(up));
+        g.cam.update(DT, g.bug.centre(centre));
         const h = g.bug.trail.head;
         if (h.y > maxY) maxY = h.y;
         if (h.kind === SurfaceKind.Boulder) boulderHeadFrames++;
