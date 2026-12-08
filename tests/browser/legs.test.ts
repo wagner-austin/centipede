@@ -50,6 +50,7 @@ describe("the grass", () => {
     const u = g.world.chunks.grass.uniforms;
     g.render(DT);
     expect(u.uPressN.value).toBeGreaterThan(0);
+    expect(g.bug.pressers([new THREE.Vector4()])).toBe(1);
     g.pressOff = true;
     g.render(DT);
     expect(u.uPressN.value).toBe(0);
