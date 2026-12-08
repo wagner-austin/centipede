@@ -14,16 +14,16 @@ export const NIGHT_BLOOM = 0.44;
 
 /** Dusk sky, sun and lighting palette (the brightest phase of the cycle, t = 0). */
 export const DUSK_SKY = {
-  zenith: 0x243e7c,
-  horizon: 0xd48a6a,
-  ground: 0x36241d,
-  sun: 0xffd8a8,
-  sunDirection: new THREE.Vector3(4.5, 3.2, 3.5).normalize(),
-  keyLight: 0xffe2be,
-  keyIntensity: 2.55,
-  hemiSky: 0x9cb4de,
-  hemiGround: 0x423026,
-  hemiIntensity: 0.58,
+  zenith: 0x264b96,
+  horizon: 0xb88ea4,
+  ground: 0x3b2c24,
+  sun: 0xffc682,
+  sunDirection: new THREE.Vector3(4.5, 2.8, 3.5).normalize(),
+  keyLight: 0xffe4be,
+  keyIntensity: 2.7,
+  hemiSky: 0xbcd0ee,
+  hemiGround: 0x453428,
+  hemiIntensity: 0.56,
 } as const;
 
 /** Starlit moonlit night palette (peak night phase, t = CYCLE_SECONDS / 2). */
