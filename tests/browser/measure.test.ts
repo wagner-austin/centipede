@@ -25,7 +25,7 @@ function walked(): Game {
 
 /** The legs as they stand, each with its own copies of the points a case may put wrong. */
 const legsOf = (g: Game): Leg[] => g.bug.gait.legs.map(l => ({
-  ...l, foot: l.foot.clone(), lift: l.lift.clone(), knee: l.knee.clone(), hip: l.hip.clone(), ankle: l.ankle.clone(),
+  ...l, foot: l.foot.clone(), lift: l.lift.clone(), knee: l.knee.clone(), hip: l.hip.clone(), ankle: l.ankle.clone(), bend: l.bend.clone(),
 }));
 
 const counts = (s: BugStats): number[] => [s.nonFinite, s.kneeOverPlate, s.legInSurface, s.bellyClip, s.kneeInRock];
