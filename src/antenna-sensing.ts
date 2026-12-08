@@ -49,7 +49,7 @@ export class AntennalSensing {
   private barkTurn = 0;
   private moving = false;
   private stopped = 3;
-  private restTime = 0;
+  private rested = false;
   private phase = 0;
   private butterflies: readonly THREE.Vector3[] = [];
   private readonly ray = new THREE.Ray();
@@ -85,14 +85,17 @@ export class AntennalSensing {
    */
   prepare(dt: number, f: FeelerFrame, body: Body, feelers: Feelers, headMat: THREE.Matrix4): void {
     const moving = f.v > 0.2;
-    if (this.moving && !moving) this.stopped = 0;
+    if (this.moving && !moving) {
+      this.stopped = 0;
+      this.rested = true;
+    }
+    if (moving) this.rested = false;
     this.moving = moving;
     this.stopped += dt;
-    this.restTime = moving ? 0 : this.restTime + dt;
     this.search = moving ? 0 : 1 - smoothstep(0, 3, this.stopped);
     this.phase += dt * 2.4 * FEELER_RATE;
     const walking = smoothstep(0.2, 0.6, f.v);
-    const groomElapsed = this.restTime - GROOM_DELAY;
+    const groomElapsed = this.rested ? this.stopped - GROOM_DELAY : -1;
     const groomCycle = groomElapsed >= 0 ? Math.floor(groomElapsed / GROOM_PERIOD) : -1;
     const groomOffset = groomCycle >= 0 ? groomElapsed - groomCycle * GROOM_PERIOD : -1;
     const groomActive = groomCycle >= 0 && groomOffset < GROOM_DURATION;
@@ -212,12 +215,12 @@ export class AntennalSensing {
     return kind !== ProbeKind.None ? distance : 0;
   }
 
-  /** Subtle self-grooming target sweeping slowly across the front legs on this side while calmly resting. */
+  /** Subtle self-grooming target sweeping slowly across the raised front-leg knees on this side while resting. */
   private groom(body: Body, sideIndex: number, side: number, phase: number, freeReach: number): number {
     const along = 0.5 - 0.5 * Math.cos(Math.PI * 2 * phase);
     const a = body.seg(1), b = body.seg(2);
-    const out = side * (segWidth(1) + 0.52 * BUG_SCALE);
-    const lift = 0.16 * BUG_SCALE;
+    const out = side * (segWidth(1) + 0.45 * BUG_SCALE);
+    const lift = 0.28 * BUG_SCALE;
     this.candidate.set(
       a.x + (b.x - a.x) * along + a.right.x * out + a.up.x * lift,
       a.y + (b.y - a.y) * along + a.right.y * out + a.up.y * lift,
