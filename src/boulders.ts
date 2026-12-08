@@ -5,7 +5,6 @@
  */
 import * as THREE from "three";
 import { canvasTexture, paint } from "./canvas.js";
-import { occlusionShader, type OcclusionUniforms } from "./occlusion.js";
 import { ROUTES } from "./routes.js";
 import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
 import { WALL_CLEARANCE } from "./steering.js";
@@ -307,7 +306,6 @@ function rockCanvas(spec: BoulderSpec): HTMLCanvasElement {
 export function boulderMaterials(
   anisotropy: number,
   bumpTex: THREE.Texture,
-  occlusion: OcclusionUniforms,
 ): ReadonlyMap<string, THREE.MeshStandardMaterial> {
   const map = new Map<string, THREE.MeshStandardMaterial>();
   for (const spec of BOULDER_SPECS) {
@@ -316,7 +314,6 @@ export function boulderMaterials(
     const mat = new THREE.MeshStandardMaterial({
       map: tex, bumpMap: bumpTex, bumpScale: 1.8, roughness: 0.92, metalness: 0.03, side: THREE.FrontSide,
     });
-    mat.onBeforeCompile = (shader): void => { occlusionShader(shader, occlusion); };
     map.set(spec.id, mat);
   }
   return map;

@@ -1,6 +1,6 @@
 /**
- * The bark's shader: three.js's standard material, its scan maps as they are, with three things added
- * (docs/plans/trees.md, revisions 4, 5, and 11):
+ * The bark's shader: three.js's standard material, its scan maps as they are, with two things added
+ * (docs/plans/trees.md, revisions 4, 5, and 12):
  *
  * - Close-up bark. The scan's one texture is stretched over a sapling trunk at half its scan size,
  *   still coarse beside a centipede 4 units long. A tiling bark photograph is laid over it at its own
@@ -11,11 +11,8 @@
  *   Mipmaps average both away at a distance, the luminance ratio to 1 and the normals to the surface's.
  * - Bark into soil. Within SOIL_CREEP of the soil the bark takes the soil's own colour (soil.ts), the
  *   edge broken by the photograph's luminance, so a trunk stands in the dirt, not on it.
- * - Camera occlusion cut-out (occlusion.ts). Bark strictly between the camera and the centipede
- *   dithers open in a soft 4x4 Bayer window so the centipede stays visible without yanking the camera.
  */
 import * as THREE from "three";
-import { occlusionShader, type OcclusionUniforms } from "./occlusion.js";
 import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
 import { TERRAIN_GLSL, glslFloat } from "./terrain.js";
 import { METRE } from "./tree-shape.js";
@@ -58,12 +55,11 @@ function hook(source: string, at: string, by: string): string {
  * Args:
  *   shader (Shader): what onBeforeCompile is given.
  *   maps (BarkMaps): the close-up bark's colour and normals, and the soil's texture.
- *   occlusion (OcclusionUniforms): shared camera-to-centipede occlusion cut-out uniforms.
  *
  * Raises:
  *   Error: BARK_SHADER_UNHOOKED when the shader lacks a chunk the bark replaces.
  */
-export function barkShader(shader: Shader, maps: BarkMaps, occlusion: OcclusionUniforms): void {
+export function barkShader(shader: Shader, maps: BarkMaps): void {
   shader.uniforms["barkDetail"] = { value: maps.detail };
   shader.uniforms["barkDetailNormal"] = { value: maps.detailNormal };
   shader.uniforms["barkSoil"] = { value: maps.soil };
@@ -113,5 +109,4 @@ barkNormal = normalize( barkNormal );
 // the grain's tilt from the surface, in view space, added to the scan's mapped normal
 normal = normalize( normal + mat3( viewMatrix ) * ( barkNormal - bN ) );`);
   shader.fragmentShader = f;
-  occlusionShader(shader, occlusion);
 }

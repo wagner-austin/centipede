@@ -78,7 +78,6 @@ export class Game {
   pressOff = false;
   private readonly win: Window;
   private readonly centreV = new THREE.Vector3();
-  private readonly groundV = new THREE.Vector3();
   private readonly butterflyPoints: THREE.Vector3[] = [];
   private readonly wallHit = newWallHit();
   private lastSafePose: StartPose;
@@ -315,7 +314,7 @@ export class Game {
   render(dt: number): void {
     const tRender0 = this.win.performance.now();
     const cam = this.cam, target = cam.target;
-    cam.update(dt, this.bug.centre(this.centreV), this.bug.groundUp(this.groundV));
+    cam.update(dt, this.bug.centre(this.centreV));
     this.world.place(this.camera, target);
     this.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
     this.world.sun.target.position.copy(target);

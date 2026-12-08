@@ -1,16 +1,13 @@
 /**
- * Touch orbit camera (board task 5e85ed20): one finger orbits, two fingers pinch to zoom, the wheel
- * zooms; keeps a level world-up horizon and a calm player-controlled azimuth while following the
- * body's middle. Intervening trunks, branches, and boulders are opened by the dithered camera
- * occlusion cut-out shader (occlusion.ts) instead of yanking or whipping the camera arm; only when
- * the camera eye itself would sit inside solid bark or rock does it step gently out to the exterior.
+ * Touch orbit camera (board task eea0ced1): one finger orbits, two fingers pinch to zoom, the wheel
+ * zooms; stays strictly relative to world gravity (0, 1, 0) with slow exponential target tracking
+ * and never rotates azimuth or flips elevation from the surface under the centipede. Only when the
+ * camera eye itself would sit inside solid bark or rock does it step gently out to the exterior.
  */
 import * as THREE from "three";
-import { TEMPO } from "./centipede.js";
 import { clamp } from "./overlay/CursorState.js";
 import { releaseWhenInactive } from "./overlay/input-lifecycle.js";
 import { terrainHeight } from "./terrain.js";
-import { angleDiff, smoothstep } from "./util.js";
 
 /**
  * Behind and above the tail, pulled comfortably back with a low enough elevation that the trees,
@@ -22,75 +19,15 @@ export const MAX_DIST = 72;   // furthest pinch-out: wide view of the clearing a
 const MIN_EL = -0.75, MAX_EL = 1.45;
 /** The camera eye keeps this far clear of solid bark or rock. */
 export const BARK_MARGIN = 0.25;
-/** Steep climbing targets lift this far clear of bark so the look-at point stays centered on the body. */
-export const TARGET_CLEAR = 0.55;
 /** The arm steps inward in ARM_STEP increments down to ARM_START only when the camera eye sits in wood. */
 const ARM_START = 1, ARM_STEP = 0.2;
-/** Wall-time rates (per second) for easing eye pull-in, release, and surface normal smoothing. */
+/** Slow exponential wall-time rate (per second) for tracking the centipede's center. */
+export const FOLLOW_RATE = 1.8;
+/** Wall-time rates (per second) for easing eye pull-in and release when clearing solid wood/rock. */
 export const PULL_IN_RATE = 10;
 export const REACH_EASE_RATE = 3;
-export const UP_SMOOTH_RATE = 6;
-/**
- * Gentle, collision-independent azimuth ease toward a steep trunk's outward face (rad/s), bounded
- * within +/-CLIMB_FOLLOW_MAX of the player's chosen azimuth and paused while dragging. Keeps W
- * aligned up curved trunks without whipping or reacting to intervening branches.
- */
-export const CLIMB_FOLLOW_RATE = 1.2;
-export const CLIMB_FOLLOW_MAX = Math.PI / 2;
-/** Two unit directions whose angle has a sine under this are in line: the same way, or exactly opposite. */
-const IN_LINE = 1e-9;
-/**
- * Under a limb the arm's elevation swings over to the other side of the level: unchanged while the
- * followed surface's way out has a world y of UNDER_START or more (the floor, a trunk and its bulges),
- * mirrored once it is UNDER_FULL or less (the body hangs upside down, so the camera looks up from
- * below instead), and eased between.
- */
-export const UNDER_START = -0.2, UNDER_FULL = -0.7;
 
-/**
- * The share of its chosen elevation the arm keeps over a surface whose way out has world y `upY`:
- * 1 down to UNDER_START, -1 from UNDER_FULL down, a smooth step between, level halfway.
- *
- * Args:
- *   upY (number): the world y of the surface's unit way out.
- *
- * Returns:
- *   number: the share, from -1 to 1.
- */
-export function elevationShare(upY: number): number {
-  return 1 - 2 * smoothstep(UNDER_START, UNDER_FULL, upY);
-}
-const _arm = new THREE.Vector3(), _probe = new THREE.Vector3(), _across = new THREE.Vector3(), _aside = new THREE.Vector3();
-
-/**
- * Turn a unit direction toward a unit goal by a share of the angle between them, along the great
- * circle through both, so the angle left shrinks by that share whatever its size (a straight-line
- * blend of the two, made unit again, does not move at all toward a goal exactly opposite, and barely
- * toward one nearly so). A goal exactly opposite names no great circle of its own: the turn then
- * swings past `aside`, or past world up where `aside` is itself in line with the direction.
- *
- * Args:
- *   up (THREE.Vector3): the direction, unit; turned in place.
- *   goal (THREE.Vector3): where it is turning to, unit.
- *   share (number): how much of the angle between them to turn through, 0 to 1.
- *   aside (THREE.Vector3): a level unit direction, which a turn right round swings past.
- *
- * Returns:
- *   THREE.Vector3: `up`, turned.
- */
-export function turnToward(up: THREE.Vector3, goal: THREE.Vector3, share: number, aside: THREE.Vector3): THREE.Vector3 {
-  // the goal's part square to the direction is the way to turn, and as long as the sine of the angle between
-  const along = up.dot(goal), sine = _across.copy(goal).addScaledVector(up, -along).length();
-  let across = sine;
-  if (sine < IN_LINE) {
-    if (along > 0) return up.copy(goal);
-    across = _across.copy(aside).addScaledVector(up, -aside.dot(up)).length();
-    // a level `aside` in line with the direction leaves the direction level, so world up is square to it
-    if (across < IN_LINE) across = _across.set(0, 1, 0).addScaledVector(up, -up.y).length();
-  }
-  const by = share * Math.atan2(sine, along);
-  return up.multiplyScalar(Math.cos(by)).addScaledVector(_across, Math.sin(by) / across).normalize();
-}
+const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
 export interface Bark { barkClearance(p: THREE.Vector3): number }
@@ -100,24 +37,15 @@ export class OrbitCam {
   readonly dispose: () => void;
   private readonly camera: THREE.PerspectiveCamera;
   readonly target = new THREE.Vector3();
-  /** Permanent level world up: the horizon never tilts or rolls against tree bark normals. */
+  /** Permanent level world up (gravity): the horizon never tilts or rolls against tree bark normals. */
   readonly up = new THREE.Vector3(0, 1, 0);
   az: number = START.az;
   el: number = START.el;
   dist: number = START.dist;
-  /** Whether the target eases toward the followed point each frame. */
+  /** Whether the target eases slowly toward the followed point each frame. */
   follow = true;
-  /** Current distance along the arm: eases smoothly in and out while following to prevent bulge snaps. */
+  /** Current distance along the arm: eases smoothly in and out only when clearing solid wood/rock. */
   private armReach = NaN;
-  /** Smoothed surface normal so per-triangle bark bumps do not jitter open-side orbit or target lift. */
-  private readonly smoothUp = new THREE.Vector3(0, 1, 0);
-  private hasUp = false;
-  /** The share of `el` the arm stands at this frame (elevationShare of the smoothed way out). */
-  private share = 1;
-  /** Whether the player currently holds a pointer on the view (pauses gentle trunk-face ease). */
-  private dragging = false;
-  /** Player-chosen azimuth anchor: gentle trunk-face ease stays within +/-CLIMB_FOLLOW_MAX of this. */
-  private anchorAz = NaN;
   /** Told of every touch on the view. */
   private readonly onTouch: () => void;
   private readonly bark: Bark;
@@ -144,7 +72,6 @@ export class OrbitCam {
       if (e.button !== 0 || pointers.size >= 2) return;
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      this.dragging = true;
       this.onTouch();
     }, options);
     el.addEventListener("pointermove", e => {
@@ -153,7 +80,6 @@ export class OrbitCam {
       const before = spread();
       if (pointers.size === 1) {
         this.az -= (e.clientX - p.x) * 0.008;
-        this.anchorAz = this.az;
         this.el = clamp(this.el + (e.clientY - p.y) * 0.006, MIN_EL, MAX_EL);
       }
       p.x = e.clientX; p.y = e.clientY;
@@ -162,7 +88,6 @@ export class OrbitCam {
     }, options);
     const up = (e: PointerEvent): void => {
       pointers.delete(e.pointerId);
-      this.dragging = pointers.size > 0;
     };
     el.addEventListener("pointerup", up, options);
     el.addEventListener("pointercancel", up, options);
@@ -170,7 +95,6 @@ export class OrbitCam {
     const release = (): void => {
       const ids = [...pointers.keys()];
       pointers.clear();
-      this.dragging = false;
       for (const id of ids) if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     };
     const unsubscribe = releaseWhenInactive(el.ownerDocument, release);
@@ -188,49 +112,19 @@ export class OrbitCam {
   /** Restore a saved orbit view, clamped to valid elevation and zoom bounds. */
   setView(az: number, el: number, dist: number): void {
     this.az = az;
-    this.anchorAz = az;
     this.el = clamp(el, MIN_EL, MAX_EL);
     this.dist = clamp(dist, MIN_DIST, MAX_DIST);
   }
 
   /**
-   * Place the camera for this frame.
+   * Place the camera for this frame, always strictly relative to gravity (world up (0, 1, 0)).
    *
    * Args:
-   *   dt (number): the frame's length.
-   *   goal (THREE.Vector3): what to look at when following.
-   *   goalUp (THREE.Vector3): the outward normal of the surface under the body, unit, used to
-   *     mirror elevation cleanly when hanging upside down without tilting the horizon.
+   *   dt (number): the frame's length in wall seconds.
+   *   goal (THREE.Vector3): what to track slowly when following.
    */
-  update(dt: number, goal: THREE.Vector3, goalUp: THREE.Vector3): void {
-    // eased as quickly as the centipede lives, so it trails a walk or a dash by the same distance
-    if (this.follow) this.target.lerp(goal, Math.min(1, dt * 2.2 * TEMPO));
-    if (!this.follow || !this.hasUp || dt <= 0) {
-      this.smoothUp.copy(goalUp);
-      this.hasUp = true;
-    } else {
-      // right round, it swings past the side the camera stands on
-      turnToward(this.smoothUp, goalUp, 1 - Math.exp(-UP_SMOOTH_RATE * dt), _aside.set(Math.sin(this.az), 0, Math.cos(this.az)));
-    }
-    this.share = elevationShare(this.smoothUp.y);
-    const steep = Math.hypot(this.smoothUp.x, this.smoothUp.z) > 0.35;
-    if (this.follow && steep) {
-      // On a curved sapling trunk or cresting bulge, keep the lagged look-at target on the open side
-      let lifted = 0;
-      while (lifted < ARM_START - 1e-9) {
-        const c = this.bark.barkClearance(this.target);
-        if (c >= TARGET_CLEAR) break;
-        const step = Math.min(ARM_STEP, ARM_START - lifted, Math.max(1e-3, TARGET_CLEAR - c));
-        this.target.addScaledVector(this.smoothUp, step);
-        lifted += step;
-      }
-    }
-    if (Number.isNaN(this.anchorAz)) this.anchorAz = this.az;
-    if (this.follow && !this.dragging && steep && this.smoothUp.y < 0.7) {
-      const want = Math.atan2(this.smoothUp.x, this.smoothUp.z);
-      const goalAz = this.anchorAz + clamp(angleDiff(want, this.anchorAz), -CLIMB_FOLLOW_MAX, CLIMB_FOLLOW_MAX);
-      this.az += angleDiff(goalAz, this.az) * (1 - Math.exp(-CLIMB_FOLLOW_RATE * dt));
-    }
+  update(dt: number, goal: THREE.Vector3): void {
+    if (this.follow) this.target.lerp(goal, 1 - Math.exp(-FOLLOW_RATE * dt));
     const distance = this.dist;
     this.arm(_arm);
     const clear = this.eyeClearDistance(distance);
@@ -243,18 +137,18 @@ export class OrbitCam {
       }
     }
     this.camera.position.copy(this.target).addScaledVector(_arm, this.armReach);
-    if (this.follow && this.elevation() < 0) {
+    if (this.follow && this.el < 0) {
       const floor = terrainHeight(this.camera.position.x, this.camera.position.z) + 0.4;
       if (this.camera.position.y < floor) this.camera.position.y = floor;
     }
     if (this.follow) {
-      // Gently lift the camera eye out along the smoothed normal only if the eye itself still sits in wood
+      // Gently lift the camera eye along world up (+y) only if the eye itself still sits in wood
       let lifted = 0;
       while (lifted < distance - 1e-9) {
         const c = this.bark.barkClearance(this.camera.position);
         if (c >= BARK_MARGIN) break;
         const step = Math.min(ARM_STEP, distance - lifted, Math.max(1e-3, BARK_MARGIN - c));
-        this.camera.position.addScaledVector(this.smoothUp, step);
+        this.camera.position.y += step;
         lifted += step;
       }
     }
@@ -262,23 +156,20 @@ export class OrbitCam {
     this.camera.lookAt(this.target);
   }
 
-  /**
-   * The arm's elevation above the level as of the last update: el, swung to the other side of the
-   * level under a limb (elevationShare).
-   */
+  /** The arm's elevation above the level, always equal to the player's gravity-relative `el`. */
   elevation(): number {
-    return this.el * this.share;
+    return this.el;
   }
 
-  /** The unit way from the target out to the camera: elevation() above the level, az round world up from +z. */
+  /** The unit way from the target out to the camera: el above the level, az round world up from +z. */
   arm(out: THREE.Vector3): THREE.Vector3 {
-    const e = this.elevation(), c = Math.cos(e);
+    const e = this.el, c = Math.cos(e);
     return out.set(c * Math.sin(this.az), Math.sin(e), c * Math.cos(this.az));
   }
 
   /** The camera's screen-up direction, unit and square to arm and screen-right. */
   screenUp(out: THREE.Vector3): THREE.Vector3 {
-    const e = this.elevation(), s = Math.sin(e);
+    const e = this.el, s = Math.sin(e);
     return out.set(-s * Math.sin(this.az), Math.cos(e), -s * Math.cos(this.az));
   }
 
@@ -297,8 +188,7 @@ export class OrbitCam {
 
   /**
    * Calm eye clearance along the arm: keeps the full desired `distance` whenever the camera eye
-   * itself sits in open air (intervening branches and trunks are cut open by the occlusion shader
-   * instead of yanking the camera). Only when the eye itself lands inside bark or rock does it step
+   * itself sits in open air. Only when the eye itself lands inside bark or rock does it step
    * inward to the nearest exterior point along the arm.
    */
   private eyeClearDistance(distance: number): number {

@@ -11,7 +11,6 @@ import { canvasTexture, paint } from "./canvas.js";
 import { CHUNK, ChunkField } from "./chunks.js";
 import { Ground } from "./ground.js";
 import { groundGeometry } from "./ground-mesh.js";
-import { newOcclusionUniforms, updateOcclusionUniforms, type OcclusionUniforms } from "./occlusion.js";
 import type { Obstacle } from "./rocks.js";
 import { ORIGIN_START, type StartPose } from "./start.js";
 import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
@@ -113,9 +112,7 @@ export interface World {
   readonly barkLoaded: Promise<string | null>;
   /** Soil, stones and trees: what everything touches. */
   readonly ground: Ground;
-  /** Live camera-to-centipede occlusion cut-out uniforms shared by bark and boulder materials. */
-  readonly occlusion: OcclusionUniforms;
-  /** Prepare the reflection environment, ground, sky, and occlusion cut-out for a rendered frame. */
+  /** Prepare the reflection environment, ground, and sky for a rendered frame. */
   place(camera: THREE.Camera, focus: THREE.Vector3): void;
   /** Drop the baked reflection environment so the next rendered frame re-bakes it after WebGL context restoration. */
   resetEnvironment(): void;
@@ -227,16 +224,15 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const ground = new Ground(layout);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const occlusion = newOcclusionUniforms();
-  const bark = barkSet(SCANS.map(s => s.id), assets, anisotropy, soilTex, occlusion);
+  const bark = barkSet(SCANS.map(s => s.id), assets, anisotropy, soilTex);
   const materials = new Map<string, THREE.MeshStandardMaterial>([
     ...bark.materials.entries(),
-    ...boulderMaterials(anisotropy, bumpTex, occlusion).entries(),
+    ...boulderMaterials(anisotropy, bumpTex).entries(),
   ]);
   const trees = new TreeField(scene, layout, materials);
 
   return {
-    sun, rocks, chunks, trees, ground, occlusion, barkLoaded: bark.loaded,
+    sun, rocks, chunks, trees, ground, barkLoaded: bark.loaded,
     place(camera, focus): void {
       if (scene.environment === null) {
         // Bake the same sky gradient once, immediately before the first rendered frame.
@@ -257,7 +253,6 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
       }
       soilMesh.position.set(Math.round(focus.x / CHUNK) * CHUNK, 0, Math.round(focus.z / CHUNK) * CHUNK);
       skyDome.position.copy(camera.position);
-      updateOcclusionUniforms(occlusion, camera.position, focus);
     },
     resetEnvironment(): void {
       if (scene.environment !== null) {
