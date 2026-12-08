@@ -8,7 +8,7 @@ import { OrbitCam, START } from "./camera.js";
 import { Centipede } from "./centipede.js";
 import { CollectionUI } from "./collection.js";
 import { HeldKeys } from "./client/held-keys.js";
-import { bodyDrive, screenPush, wireKeys, refuseExternalAction } from "./input.js";
+import { cameraWish, screenPush, wireKeys, refuseExternalAction } from "./input.js";
 import { AnalogJoystick } from "./overlay/AnalogJoystick.js";
 import { SkillButton } from "./overlay/SkillButton.js";
 import { wireJoystickToElements, wireSkillButtonToElement } from "./overlay/dom-wiring.js";
@@ -254,7 +254,7 @@ export class Game {
     this.idle = push || dash || this.stick.active ? 0 : this.idle + dt;
     const steer = this.bug.steer;
     steer.auto = this.idle >= IDLE_TO_AUTO;
-    steer.drive = bodyDrive(push);
+    steer.drive = cameraWish(push, this.cam);
     steer.dash = dash;
   }
 

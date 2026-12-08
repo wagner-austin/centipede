@@ -174,6 +174,19 @@ export class OrbitCam {
   }
 
   /**
+   * The level way ahead, unit: horizontal from the camera toward the target, at any el.
+   *
+   * Args:
+   *   out (THREE.Vector3): written and returned.
+   *
+   * Returns:
+   *   THREE.Vector3: out.
+   */
+  ahead(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(-Math.sin(this.az), 0, -Math.cos(this.az));
+  }
+
+  /**
    * Calm eye clearance along the arm: keeps the full desired `distance` whenever the camera eye
    * itself sits in open air. Only when the eye itself lands inside bark or rock does it step
    * inward to the nearest exterior point along the arm.

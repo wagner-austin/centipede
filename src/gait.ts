@@ -114,8 +114,6 @@ export class Gait {
   private readonly aims = new WeakMap<Swinging, number>();
   /** Per-leg deferred swing arc state for intermediate sub-steps whose visual foot pose is unseen (fff7b690). */
   private readonly deferred: DeferredArc[] = [];
-  /** Current body travel direction: 1 forward, -1 reversing slowly along the trail. */
-  private dir: 1 | -1 = 1;
 
   /**
    * Every leg standing, wave-ordered, as for a body at rest: each foot where a step p cycles into its
@@ -133,7 +131,6 @@ export class Gait {
   reset(): void {
     this.legs.length = 0;
     this.deferred.length = 0;
-    this.dir = 1;
     const S = stride(0), D = duty(0);
     for (let i = 0; i < WALKING; i++) for (const side of [-1, 1]) {
       const p = fract(-i * LAG + (side < 0 ? 0.5 : 0)) * D * 0.999;
@@ -239,7 +236,7 @@ export class Gait {
 
   /** Where the leg's hip will be once its segment has gone `ahead` farther along its path, and the up its legs will stand by there. */
   private hipAhead(leg: Leg, ahead: number, out: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
-    const pose = this.body.trail.pose(segS(leg.i) - this.dir * ahead, _aheadPose);
+    const pose = this.body.trail.pose(segS(leg.i) - ahead, _aheadPose);
     stanceUp(pose.ground, up);
     poseMatrix(pose, _aheadMat, _aheadQuat);
     return hipOn(_aheadMat, leg.i, leg.side, out);
@@ -332,7 +329,7 @@ export class Gait {
    * contact.
    */
   private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3, contact: Contact): boolean {
-    const s = segS(leg.i) - this.dir * (S * remaining + S * D * (0.5 + REACH_BIAS)) + shift * S;
+    const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
     for (const spread of [1, 0.4, 0.15]) {
       this.neutralFoot(leg.i, leg.side, s, out, spread);
       this.pullIn(leg, out, LAND_REACH);
@@ -472,8 +469,7 @@ export class Gait {
    *   stats (BugStats): where forced steps and missed footholds are counted.
    *   deferArc (boolean): when true (intermediate sub-steps), defer the unseen swing arc placement.
    */
-  update(dt: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats, deferArc = false, dir: 1 | -1 = 1): void {
-    this.dir = dir;
+  update(dt: number, phi: number, dPhi: number, v: number, S: number, D: number, stats: BugStats, deferArc = false): void {
     const swingH = (0.06 + 0.03 * clamp(v / 3, 0, 1)) * BUG_SCALE;
     for (let k = 0; k < this.legs.length; k++) {
       const leg = held(this.legs[k], k, this.legs.length);
