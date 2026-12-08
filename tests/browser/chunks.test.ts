@@ -325,5 +325,26 @@ describe("the chunks round the start", () => {
     reorderField.update(CHUNK, 0);
     for (let step = 0; step < 4; step++) expect(reorderField.work()).toBe(true);
     expect(reorderField.chunks.has("0,0")).toBe(true);
+
+    // 5) Stale chunks unload at most one per update() call to avoid multi-chunk GC bursts, while fill() drains all
+    const staggerField = makeField();
+    staggerField.build(0, 0);
+    staggerField.build(1, 0);
+    staggerField.build(2, 0);
+    staggerField.update(1000, 1000);
+    expect(staggerField.chunks.size).toBe(2);
+    staggerField.update(1000, 1000);
+    expect(staggerField.chunks.size).toBe(1);
+    staggerField.update(1000, 1000);
+    expect(staggerField.chunks.size).toBe(0);
+    // Steady-state same-cell update does nothing once stale chunks are drained
+    staggerField.update(1000, 1000);
+    expect(staggerField.chunks.size).toBe(0);
+    // fill() drains multiple stale chunks synchronously
+    staggerField.build(0, 0);
+    staggerField.build(1, 0);
+    staggerField.fill(1000, 1000);
+    expect(staggerField.chunks.has("0,0")).toBe(false);
+    expect(staggerField.chunks.has("1,0")).toBe(false);
   });
 });
