@@ -37,7 +37,7 @@ const DT = 1 / 60;
 /** Frames walked at full stick, after two seconds standing. */
 const FRAMES = 1200;
 /** Open-floor world heading that passes beside the start tree without climbing it. */
-const FLOOR_HEADING = -0.48;
+const FLOOR_HEADING = 0.35;
 
 /** Body-relative stick push steering forward toward world heading `heading` at full push. */
 function toward(g: Game, heading: number): readonly [number, number] {

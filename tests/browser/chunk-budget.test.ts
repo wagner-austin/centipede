@@ -13,7 +13,7 @@ const FRAMES = 600;
 /** Budget well inside 16.7 ms: incremental staging holds p95 under 4 ms on SwiftShader and under 10 ms under load. */
 const P95_BUDGET_MS = 10;
 /** Open-floor world heading that walks clear of the start tree across new chunks. */
-const FLOOR_HEADING = -0.48;
+const FLOOR_HEADING = 0.35;
 
 test("streaming chunks while walking at full stick stays within the per-frame chunk work budget", () => {
   const g = makeGame();
