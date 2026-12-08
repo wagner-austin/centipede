@@ -24,8 +24,9 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { Game } from "../../src/game.js";
+import { cameraWish } from "../../src/input.js";
 import { ROUTES } from "../../src/routes.js";
-import { climbing } from "../../src/steering.js";
+import { climbing, wishAlong, type Drive } from "../../src/steering.js";
 import { FINE_DT, INVERTED_UP, InvertedRecorder, SlipRecorder, type InvertedWindow, type LegFrame, type Slip } from "../climb/recorders.js";
 import type { P3 } from "../climb/tri-contact.js";
 import { LIMB_BACK, LIMB_FAR, LIMB_FROM, LIMB_NEAR, LIMB_ROUTE } from "./inverted-route.js";
@@ -51,21 +52,28 @@ interface Walked {
   readonly slip: Slip;
 }
 
-const _n = new THREE.Vector3(), _to = new THREE.Vector3(), _cross = new THREE.Vector3();
+const _n = new THREE.Vector3(), _to = new THREE.Vector3(), _right = new THREE.Vector3(), _ahead = new THREE.Vector3();
+
+/** The game's wish for a full push (x right, y down the screen) in its camera now. */
+function wish(g: Game, x: number, y: number): Drive {
+  const d = cameraWish({ x, y, mag: 1 }, g.cam);
+  if (d === null) throw new Error("INVERTED_WISH_MISSING: a push gave no wish");
+  return d;
+}
 
 /**
- * Steer the stick body-relatively toward `to` along the bark under the head: positive signed angle
- * from `fwd` to `_to` lies to the body's left (negative stick x), negative to the right (positive x).
+ * Push the stick the way that runs from the head toward `to` along the bark under it: the game carries
+ * a push right and a push up the screen onto that surface as two square directions (wishAlong), so
+ * the push wanted is the way to the point measured along each.
  */
 function aim(g: Game, to: P3): void {
-  const h = g.bug.trail.head, fwd = g.bug.trail.fwd;
+  const h = g.bug.trail.head;
   _n.set(h.nx, h.ny, h.nz);
   _to.set(to.x - h.x, to.y - h.y, to.z - h.z);
   _to.addScaledVector(_n, -_to.dot(_n)).normalize();
-  const angle = Math.atan2(_cross.crossVectors(fwd, _to).dot(_n), fwd.dot(_to));
-  const x = Math.max(-1, Math.min(1, -angle / 0.5));
-  const y = -Math.sqrt(Math.max(0, 1 - x * x));
-  g.stick.updatePosition(x, y);
+  wishAlong(wish(g, 1, 0), _n, _right);
+  wishAlong(wish(g, 0, -1), _n, _ahead);
+  g.stick.updatePosition(_to.dot(_right), -_to.dot(_ahead));
 }
 
 /** The legs as the recorders read them. */

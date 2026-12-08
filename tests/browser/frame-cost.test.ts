@@ -26,24 +26,14 @@
 import { expect, test } from "vitest";
 import type { BarkHit } from "../../src/bark-nearest.js";
 import { TEMPO } from "../../src/centipede.js";
-import type { Game } from "../../src/game.js";
 import { climbing } from "../../src/steering.js";
 import type { CastHit } from "../../src/surface.js";
-import { angleDiff } from "../../src/util.js";
 import { takeOldPath } from "./old-path.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
 /** Frames walked at full stick, after two seconds standing. */
 const FRAMES = 1200;
-/** Open-floor world heading that passes beside the start tree without climbing it. */
-const FLOOR_HEADING = 0.35;
-
-/** Body-relative stick push steering forward toward world heading `heading` at full push. */
-function toward(g: Game, heading: number): readonly [number, number] {
-  const sx = Math.max(-1, Math.min(1, -angleDiff(heading, g.bug.trail.heading) / 0.5));
-  return [sx, -Math.sqrt(Math.max(0, 1 - sx * sx))];
-}
 
 /** One walk's work a frame, the frames its head was on bark too steep to stand on, and its step counts. */
 interface Walked {
@@ -57,8 +47,8 @@ interface Walked {
   readonly steps: readonly number[];
 }
 
-/** The walk at full stick driven by `stick`, down today's path or the 47bda65 one. */
-function walk(path: "now" | "47bda65", stick: (g: Game) => readonly [number, number]): Walked {
+/** The walk at full stick along (x, y) of the stick, down today's path or the 47bda65 one. */
+function walk(path: "now" | "47bda65", x: number, y: number): Walked {
   const g = makeGame();
   for (let k = 0; k < 120; k++) g.tick(DT);
   if (path === "47bda65") takeOldPath(g.bug);
@@ -98,9 +88,9 @@ function walk(path: "now" | "47bda65", stick: (g: Game) => readonly [number, num
   };
   const gait = g.bug.gait, search = gait.landingShift.bind(gait);
   gait.landingShift = (leg, remaining, S, D, out, contact): number | null => { n.searches++; return search(leg, remaining, S, D, out, contact); };
+  g.stick.updatePosition(x, y);
   let climbed = 0;
   for (let k = 0; k < FRAMES; k++) {
-    g.stick.updatePosition(...stick(g));
     g.tick(DT);
     if (climbing(g.bug.trail.head)) climbed++;
   }
@@ -139,18 +129,16 @@ function compare(now: Walked, old: Walked): void {
 
 // Upheld claims 08117b44/d6293f82: finite simulation work is measured, not host wall-clock duration.
 test("across the floor a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
-  // angling past the sapling start tree (foot at (0, 50.3)) along FLOOR_HEADING judges feet
-  // against its bark without climbing it
-  const floor = (g: Game): readonly [number, number] => toward(g, FLOOR_HEADING);
-  const now = walk("now", floor), old = walk("47bda65", floor);
+  // angling left of straight ahead passes beside the sapling start tree (foot at (0, 50.3)), its
+  // feet judged against its bark, without climbing it
+  const now = walk("now", -0.61, -0.79), old = walk("47bda65", -0.61, -0.79);
   expect([now.climbed, old.climbed]).toStrictEqual([0, 0]);
   compare(now, old);
 });
 
 test("up the trunk ahead of the start a walking frame judges spots at half the 47bda65 path's work, casts no more, and steps as it did", { timeout: 0 }, () => {
   // straight ahead from the start the head is on the trunk there by its 220th frame
-  const ahead = (): readonly [number, number] => [0, -1];
-  const now = walk("now", ahead), old = walk("47bda65", ahead);
+  const now = walk("now", 0, -1), old = walk("47bda65", 0, -1);
   expect(now.climbed).toBeGreaterThan(300);
   expect(old.climbed).toBeGreaterThan(300);
   compare(now, old);

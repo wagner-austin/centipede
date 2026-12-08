@@ -17,19 +17,17 @@ import { buildModel } from "../../src/model.js";
 import { rockTopAt, type Obstacle } from "../../src/rocks.js";
 import { SPECIES } from "../../src/species.js";
 import { poseMatrix } from "../../src/trail.js";
-import { angleDiff, held } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { drawn } from "./feeler-measure.js";
 import { makeGame, sceneObject } from "./page.js";
 import { referenceAntennae, referenceUltimate } from "./reference-feelers.js";
 
 const DT = 1 / 60, SAMPLES = 32;
 
-/** The body-relative stick push that steers the centipede forward toward world heading h at effort mag. */
+/** The stick that heads the centipede toward world heading h, the camera's azimuth undone. */
 function stickToward(g: Game, h: number, mag: number): readonly [number, number] {
-  const diff = angleDiff(h, g.bug.trail.heading);
-  const ux = Math.max(-1, Math.min(1, -diff / 0.5));
-  const uy = -Math.sqrt(Math.max(0, 1 - ux * ux));
-  return [ux * mag, uy * mag];
+  const az = g.cam.az, dx = Math.sin(h), dz = Math.cos(h);
+  return [mag * (dx * Math.cos(az) - dz * Math.sin(az)), mag * (dx * Math.sin(az) + dz * Math.cos(az))];
 }
 
 /** How far below clear a drawn article dips: the most its centreline falls short of floor plus radius, 0 when clear. */

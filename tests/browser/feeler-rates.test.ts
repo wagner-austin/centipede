@@ -14,7 +14,7 @@ import { ANTENNA_ARTICLES, SEGMENTS, ULTIMATE_ARTICLES } from "../../src/dimensi
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
 import { poseMatrix } from "../../src/trail.js";
-import { angleDiff, held } from "../../src/util.js";
+import { held } from "../../src/util.js";
 import { chord, inFrame, motion, type Angles, type Motion } from "./feeler-measure.js";
 import { makeGame, sceneObject } from "./page.js";
 import { referenceAntennae, referenceUltimate } from "./reference-feelers.js";
@@ -111,30 +111,21 @@ function measured(r: Recorded): { readonly name: string; readonly fresh: Motion;
 // walked at 0.3358 of the stick (0.19 past the 0.18 dead zone) along world heading 124 deg
 // (southeast, away from the start tree and rocks across the recorded stretch): a steady walk
 // (v ~ 0.72, in (0.6, 1.4) so the body neither undulates nor streams its antennae back)
-const WALK_HEADING = (124 * Math.PI) / 180;
-const WALK_MAG = 0.3358;
-const WALK = [0, -WALK_MAG] as const;
+const WALK_ANGLE = (124 * Math.PI) / 180 - 2.8;
+const WALK = [0.3358 * Math.sin(WALK_ANGLE), 0.3358 * Math.cos(WALK_ANGLE)] as const;
 const STILL = [0, 0] as const;
 const NOTHING: EachFrame = () => undefined;
 
-/** The body-relative stick push that steers forward toward WALK_HEADING at WALK_MAG. */
-function walkStick(g: Game): readonly [number, number] {
-  const diff = angleDiff(WALK_HEADING, g.bug.trail.heading);
-  const ux = Math.max(-1, Math.min(1, -diff / 0.5));
-  const uy = -Math.sqrt(Math.max(0, 1 - ux * ux));
-  return [ux * WALK_MAG, uy * WALK_MAG];
-}
-
 describe.each([
   // stood still, the stick held in its dead middle so the autopilot never takes over
-  ["steady idle", false],
-  ["steady walking", true],
-])("in %s", (_name, walking) => {
+  ["steady idle", STILL],
+  ["steady walking", WALK],
+])("in %s", (_name, [x, y]) => {
   test("each feeler's base and tip move at most 40 percent as fast and as quickly as the 7d94371 build's, with at least a fifth of its amplitude", () => {
     const g = makeGame(), rec = empty();
-    const peakTurn = run(g, () => (walking ? walkStick(g) : STILL), 11, 8, rec, NOTHING);
+    const peakTurn = run(g, () => [x, y], 11, 8, rec, NOTHING);
     const v = g.bug.steer.v;
-    if (walking) { expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(1.4); } else expect(v).toBeLessThan(0.05);
+    if (y !== 0) { expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(1.4); } else expect(v).toBeLessThan(0.05);
     // steady: the head never yawed faster than 6 rad/s while it was watched
     expect(peakTurn).toBeLessThan(6);
     for (const m of measured(rec)) {

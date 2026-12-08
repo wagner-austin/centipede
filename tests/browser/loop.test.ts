@@ -217,7 +217,7 @@ describe("the frame loop", () => {
       // Move off spawn, save a pose, read driven telemetry snapshot, then trigger page fault and Stuck? reset
       loop.game.carry(18, -14);
       loop.game.tick(1 / 60);
-      loop.game.bug.steer.drive = { x: 0.2, y: -0.9, mag: 0.92, throttle: 0.92, steer: -0.22 };
+      loop.game.bug.steer.drive = { x: 0.2, y: -0.9, mag: 0.92, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
       expect(loop.game.telemetrySnapshot().controls.driveMag).toBeCloseTo(0.92, 6);
       new BrowserPoseStore(localStorage).save(loop.game.savedPose());
       loop.game.showFault("SYNTHETIC_FAULT");

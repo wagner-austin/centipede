@@ -5,24 +5,20 @@
  * budget while still streaming and solidifying every needed chunk.
  */
 import { expect, test } from "vitest";
-import { angleDiff } from "../../src/util.js";
 import { makeGame } from "./page.js";
 
 const DT = 1 / 60;
 const FRAMES = 600;
 /** Budget well inside 16.7 ms: incremental staging holds p95 under 4 ms on SwiftShader and under 10 ms under load. */
 const P95_BUDGET_MS = 10;
-/** Open-floor world heading that walks clear of the start tree across new chunks. */
-const FLOOR_HEADING = 0.35;
 
 test("streaming chunks while walking at full stick stays within the per-frame chunk work budget", () => {
   const g = makeGame();
   g.render(0);
+  g.stick.updatePosition(-0.61, -0.79);
   const before = g.world.chunks.stats.built;
   const times: number[] = [];
   for (let k = 0; k < FRAMES; k++) {
-    const sx = Math.max(-1, Math.min(1, -angleDiff(FLOOR_HEADING, g.bug.trail.heading) / 0.5));
-    g.stick.updatePosition(sx, -Math.sqrt(Math.max(0, 1 - sx * sx)));
     g.tick(DT);
     times.push(g.lastTimings.chunkMs);
   }
