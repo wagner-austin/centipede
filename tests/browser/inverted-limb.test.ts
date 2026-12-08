@@ -124,7 +124,7 @@ function walk(g: Game, route: readonly P3[], fine: (i: number) => boolean): Walk
         const occCam = g.world.occlusion.uCutoutCam.value, occTarget = g.world.occlusion.uCutoutTarget.value;
         for (let s = 1; s < 10; s++) {
           _sight.lerpVectors(c, g.cam.target, s / 12);
-          if (wood.woodGap(_sight.x, _sight.y, _sight.z) <= 0 && occlusionFade(_sight, occCam, occTarget) < 0.99) unoccludedSight++;
+          if (wood.woodGap(_sight.x, _sight.y, _sight.z) <= 0 && occlusionFade(_sight, occCam, occTarget) > 0.01) unoccludedSight++;
         }
       }
     }
