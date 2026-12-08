@@ -29,23 +29,23 @@ const walkCosts = new Map(([
 ] as const).map(([name, seconds]) => [`tests/browser/${name}.test.ts`, seconds]));
 const walkTests = [...walkCosts.keys()];
 // Longest-first estimates for the node and browser coverage stages from fleet runs 5202c53f,
-// 8b604cc5, and 5c72d79e so slow suites start first instead of trailing at the end of a 7-worker pass.
+// 8b604cc5, 5c72d79e, and e3a757aa so slow suites start first instead of trailing at the end of a 7-worker pass.
 const fileCosts = new Map<string, number>([
   ...walkCosts,
   ...([
-    ["butterfly", 56], ["polish", 44], ["steps", 42], ["loop", 36], ["tempo", 33],
-    ["swing-defer", 32], ["measure", 24], ["feeler-rates", 20], ["scenarios", 19], ["camera-frame", 17],
-    ["tree-views", 16], ["root-slope", 16], ["rock-turn", 16], ["core-tube", 15],
-    ["collection", 13], ["boulder-climb", 13], ["legs", 12], ["footholds", 12], ["leg-drawing", 12],
-    ["antenna-sensing", 11], ["top-of-tree", 11], ["feeler-flex", 10], ["leg-pose", 10], ["swing-aim", 10],
-    ["climb-crease", 9], ["skeleton", 9], ["wing-patterns", 8], ["antenna-actions", 8], ["feeler-turn", 8],
-    ["butterfly-pace", 7], ["game-trees", 7], ["feeler-aim", 7], ["grass-motion", 7], ["body-texture", 7],
-    ["bark-fault", 6], ["surface-detail", 5], ["tree-shadow", 5], ["tree-scale", 5], ["swing-fold", 5],
-    ["head-drawing", 4], ["feeler-drawn", 3],
+    ["loop", 109], ["polish", 98], ["butterfly", 81], ["scenarios", 78], ["swing-defer", 77],
+    ["antenna-sensing", 62], ["steps", 61], ["camera-frame", 55], ["core-tube", 53], ["antenna-actions", 51],
+    ["tree-views", 50], ["leg-pose", 50], ["boulder-climb", 50], ["skeleton", 46], ["rock-turn", 41],
+    ["root-slope", 40], ["footholds", 40], ["chunks", 40], ["tempo", 39], ["leg-drawing", 38],
+    ["top-of-tree", 37], ["feeler-flex", 37], ["collection", 36], ["legs", 35], ["swing-aim", 33],
+    ["feeler-rates", 32], ["feeler-aim", 30], ["body-texture", 30], ["game-trees", 27], ["measure", 25],
+    ["feeler-turn", 25], ["butterfly-pace", 25], ["wing-patterns", 24], ["grass-motion", 22], ["tree-scale", 21],
+    ["climb-crease", 20], ["bark-fault", 20], ["tree-shadow", 18], ["surface-detail", 17], ["feeler-curl", 16],
+    ["head-drawing", 14], ["swing-fold", 10], ["feeler-drawn", 10],
   ] as const).map(([name, seconds]): readonly [string, number] => [`tests/browser/${name}.test.ts`, seconds]),
   ...([
-    ["tree-trunks", 32], ["steering-walls", 22], ["tree-layout", 16], ["bark-cast", 14], ["stones", 10],
-    ["surface-nearest", 9], ["climb/spacing-selector", 9], ["surface-cast", 9],
+    ["tree-trunks", 34], ["steering-walls", 23], ["climb/spacing-selector", 16], ["tree-layout", 16],
+    ["bark-cast", 14], ["stones", 10], ["surface-nearest", 9], ["surface-cast", 9],
     ["tree-membership", 6], ["climb/circle-oracle", 5],
     ["tree-shape.scan-grid", 4], ["climb/mesh-solid", 3], ["tree-shape", 3],
     ["climb/capsule-oracle", 3], ["tree-shape.wood", 3], ["scripts/trunk-repair", 3],
