@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { grassMaterial } from "../../src/flora.js";
 import { ROUTES } from "../../src/routes.js";
+import { CYCLE_SECONDS } from "../../src/sky-cycle.js";
 import { held } from "../../src/util.js";
 import { SKY } from "../../src/world.js";
 import { makeGame } from "./page.js";
@@ -65,7 +66,7 @@ test.each([0, 17, -31].flatMap(origin => [1, 2].flatMap(contacts => [0, 0.063].m
   expect(centroid()).toBeCloseTo(rest, 6);
 });
 
-test("the game renders without scene fog and renders a clear daylight skybox", () => {
+test("the game renders without scene fog and cycles from golden-violet dusk to starlit moonlit night", () => {
   const open = ROUTES.get("open");
   if (open === undefined) throw new Error("OPEN_ROUTE_MISSING");
   const game = makeGame(undefined, open);
@@ -76,23 +77,48 @@ test("the game renders without scene fog and renders a clear daylight skybox", (
   game.renderer.setSize(side, side, false);
   const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
   cam.position.set(open.x, 40, open.z);
-  const sampleSky = (dir: THREE.Vector3): readonly [number, number, number] => {
+  const sampleSkyAt = (dir: THREE.Vector3, t: number): readonly [number, number, number] => {
     cam.lookAt(cam.position.clone().add(dir));
     cam.updateMatrixWorld();
-    game.world.place(cam, cam.position);
+    game.world.place(cam, cam.position, t);
     game.renderer.render(game.scene, cam);
     const gl = game.renderer.getContext(), px = new Uint8Array(4);
     gl.readPixels(side / 2, side / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     return [px[0] ?? 0, px[1] ?? 0, px[2] ?? 0];
   };
-  const [zr, zg, zb] = sampleSky(new THREE.Vector3(0, 1, 0));
-  const [hr, hg, hb] = sampleSky(new THREE.Vector3(0, 0.02, -1).normalize());
-  const [sr, sg, sb] = sampleSky(SKY.sunDirection);
-  expect(zb).toBeGreaterThan(150);
-  expect(zb).toBeGreaterThan(zg + 25);
-  expect(zg).toBeGreaterThan(zr + 25);
-  expect(Math.min(hr, hg, hb)).toBeGreaterThan(160);
-  expect(sr).toBeGreaterThan(220);
-  expect(sg).toBeGreaterThan(210);
-  expect(sr + sg + sb).toBeGreaterThan(zr + zg + zb + 180);
+
+  // Phase 0 (dusk): twilight blue zenith, warm amber-rose horizon, warm low setting sun (no harsh midday whiteout)
+  const [dzr, dzg, dzb] = sampleSkyAt(new THREE.Vector3(0, 1, 0), 0);
+  const [dhr, dhg, dhb] = sampleSkyAt(new THREE.Vector3(0, 0.02, -1).normalize(), 0);
+  const [dsr, dsg, dsb] = sampleSkyAt(SKY.sunDirection, 0);
+  expect(dzb).toBeGreaterThan(dzr + 30);
+  expect(dzb).toBeLessThan(185);
+  expect(dhr).toBeGreaterThan(dhb + 20);
+  expect(dsr).toBeGreaterThan(200);
+  expect(dsr + dsg + dsb).toBeGreaterThan(dzr + dzg + dzb + 180);
+
+  // Phase 0.5 (starlit night): deep midnight zenith, cool darker horizon, bright silver moon, and twinkling stars
+  const half = CYCLE_SECONDS / 2;
+  const [nzr, nzg, nzb] = sampleSkyAt(new THREE.Vector3(0, 1, 0), half);
+  const [nhr, nhg, nhb] = sampleSkyAt(new THREE.Vector3(0, 0.02, -1).normalize(), half);
+  const [nmr, nmg, nmb] = sampleSkyAt(SKY.moonDirection, half);
+  expect(nzr + nzg + nzb).toBeLessThan(dzr + dzg + dzb - 80);
+  expect(nhr + nhg + nhb).toBeLessThan(dhr + dhg + dhb - 150);
+  expect(nmb).toBeGreaterThan(170);
+  expect(nmr + nmg + nmb).toBeGreaterThan(nzr + nzg + nzb + 300);
+
+  // Scan the upper starlit hemisphere for distinct twinkling star pixels brighter than the midnight sky
+  cam.lookAt(cam.position.clone().add(new THREE.Vector3(0.25, 0.85, 0.45).normalize()));
+  cam.updateMatrixWorld();
+  game.world.place(cam, cam.position, half);
+  game.renderer.render(game.scene, cam);
+  const gl = game.renderer.getContext(), field = new Uint8Array(side * side * 4);
+  gl.readPixels(0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, field);
+  let stars = 0;
+  for (let i = 0; i < field.length; i += 4) {
+    const lum = (field[i] ?? 0) + (field[i + 1] ?? 0) + (field[i + 2] ?? 0);
+    if (lum > 240) stars++;
+  }
+  expect(stars).toBeGreaterThan(0);
+  game.dispose();
 });
