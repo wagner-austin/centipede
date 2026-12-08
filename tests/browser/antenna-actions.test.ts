@@ -63,9 +63,8 @@ test("a drawn tip touches a scanned trunk while the head is still beyond its cle
   const previous = new THREE.Vector3(g.bug.headPose.x, g.bug.headPose.y, g.bug.headPose.z);
   for (let k = 0; k < 600 && !touched; k++) {
     frame = k;
-    // Head toward the fixed route's trunk, undoing the camera's azimuth as the real controls do.
-    const az = g.cam.az, dx = Math.sin(start.heading), dz = Math.cos(start.heading);
-    g.stick.updatePosition(0.3 * (dx * Math.cos(az) - dz * Math.sin(az)), 0.3 * (dx * Math.sin(az) + dz * Math.cos(az)));
+    // Head straight forward toward the fixed route's trunk under body-relative controls.
+    g.stick.updatePosition(0, -0.3);
     g.tick(DT);
     far = Math.max(far, ...g.bug.sensing.probeDistances);
     oracle.index(g.world.trees.meshes());

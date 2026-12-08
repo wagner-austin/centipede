@@ -13,6 +13,7 @@ import { describe, expect, test } from "vitest";
 import { ANTENNA_ARTICLES, SEGMENTS, ULTIMATE_ARTICLES } from "../../src/dimensions.js";
 import type { Game } from "../../src/game.js";
 import { buildModel } from "../../src/model.js";
+import { ORIGIN_START } from "../../src/start.js";
 import { poseMatrix } from "../../src/trail.js";
 import { held } from "../../src/util.js";
 import { chord, inFrame, motion, type Angles, type Motion } from "./feeler-measure.js";
@@ -108,11 +109,11 @@ function measured(r: Recorded): { readonly name: string; readonly fresh: Motion;
   return WATCHED.map((w, i) => ({ name: w.name, fresh: motion(held(r.fresh[i], i, r.fresh.length), DT), ref: motion(held(r.ref[i], i, r.ref.length), DT) }));
 }
 
-// walked at 0.3358 of the stick (0.19 past the 0.18 dead zone) along world heading 124 deg
-// (southeast, away from the start tree and rocks across the recorded stretch): a steady walk
+// walked straight forward at 0.3358 of the stick (0.19 past the 0.18 dead zone) along world heading
+// 124 deg (southeast, away from the start tree and rocks across the recorded stretch): a steady walk
 // (v ~ 0.72, in (0.6, 1.4) so the body neither undulates nor streams its antennae back)
-const WALK_ANGLE = (124 * Math.PI) / 180 - 2.8;
-const WALK = [0.3358 * Math.sin(WALK_ANGLE), 0.3358 * Math.cos(WALK_ANGLE)] as const;
+const WALK_START = { ...ORIGIN_START, heading: (124 * Math.PI) / 180 };
+const WALK = [0, -0.3358] as const;
 const STILL = [0, 0] as const;
 const NOTHING: EachFrame = () => undefined;
 
@@ -122,7 +123,7 @@ describe.each([
   ["steady walking", WALK],
 ])("in %s", (_name, [x, y]) => {
   test("each feeler's base and tip move at most 40 percent as fast and as quickly as the 7d94371 build's, with at least a fifth of its amplitude", () => {
-    const g = makeGame(), rec = empty();
+    const g = makeGame(undefined, WALK_START), rec = empty();
     const peakTurn = run(g, () => [x, y], 11, 8, rec, NOTHING);
     const v = g.bug.steer.v;
     if (y !== 0) { expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(1.4); } else expect(v).toBeLessThan(0.05);
