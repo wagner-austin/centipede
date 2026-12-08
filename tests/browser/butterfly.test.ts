@@ -276,6 +276,9 @@ describe("wild rarity, scale transition, tree habitat and 2-3 companion cap", ()
     startComp.update(DT);
     expect(startComp.state).toBe(Flight.Hop);
     expect([4, 6]).toContain(startComp.claimedPlate());
+    // A flying butterfly claims no plate.
+    startComp.state = Flight.Fly;
+    expect(startComp.claimedPlate()).toBe(-1);
 
     // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
     floorWild.release();
