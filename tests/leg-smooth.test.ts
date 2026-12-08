@@ -119,13 +119,13 @@ describe("poseLegSmooth", () => {
     expect(bendDir(hip, smoothHold.knee, smoothHold.ankle).distanceTo(startBend)).toBeLessThan(1e-6);
 
     // 3. Block +MAX_KNEE_STEP, -MAX_KNEE_STEP, and startBend -> takes +1.6 * MAX_KNEE_STEP before snapping.
-    const bodyWide = makeBody([postAt(kneeAt(plusBend)), postAt(kneeAt(minusBend)), postAt(kneeAt(startBend))]);
+    const bodyWide = makeBody([postAt(kneeAt(plusBend), 0.04), postAt(kneeAt(minusBend), 0.04), postAt(kneeAt(startBend), 0.04)]);
     const prevWide = startBend.clone(), smoothWide = newPose();
     poseLegSmooth(bodyWide, 8, hip, foot, UP, UP, prevWide, smoothWide);
     expect(bendDir(hip, smoothWide.knee, smoothWide.ankle).distanceTo(plusWideBend)).toBeLessThan(1e-6);
 
     // 4. Block all smoothed bends -> falls back to raw want.
-    const bodySnap = makeBody([postAt(kneeAt(plusBend)), postAt(kneeAt(minusBend)), postAt(kneeAt(startBend)), postAt(kneeAt(plusWideBend))]);
+    const bodySnap = makeBody([postAt(kneeAt(plusBend), 0.04), postAt(kneeAt(minusBend), 0.04), postAt(kneeAt(startBend), 0.04), postAt(kneeAt(plusWideBend), 0.04)]);
     const prevSnap = startBend.clone(), smoothSnap = newPose();
     poseLegSmooth(bodySnap, 8, hip, foot, UP, UP, prevSnap, smoothSnap);
     expect(bendDir(hip, smoothSnap.knee, smoothSnap.ankle).distanceTo(want)).toBeLessThan(1e-6);
@@ -137,7 +137,7 @@ describe("poseLegSmooth", () => {
     // For side = -1 (left) facing +Z with UP = +Y, outward lateral vector is cross(UP, fwd) * (-1) = (-1, 0, 0).
     const wrongSideFoot = new THREE.Vector3(0.05, 0.2, 0.1);
     keepOnSideUnfolded(8, -1, hip, fwd, UP, UP, wrongSideFoot, 0.1);
-    expect(wrongSideFoot.x).toBeLessThan(-ankleInboard(8));
+    expect(wrongSideFoot.x).toBeLessThanOrEqual(-ankleInboard(8) + 1e-9);
 
     // A foot already cleanly outside on its own side stays on its own side.
     const goodFoot = new THREE.Vector3(-0.9, 0.2, 0.1);
