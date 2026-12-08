@@ -13,21 +13,23 @@ import { terrainHeight } from "./terrain.js";
  * Behind and above the tail, pulled comfortably back with a low enough elevation that the trees,
  * horizon and blue skybox sit in view from the first frame.
  */
-export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2.8, el: 0.28, dist: 36 };
+export const START: Readonly<{ az: number; el: number; dist: number }> = { az: 2.8, el: 0.28, dist: 52 };
 export const MIN_DIST = 0.8;
-export const MAX_DIST = 72;   // furthest pinch-out: wide view of the clearing and surrounding saplings
+export const MAX_DIST = 96;   // furthest pinch-out: wide view of the clearing and surrounding saplings
 const MIN_EL = -0.75, MAX_EL = 1.45;
 /** The camera eye keeps this far clear of solid bark or rock. */
 export const BARK_MARGIN = 0.25;
 /** The arm steps inward in ARM_STEP increments down to ARM_START only when the camera eye sits in wood. */
 const ARM_START = 1, ARM_STEP = 0.2;
-/** Slow exponential wall-time rate (per second) for tracking the centipede's center. */
-export const FOLLOW_RATE = 1.8;
+/** Smooth exponential wall-time rate (per second) for tracking the centipede's center. */
+export const FOLLOW_RATE = 5.5;
+/** Maximum distance the camera target may lag behind the centipede so it never runs off-screen. */
+export const MAX_FOLLOW_LAG = 3.5;
 /** Wall-time rates (per second) for easing eye pull-in and release when clearing solid wood/rock. */
 export const PULL_IN_RATE = 10;
 export const REACH_EASE_RATE = 3;
 
-const _arm = new THREE.Vector3(), _probe = new THREE.Vector3();
+const _arm = new THREE.Vector3(), _probe = new THREE.Vector3(), _lag = new THREE.Vector3();
 
 /** What the camera keeps clear of: how far a point is from a tree's bark. */
 export interface Bark { barkClearance(p: THREE.Vector3): number }
@@ -124,7 +126,11 @@ export class OrbitCam {
    *   goal (THREE.Vector3): what to track slowly when following.
    */
   update(dt: number, goal: THREE.Vector3): void {
-    if (this.follow) this.target.lerp(goal, 1 - Math.exp(-FOLLOW_RATE * dt));
+    if (this.follow) {
+      this.target.lerp(goal, 1 - Math.exp(-FOLLOW_RATE * dt));
+      const lag = _lag.subVectors(this.target, goal).length();
+      if (lag > MAX_FOLLOW_LAG) this.target.copy(goal).addScaledVector(_lag, MAX_FOLLOW_LAG / lag);
+    }
     const distance = this.dist;
     this.arm(_arm);
     const clear = this.eyeClearDistance(distance);
