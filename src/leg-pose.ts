@@ -321,3 +321,56 @@ export function poseLegJudged(body: Body, i: number, hip: THREE.Vector3, foot: T
   verdict.inside = ankle.x === was.x && ankle.y === was.y && ankle.z === was.z ? _tested.inside : legInside(body, hip, pose.knee, ankle);
   return dist;
 }
+
+/** Maximum angle (rad) a drawn knee bend turns about hip-to-ankle in one frame when a smoother clear pose exists. */
+export const MAX_KNEE_STEP = 0.22;
+const _prev = new THREE.Vector3(), _want = new THREE.Vector3(), _cand = new THREE.Vector3(), _step = new THREE.Vector3();
+
+/**
+ * Pose leg i as poseLeg does, then keep the rendered knee's bend direction continuous with its prior
+ * frame (`prevBend`) about hip-to-ankle whenever an intermediate or held bend clears the ground.
+ * Updates `prevBend` in place to the unit bend direction drawn (board task f85fd63e).
+ *
+ * Args:
+ *   body, i, hip, foot, up, stand, pose: as poseLeg takes them.
+ *   prevBend (THREE.Vector3): prior frame's unit bend direction (zero on spawn/reset), updated in place.
+ *
+ * Returns:
+ *   number: what poseLeg returns.
+ */
+export function poseLegSmooth(
+  body: Body, i: number, hip: THREE.Vector3, foot: THREE.Vector3, up: THREE.Vector3, stand: THREE.Vector3,
+  prevBend: THREE.Vector3, pose: LegPose,
+): number {
+  const dist = poseLeg(body, i, hip, foot, up, stand, pose);
+  const { knee, ankle } = pose;
+  _d.subVectors(ankle, hip).normalize();
+  const along = _want.subVectors(knee, hip).dot(_d);
+  _want.addScaledVector(_d, -along);
+  const off = _want.length();
+  _want.divideScalar(off);
+  _prev.copy(prevBend).addScaledVector(_d, -prevBend.dot(_d));
+  const prevLen = _prev.length();
+  if (prevLen < 1e-5) {
+    prevBend.copy(_want);
+    return dist;
+  }
+  _prev.divideScalar(prevLen);
+  if (_prev.dot(_want) >= Math.cos(MAX_KNEE_STEP)) {
+    prevBend.copy(_want);
+    return dist;
+  }
+  const sign = _axis.crossVectors(_prev, _want).dot(_d) < 0 ? -1 : 1;
+  const tryBend = (dir: THREE.Vector3): boolean => {
+    _cand.copy(hip).addScaledVector(_d, along).addScaledVector(dir, off);
+    if (legInside(body, hip, _cand, ankle)) return false;
+    knee.copy(_cand);
+    prevBend.copy(dir);
+    return true;
+  };
+  if (tryBend(_step.copy(_prev).applyQuaternion(_turn.setFromAxisAngle(_d, sign * MAX_KNEE_STEP)))) return dist;
+  if (tryBend(_step.copy(_prev).applyQuaternion(_turn.setFromAxisAngle(_d, -sign * MAX_KNEE_STEP)))) return dist;
+  if (tryBend(_prev)) return dist;
+  prevBend.copy(_want);
+  return dist;
+}

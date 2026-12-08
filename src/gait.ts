@@ -18,6 +18,7 @@ import { fract, held, lerp, wrapHalf } from "./util.js";
 
 export const LAG = 1 / 6.5;              // phase lag per segment: about 6.5 segments per leg wave
 const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, so a stopped animal stands on all feet
+const RESWING_MIN_TIME = 3;              // a reswing with no foothold probes calmly instead of vibrating when stopped
 
 /** Stride length at speed v: long strides, as long legs allow. */
 export const stride = (v: number): number => (0.78 + 0.42 * clamp((v - 0.8) / 4, 0, 1)) * BUG_SCALE;
@@ -83,6 +84,7 @@ export interface Leg {
   readonly knee: THREE.Vector3;
   readonly hip: THREE.Vector3;
   readonly ankle: THREE.Vector3;
+  readonly bend: THREE.Vector3;
 }
 
 const _pose = newPose(), _aheadPose = newPose(), _aheadMat = new THREE.Matrix4(), _aheadQuat = new THREE.Quaternion();
@@ -112,6 +114,8 @@ export class Gait {
    * until touchdown (swing). Keyed by the swing itself, so a new swing is judged afresh.
    */
   private readonly aims = new WeakMap<Swinging, number>();
+  /** Swings created after a missed foothold, held calmly aloft until a standable spot appears. */
+  private readonly reswings = new WeakSet<Swinging>();
   /** Per-leg deferred swing arc state for intermediate sub-steps whose visual foot pose is unseen (fff7b690). */
   private readonly deferred: DeferredArc[] = [];
 
@@ -137,7 +141,7 @@ export class Gait {
       // set down in the first step cycle, p cycles ago
       const step: Planted = { kind: "planted", cycle: 0 };
       const leg = { i, side, p, step, foot: new THREE.Vector3(), contact: newContact(), lift: new THREE.Vector3(),
-        knee: new THREE.Vector3(), hip: new THREE.Vector3(), ankle: new THREE.Vector3() };
+        knee: new THREE.Vector3(), hip: new THREE.Vector3(), ankle: new THREE.Vector3(), bend: new THREE.Vector3() };
       if (this.landingShift(leg, -p, S, D, leg.foot, leg.contact) === null) {
         throw new Error(`NO_FOOTHOLD_AT_START: leg ${i} on side ${side} has nowhere within reach to stand clear of the ground`);
       }
@@ -476,7 +480,7 @@ export class Gait {
       const ideal = phi - leg.i * LAG + (leg.side < 0 ? 0.5 : 0);
       // advance with the gait clock, nudged back into the wave but never brought to a halt
       let dp = dPhi * (1 + clamp(0.9 * wrapHalf(ideal - leg.p), -0.45, 0.45));
-      if (leg.step.kind === "swinging") dp = Math.max(dp, (dt * (1 - D)) / MIN_SWING_TIME);
+      if (leg.step.kind === "swinging") dp = Math.max(dp, (dt * (1 - D)) / (this.reswings.has(leg.step) && !this.aims.has(leg.step) ? RESWING_MIN_TIME : MIN_SWING_TIME));
       leg.p += dp;
       if (leg.step.kind === "planted") this.maybeLift(leg, leg.step, D, stats);
       if (leg.step.kind === "swinging") this.swing(leg, k, leg.step, S, D, swingH, stats, deferArc);
@@ -531,6 +535,7 @@ export class Gait {
         stats.missedFootholds++;
         leg.lift.copy(leg.foot);
         sw = { kind: "swinging", start: leg.p, end: leg.p + RESWING * (1 - D) };
+        this.reswings.add(sw);
         leg.step = sw;
       } else if (found !== null) this.aims.set(sw, found);
     } else this.spotAt(leg, remaining, S, D, aim, _target, leg.contact);
@@ -547,41 +552,42 @@ export class Gait {
   /** Place a swinging foot along its clearance arc toward `target` and keep the posed leg out of solids. */
   private placeSwingArc(leg: Leg, sw: Swinging, target: THREE.Vector3, swingH: number): void {
     const up = this.body.stance(leg.i), seg = this.body.seg(leg.i), reach = legReach(leg.i);
-    // a swing starts at its leg's phase, which only grows, and its end has not been reached: in [0, 1)
     const t = (leg.p - sw.start) / (sw.end - sw.start);
     const clear = this.stepClearance(leg, target, up);
-    leg.foot.lerpVectors(leg.lift, target, swingAlong(t));
+    const holding = this.reswings.has(sw) && !this.aims.has(sw);
+    leg.foot.lerpVectors(leg.lift, target, holding ? 0.15 * t : swingAlong(t));
     this.body.offRocks(leg.foot, seg);
     const arc = clear > 0.01 ? Math.pow(Math.sin(Math.PI * t), 0.5) : swingUp(t);
-    const rise = (swingH * legScale(leg.i) + clear) * arc;
-    // lifted along the leg's up, from no lower than standing on the surface
+    const rise = holding ? swingH * legScale(leg.i) * 0.75 + clear : (swingH * legScale(leg.i) + clear) * arc;
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT) + rise);
-    // the reach is judged at the lifted height: the foot held out from the hip no nearer than folds the
-    // leg tighter than a landing may (keepUnfolded), then within its reach along the ground, then kept
-    // off whatever either moved it over, and last within its reach however high that holds it
-    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, target, footUp(leg.contact, up, _stand), FOLD_LAND);
+    const stand = footUp(leg.contact, up, _stand);
+    keepUnfolded(leg.i, hipOf(this.body, leg.i, leg.side, _swingHip), leg.foot, target, stand, FOLD_LAND);
     this.pullIn(leg, leg.foot, 1);
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
     this.keepReachable(leg, _swingHip, up, leg.foot);
-    if (up.y < 1 || this.body.nearRocks.length > 0 || isClimbSurface(leg.contact.kind) || this.body.woodAbout(_swingHip, reach)) {
-      const stand = footUp(leg.contact, up, _stand);
+    let cramped = across(_swingHip, leg.foot, stand, _across).length() < ankleInboard(leg.i);
+    if (cramped || up.y < 1 || this.body.nearRocks.length > 0 || isClimbSurface(leg.contact.kind) || this.body.woodAbout(_swingHip, reach)) {
       _preLift.copy(leg.foot);
       for (let tries = 0; tries < 8; tries++) {
         poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial, _verdict);
-        if (!_verdict.inside) break;
+        cramped = across(_swingHip, leg.foot, stand, _across).length() < ankleInboard(leg.i);
+        if (!_verdict.inside && !cramped) break;
         leg.foot.addScaledVector(up, 0.08 * BUG_SCALE);
         this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
         this.keepReachable(leg, _swingHip, up, leg.foot);
       }
-      if (_verdict.inside) {
+      if (_verdict.inside || cramped) {
         leg.contact.kind = SurfaceKind.Soil;
         leg.foot.copy(_preLift);
+        keepUnfolded(leg.i, _swingHip, leg.foot, target, up, FOLD_LAND);
+        this.body.offRocks(leg.foot, seg);
         this.keepReachable(leg, _swingHip, up, leg.foot);
         for (let pull = 0; pull < 6; pull++) {
           poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, up, _trial, _verdict);
           if (!_verdict.inside) break;
           leg.foot.lerp(_swingHip, 0.35);
+          keepUnfolded(leg.i, _swingHip, leg.foot, target, up, FOLD_LAND);
           this.body.offRocks(leg.foot, seg);
           this.pullIn(leg, leg.foot, 1);
           this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);

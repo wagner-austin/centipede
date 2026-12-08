@@ -9,7 +9,7 @@ import {
   BODY, BUG_SCALE, LEG, SEGMENTS, TARSUS_BONES, legScale, plateHalfLength, plateWidth, segS, segWidth,
 } from "./dimensions.js";
 import type { Leg } from "./gait.js";
-import { footUp, hipOf, legReach, poseLeg } from "./leg-pose.js";
+import { footUp, hipOf, legReach, poseLegSmooth } from "./leg-pose.js";
 import { CORE_NEIGHBOURS, CORE_RADIAL, CORE_RINGS, CORE_RING_ALONG, CORE_RING_S, type Model } from "./model.js";
 import type { BugStats } from "./stats.js";
 import { newPose, poseMatrix } from "./trail.js";
@@ -116,6 +116,12 @@ export function writeCoreNormals(
   normal.needsUpdate = true;
 }
 
+/** Keep `to` within `max` of `from`, curling along `to - from` without stretching into a spike. */
+function clampSpan(from: THREE.Vector3, to: THREE.Vector3, max: number): void {
+  const len = _v.subVectors(to, from).length();
+  if (len > max) to.copy(from).addScaledVector(_v, max / len);
+}
+
 /**
  * Pose every leg's coxa, femur, tibia, tarsus and joints by two-bone IK onto its foot (leg-pose.ts).
  *
@@ -131,8 +137,8 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     const i = leg.i, ls = legScale(i), foot = leg.foot;
     _a.set(leg.side * segWidth(i) * 0.42, BODY.coxaY, 0).applyMatrix4(body.segMat(i));
     hipOf(body, i, leg.side, leg.hip);
-    const up = body.stance(i);
-    const dist = poseLeg(body, i, leg.hip, foot, up, footUp(leg.contact, up, _stand), { knee: leg.knee, ankle: leg.ankle, out: _out, tipEnd: _tipEnd });
+    const up = body.stance(i), stand = footUp(leg.contact, up, _stand);
+    const dist = poseLegSmooth(body, i, leg.hip, foot, up, stand, leg.bend, { knee: leg.knee, ankle: leg.ankle, out: _out, tipEnd: _tipEnd });
     const reach = legReach(i), ankle = leg.ankle;
     stats.maxStretch = Math.max(stats.maxStretch, dist / reach);
     stats.legFrames++;
@@ -142,16 +148,17 @@ export function writeLegs(model: Model, body: Body, legs: readonly Leg[], stats:
     setBone(femur, idx, leg.hip, leg.knee, 0.0115 * BUG_SCALE * ls);
     setBone(tibia, idx, leg.knee, ankle, 0.0095 * BUG_SCALE * ls);
     // the long, whip-like tarsus: bowed out from the ankle down to its foothold, then lying on along
-    // the ground beyond it with the tip curling up
-    const tip = LEG.tip * ls;
+    // the surface beyond it with the tip curling up, capped to physical tip length beside obstacles
+    const tip = LEG.tip * ls, tipMax = tip * 0.85;
     t0.copy(ankle);
     t1.lerpVectors(ankle, _tipEnd, 0.5).addScaledVector(_out, 0.05 * BUG_SCALE * ls);
     t2.copy(_tipEnd);
     t3.copy(foot).addScaledVector(_out, tip * 0.55);
-    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(up, 0.03 * BUG_SCALE * ls);
-    // the tip held out of the surface along the leg's up, measured as the foot is set (Body.liftOver)
-    t3.addScaledVector(up, body.liftOver(t3, up, legReach(i), 0.008 * BUG_SCALE));
-    t4.addScaledVector(up, body.liftOver(t4, up, legReach(i), 0.028 * BUG_SCALE));
+    t4.copy(foot).addScaledVector(_out, tip).addScaledVector(stand, 0.03 * BUG_SCALE * ls);
+    t3.addScaledVector(stand, body.liftOver(t3, stand, reach, 0.008 * BUG_SCALE));
+    clampSpan(foot, t3, tipMax);
+    t4.addScaledVector(stand, body.liftOver(t4, stand, reach, 0.028 * BUG_SCALE));
+    clampSpan(t3, t4, tipMax);
     // ankle, then each of the three corners cut by a point on the bone into it and one on the bone out
     // of it, then the tip: every drawn point lies on the joints' own line, so none dips under it
     whip(0).copy(t0);
