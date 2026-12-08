@@ -1,4 +1,4 @@
-.PHONY: hooks lint types lint-rules test mutation check _check-unbudgeted build lift-refresh trees-import
+.PHONY: hooks lint types lint-rules test mutation check probe probe-fleet _check-unbudgeted build lift-refresh trees-import
 
 # Coverage reuse is supplied only by the browser recipe, never by the caller's environment.
 unexport CENTIPEDE_NODE_COVERAGE
@@ -60,6 +60,15 @@ mutation:
 check:
 	python3 $(MCPS)/packages/maketools/scripts/run.py check-budget
 	@echo "=== ALL CHECKS PASSED ==="
+
+# Diagnostic quick-probe targets (MCPs board task fbda6232): `make probe TESTS=<filter>`
+# compiles TypeScript and runs only the targeted Vitest files without coverage or lint;
+# `make probe-fleet TESTS=<filter>` stages and submits to the dedicated probe lane.
+probe:
+	python3 $(MCPS)/packages/maketools/scripts/run.py probe
+
+probe-fleet:
+	python3 $(MCPS)/packages/maketools/scripts/run.py probe-fleet
 
 # Install the tracked hooks directory so every clone enforces the main-only push gate (MCPs board task a9bfa92f).
 hooks:
