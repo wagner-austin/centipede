@@ -239,8 +239,8 @@ export class Steering {
       this.timer -= dt;
       if (this.timer <= 0) {
         if (this.state === Pace.Walk) {
-          this.state = this.rng() < 0.6 ? Pace.Pause : Pace.Dash;
-          this.timer = this.state === Pace.Pause ? 1.2 + this.rng() * 2.2 : 0.9 + this.rng() * 1.2;
+          this.state = this.rng() < 0.7 ? Pace.Pause : Pace.Dash;
+          this.timer = this.state === Pace.Pause ? 8 + this.rng() * 12 : 0.9 + this.rng() * 1.2;
         } else {
           this.state = Pace.Walk;
           this.timer = 5 + this.rng() * 9;

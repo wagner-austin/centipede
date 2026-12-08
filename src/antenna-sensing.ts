@@ -2,11 +2,21 @@
 import * as THREE from "three";
 import type { Body } from "./body.js";
 import { newBarkHit } from "./bark-nearest.js";
+import { BUG_SCALE, segWidth } from "./dimensions.js";
 import { FEELER_RATE, type Exploration, type FeelerFrame, type Feelers } from "./feeler-motion.js";
 import { antennaLength, antennaRadius, antennaSockets, CLEAR_MARGIN } from "./feelers.js";
+import { clamp } from "./overlay/CursorState.js";
 import { rockClears } from "./rocks.js";
 import { isClimbSurface, newCastHit } from "./surface.js";
 import { held, smoothstep } from "./util.js";
+
+/** Calm stationary seconds before the first subtle antenna grooming bout begins. */
+export const GROOM_DELAY = 1.8;
+/** Duration of one slow grooming pass along the front legs, in game seconds. */
+export const GROOM_DURATION = 2.2;
+/** Calm rest gap between alternating grooming bouts, in game seconds. */
+export const GROOM_GAP = 3.2;
+const GROOM_PERIOD = GROOM_DURATION + GROOM_GAP;
 
 /** What a tip physically met, at the stepped endpoint the renderer also draws. */
 export interface AntennaContact {
@@ -21,6 +31,7 @@ export enum ProbeKind {
   Bark = "bark",
   Rock = "rock",
   Butterfly = "butterfly",
+  Groom = "groom",
 }
 
 export class AntennalSensing {
@@ -38,6 +49,7 @@ export class AntennalSensing {
   private barkTurn = 0;
   private moving = false;
   private stopped = 3;
+  private restTime = 0;
   private phase = 0;
   private butterflies: readonly THREE.Vector3[] = [];
   private readonly ray = new THREE.Ray();
@@ -76,9 +88,17 @@ export class AntennalSensing {
     if (this.moving && !moving) this.stopped = 0;
     this.moving = moving;
     this.stopped += dt;
+    this.restTime = moving ? 0 : this.restTime + dt;
     this.search = moving ? 0 : 1 - smoothstep(0, 3, this.stopped);
     this.phase += dt * 2.4 * FEELER_RATE;
     const walking = smoothstep(0.2, 0.6, f.v);
+    const groomElapsed = this.restTime - GROOM_DELAY;
+    const groomCycle = groomElapsed >= 0 ? Math.floor(groomElapsed / GROOM_PERIOD) : -1;
+    const groomOffset = groomCycle >= 0 ? groomElapsed - groomCycle * GROOM_PERIOD : -1;
+    const groomActive = groomCycle >= 0 && groomOffset < GROOM_DURATION;
+    const groomSide = groomActive ? groomCycle % 2 : -1;
+    const groomPhase = groomActive ? groomOffset / GROOM_DURATION : 0;
+    const groomEnvelope = groomActive ? Math.sin(Math.PI * groomPhase) : 0;
     antennaSockets(headMat, feelers, (chain, side, socket) => {
       const sign = side * 2 - 1;
       const touchingObstacle = held(this.contacts[side], side, this.contacts.length) !== null;
@@ -91,19 +111,23 @@ export class AntennalSensing {
       const { inner: innerReach, outer: freeReach } = held(spans[1], 1, spans.length);
       this.point.copy(socket);
       this.end.copy(socket).addScaledVector(held(chain.targets[0], 0, chain.targets.length), antennaLength(0));
-      const found = this.probe(body, f, side, sign, reach, freeReach, innerReach, tapWave > 0);
+      let found = this.probe(body, f, side, sign, reach, freeReach, innerReach, tapWave > 0);
+      if (found === 0 && side === groomSide) found = this.groom(body, side, sign, groomPhase, freeReach);
       this.probeDistances[side] = found;
+      const grooming = held(this.probeKinds[side], side, this.probeKinds.length) === ProbeKind.Groom;
       const goal = held(this.goals[side], side, this.goals.length);
       goal.socket.copy(this.point);
       const prevWeight = held(this.reachWeights[side], side, this.reachWeights.length);
       const saved = held(this.targets[side], side, this.targets.length);
       if (found > 0) {
-        const nextWeight = Math.min(1, prevWeight + dt * 1.8);
+        const targetWeight = grooming ? 0.72 * groomEnvelope : 1;
+        const step = dt * (grooming ? 0.55 : 1.8);
+        const nextWeight = prevWeight + clamp(targetWeight - prevWeight, -step, step);
         if (!held(this.hasTarget[side], side, this.hasTarget.length)) {
           saved.copy(this.target);
           this.hasTarget[side] = true;
         } else {
-          saved.lerp(this.target, Math.min(1, dt * 8));
+          saved.lerp(this.target, Math.min(1, dt * (grooming ? 4 : 8)));
         }
         this.clampReach(saved, freeReach);
         this.reachWeights[side] = nextWeight;
@@ -186,6 +210,24 @@ export class AntennalSensing {
     }
     this.probeKinds[sideIndex] = kind;
     return kind !== ProbeKind.None ? distance : 0;
+  }
+
+  /** Subtle self-grooming target sweeping slowly across the front legs on this side while calmly resting. */
+  private groom(body: Body, sideIndex: number, side: number, phase: number, freeReach: number): number {
+    const along = 0.5 - 0.5 * Math.cos(Math.PI * 2 * phase);
+    const a = body.seg(1), b = body.seg(2);
+    const out = side * (segWidth(1) + 0.52 * BUG_SCALE);
+    const lift = 0.16 * BUG_SCALE;
+    this.candidate.set(
+      a.x + (b.x - a.x) * along + a.right.x * out + a.up.x * lift,
+      a.y + (b.y - a.y) * along + a.right.y * out + a.up.y * lift,
+      a.z + (b.z - a.z) * along + a.right.z * out + a.up.z * lift,
+    );
+    if (body.ground.inside(this.candidate, 0)) return 0;
+    this.target.copy(this.candidate);
+    this.clampReach(this.target, freeReach);
+    this.probeKinds[sideIndex] = ProbeKind.Groom;
+    return this.target.distanceTo(this.point);
   }
 
   /** Keep a smoothed or fading goal within reach; the canonical 39 free antenna links have inner radius zero. */
