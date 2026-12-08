@@ -620,6 +620,26 @@ Per live operator feedback and phone telemetry (`portal_telemetry` rows `27449` 
 - **Same-side twig self-avoidance (`src/steering.ts`):** Filtered out trailing body segments wrapped
   around the far side of a thin twig (`alongN < 0` / `q.y < 0`) in `playerTurn` and `offBodyOnBark`.
 
+### Revision 14: body-relative forward, left/right, and slow reverse controls (`308ab878`)
+
+Per live operator feedback on 2026-12-08 ("joystick up is forward, left is left, right is right, and down is backwards slowly"):
+- **Body-relative drive mapping (`src/input.ts`, `src/game.ts`, `src/camera.ts`):** Replaced
+  camera-relative `cameraWish`/`wishAlong` with `bodyDrive(push)` (`REVERSE_CONE = 0.35`, ~20°
+  downward tolerance so pure left/right thumb pushes never flicker into reverse) outputting signed
+  `throttle` and body-relative `steer` (`+1` left, `-1` right), independent of camera orbit azimuth.
+- **Body-relative steering & slow reverse (`src/steering.ts`):** Added `STEER_RATE = 1.6` rad/s,
+  `REVERSE_SPEED = 1.45` (~38% of forward walk), `REVERSE_TURN_RATE = 0.8` rad/s, signed speed
+  easing with smooth zero-crossing (`Steering.dir: 1 | -1`), `reverseTurnRate()`, and
+  `constrainTail()` (keeping floor reverse tail extensions clear of boulders and the front body
+  segments). Removed floor `avoidWall` from `playerTurn` so holding straight forward climbs trunks
+  cleanly while the autopilot still steers around walls.
+- **Physical trail retreat & reverse gait (`src/trail.ts`, `src/gait.ts`, `src/centipede.ts`):**
+  Added `Trail.retreat(dist, turn, constrainTail)` which trims stale history past `TAIL_MARGIN = 2.4`
+  behind the last segment, extends the tail along the surface with steering/obstacle checks, and walks
+  the head backward along the existing trail across soil, boulders, vertical trunks, and branches.
+  Updated `Gait` (`spotAt` and `hipAhead`) to accept `dir: 1 | -1` so feet reach behind neutral and
+  pull backward cleanly during slow reverse without sliding, knotting, or leg clips.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
