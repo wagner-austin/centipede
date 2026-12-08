@@ -5,7 +5,7 @@ import { ProbeKind } from "../../src/antenna-sensing.js";
 import { ANTENNA_ARTICLES } from "../../src/dimensions.js";
 import { antennaLength, antennaRadius } from "../../src/feelers.js";
 import { ROUTES } from "../../src/routes.js";
-import { WALL_CLEARANCE } from "../../src/steering.js";
+import { WALL_CLEARANCE, Pace } from "../../src/steering.js";
 import { SurfaceKind, type CastHit } from "../../src/surface.js";
 import { newWallHit } from "../../src/tree-shape.js";
 import { SOIL_LOW } from "../terrain-hand.js";
@@ -139,4 +139,27 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
   expect(climbedFrames).toBeGreaterThan(40);
   expect(barkProbes).toBeGreaterThan(10);
   expect(barkTouches).toBeGreaterThan(5);
+});
+
+test("idle autopilot enters calm standing-still rests and subtly grooms its front legs while keeping antennae clear", () => {
+  const g = makeGame(), mesh = sceneObject(g, "antennae", THREE.InstancedMesh);
+  // Let the autopilot take over and run for 20 wall seconds (80 own seconds) so it enters calm rests.
+  g.idle = 5;
+  let pausedFrames = 0, groomFrames = 0, worstDip = 0;
+  for (let k = 0; k < 1200; k++) {
+    g.tick(DT);
+    if (g.bug.steer.state === Pace.Pause && g.bug.steer.v < 0.05) pausedFrames++;
+    if (g.bug.sensing.probeKinds.includes(ProbeKind.Groom)) {
+      groomFrames++;
+      for (let i = 0; i < 2 * ANTENNA_ARTICLES; i++) {
+        const a = drawn(mesh, i), r = antennaRadius(i % ANTENNA_ARTICLES);
+        const floor = g.world.ground.surface(a.end.x, a.end.z);
+        worstDip = Math.max(worstDip, floor + r - a.end.y);
+      }
+    }
+  }
+  // At least 1.5 real seconds spent standing still, with subtle antenna grooming and zero ground dips.
+  expect(pausedFrames).toBeGreaterThan(90);
+  expect(groomFrames).toBeGreaterThan(20);
+  expect(worstDip).toBe(0);
 });
