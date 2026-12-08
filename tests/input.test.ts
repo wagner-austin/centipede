@@ -1,7 +1,9 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HeldKeys } from "../src/client/held-keys.js";
 import { AnalogJoystick } from "../src/overlay/AnalogJoystick.js";
-import { REVERSE_CONE, bodyDrive, screenPush } from "../src/input.js";
+import { cameraWish, screenPush, type PushCamera } from "../src/input.js";
+import { wishAlong } from "../src/steering.js";
 
 describe("movement", () => {
   it("samples a quick tap once and a held key continuously without replaying a released press", () => {
@@ -16,7 +18,6 @@ describe("movement", () => {
     held.up("w");
     expect(held.heldOrTapped("W")).toBe(false);
   });
-
   it("treats alternative keys as one direction, so opposing directions cancel", () => {
     const held = new HeldKeys();
     for (const key of ["w", "ArrowUp", "s"]) held.down(key);
@@ -67,34 +68,65 @@ describe("movement", () => {
     held.down("w"); held.down("d");
     expect(screenPush(stick, held)).toEqual({ x: 1, y: -1, mag: 1 });
     held.releaseAll(); stick.release();
-    expect(bodyDrive(null)).toBeNull();
-    expect(bodyDrive({ x: 0, y: 0, mag: 0.5 })).toBeNull();
+    expect(cameraWish(null, orbit(1))).toBeNull();
   });
 
-  it("maps up to forward, left/right to body-relative turn, and down past REVERSE_CONE to slow reverse", () => {
-    const up = bodyDrive({ x: 0, y: -1, mag: 1 });
-    expect(up).toStrictEqual({ x: 0, y: -1, mag: 1, throttle: 1, steer: -0 });
+  it("hands the steering the push and the camera's level azimuth frame", () => {
+    const camera = orbit(0.7), wish = cameraWish({ x: 0.25, y: -0.5, mag: 0.6 }, camera);
+    if (wish === null) throw new Error("TEST_WISH_MISSING");
+    expect(wish).toStrictEqual({
+      x: 0.25, y: -0.5, mag: 0.6,
+      up: { x: Math.sin(0.7), y: 0, z: Math.cos(0.7) },
+      ahead: { x: 0, y: 1, z: 0 },
+    });
+  });
 
-    const left = bodyDrive({ x: -1, y: 0, mag: 0.8 });
-    expect(left).toStrictEqual({ x: -1, y: 0, mag: 0.8, throttle: 0.8, steer: 1 });
+  it("on the floor, rotates screen directions with the camera without changing their magnitude", () => {
+    // Independent reference: add the camera yaw to the screen vector's polar angle.
+    const n = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3();
+    for (let yaw = -6; yaw <= 6; yaw += 0.5) {
+      for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1]]) {
+        if (x === undefined || y === undefined) throw new Error("TEST_VECTOR_MISSING");
+        const wish = cameraWish({ x, y, mag: 0.4 }, orbit(yaw));
+        if (wish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(wish, n, along);
+        const angle = Math.atan2(x, y) + yaw;
+        expect(Math.abs(along.y)).toBeLessThan(1e-12);
+        expect(along.x).toBeCloseTo(Math.sin(angle), 12);
+        expect(along.z).toBeCloseTo(Math.cos(angle), 12);
+        expect(wish.mag).toBe(0.4);
+      }
+    }
+  });
 
-    const right = bodyDrive({ x: 1, y: 0, mag: 0.8 });
-    expect(right).toStrictEqual({ x: 1, y: 0, mag: 0.8, throttle: 0.8, steer: -1 });
-
-    // Slight downward thumb drift within REVERSE_CONE stays forward while turning right.
-    const driftRight = bodyDrive({ x: 0.95, y: 0.2, mag: 0.97 });
-    if (driftRight === null) throw new Error("TEST_DRIVE_MISSING");
-    expect(0.2 / Math.hypot(0.95, 0.2)).toBeLessThan(REVERSE_CONE);
-    expect(driftRight.throttle).toBe(0.97);
-    expect(driftRight.steer).toBeLessThan(-0.9);
-
-    // Pulling straight down or down-right past REVERSE_CONE engages negative reverse throttle.
-    const down = bodyDrive({ x: 0, y: 1, mag: 0.6 });
-    expect(down).toStrictEqual({ x: 0, y: 1, mag: 0.6, throttle: -0.6, steer: -0 });
-
-    const downRight = bodyDrive({ x: 1, y: 1, mag: 1 });
-    if (downRight === null) throw new Error("TEST_DRIVE_MISSING");
-    expect(downRight.throttle).toBe(-1);
-    expect(downRight.steer).toBeCloseTo(-Math.SQRT1_2, 12);
+  it("on a vertical trunk, holding W points straight up regardless of camera-to-trunk azimuth offset", () => {
+    const along = new THREE.Vector3();
+    for (const camAz of [-2, 0, 1.1, 2.7]) {
+      for (const offsetDeg of [-120, -75, -60, -30, -15, 0, 15, 30, 60, 75, 120]) {
+        const trunkAz = camAz + (offsetDeg * Math.PI) / 180;
+        const n = new THREE.Vector3(Math.sin(trunkAz), 0, Math.cos(trunkAz));
+        const upWish = cameraWish({ x: 0, y: -1, mag: 1 }, orbit(camAz));
+        if (upWish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(upWish, n, along);
+        expect(along.x).toBeCloseTo(0, 12);
+        expect(along.y).toBeCloseTo(1, 12);
+        expect(along.z).toBeCloseTo(0, 12);
+        const rightWish = cameraWish({ x: 1, y: 0, mag: 1 }, orbit(camAz));
+        if (rightWish === null) throw new Error("TEST_WISH_MISSING");
+        wishAlong(rightWish, n, along);
+        expect(along.y).toBeCloseTo(0, 12);
+        expect(along.x).toBeCloseTo(Math.cos(trunkAz), 12);
+        expect(along.z).toBeCloseTo(-Math.sin(trunkAz), 12);
+      }
+    }
   });
 });
+
+/**
+ * A level orbit camera at yaw az: its ground-projected look direction ahead().
+ */
+function orbit(az: number): PushCamera {
+  return {
+    ahead: out => out.set(-Math.sin(az), 0, -Math.cos(az)),
+  };
+}

@@ -11,7 +11,7 @@ import { BASE_SPEED, CLEARANCE, Steering } from "../src/steering.js";
 import type { Point3 } from "../src/trail.js";
 import { angleDiff, makeNoise3 } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
-import { steerDrive } from "./drive-fixtures.js";
+import { headingDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 const DT = 1 / 60;
@@ -51,15 +51,15 @@ function turned(s: Scene, θ: number, dx: number, dz: number): Scene {
 
 describe("steering wherever it happens", () => {
   const next = seededRandom(17);
-  const cases = Array.from({ length: 150 }, () => ({ s: scene(next), θ: next() * 2 * Math.PI, dx: (next() - 0.5) * 40, dz: (next() - 0.5) * 40, steer: next() * 2 - 1 }));
+  const cases = Array.from({ length: 150 }, () => ({ s: scene(next), θ: next() * 2 * Math.PI, dx: (next() - 0.5) * 40, dz: (next() - 0.5) * 40, wish: (next() - 0.5) * 2 * Math.PI }));
 
   test("the same scene turned and moved anywhere asks the same turn, of the autopilot and of the player", () => {
     let followed = 0;
-    for (const { s, θ, dx, dz, steer } of cases) {
+    for (const { s, θ, dx, dz, wish } of cases) {
       const o = turned(s, θ, dx, dz);
       for (const auto of [true, false]) {
         const a = new Steering(s.rocks, OPEN, seededRandom(99)), b = new Steering(o.rocks, OPEN, seededRandom(99));
-        for (const st of [a, b]) { st.v = 2.5; st.auto = auto; st.drive = steerDrive(steer, 1); }
+        for (const [st, w] of [[a, wish], [b, wish + θ]] as const) { st.v = 2.5; st.auto = auto; st.drive = headingDrive(w, 1); }
         const want = a.turnRate(s.head.x, s.head.z, s.heading, 0.7, s.body);
         expect(b.turnRate(o.head.x, o.head.z, o.heading, 0.7, o.body)).toBeCloseTo(want, 9);
         expect(b.hugging).toBe(a.hugging);

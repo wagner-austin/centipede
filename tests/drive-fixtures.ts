@@ -1,14 +1,11 @@
 /**
- * Body-relative driving fixtures for steering unit tests: a signed throttle (`> 0` forward,
- * `< 0` reverse) and body-relative steer (`+1` left, `-1` right) with matching raw stick fields.
+ * A player's wish for a world heading on the floor, as the steering cases ask for one: the stick
+ * pushed straight up the screen, at `mag`, under a camera whose frame is the world's, up +y, looking
+ * along the heading. Steering's wishAlong runs that push ahead, along the heading itself, so the
+ * wish turns the head toward `heading` (tests/input.test.ts holds the camera's own wishes).
  */
 import type { Drive } from "../src/steering.js";
 
-/** A body-relative drive with steer in [-1, 1] (+left, -right) and throttle in [-1, 1]. */
-export const steerDrive = (steer: number, throttle = 1): Drive => ({
-  x: -steer,
-  y: throttle < 0 ? 1 : -1,
-  mag: Math.abs(throttle),
-  throttle,
-  steer,
-});
+/** The wish to head `heading` (radians, 0 along +z, pi / 2 along +x) at `mag` (0..1). */
+export const headingDrive = (heading: number, mag: number): Drive =>
+  ({ x: 0, y: -1, mag, up: { x: 0, y: 1, z: 0 }, ahead: { x: Math.sin(heading), y: 0, z: Math.cos(heading) } });
