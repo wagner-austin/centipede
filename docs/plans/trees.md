@@ -654,6 +654,12 @@ Per live operator feedback on 2026-12-08 ("should have standing still as part of
   front legs beside `body.seg(1..2)` while staying clear of solid ground/bark and preserving all
   idle feeler speed and clearance bounds.
 
+### Revision 16: restore camera-relative directional joystick controls (`afd345aa`)
+
+Per live operator playtest feedback on 2026-12-08 ("also the controls suck sorry we need to go back to how the joystick was before"):
+- **Reverted Revision 14 body-relative steering and slow reverse:** Restored `cameraWish` camera-relative directional steering across `src/input.ts`, `src/camera.ts`, `src/steering.ts`, `src/trail.ts`, `src/gait.ts`, `src/centipede.ts`, and `src/game.ts`, along with the camera-relative steering, input, climb, and browser test suites.
+- **Preserved Revisions 13 & 15:** Kept all Revision 13 top-of-tree stability and leg-clip fixes, Revision 15 calm standing-still idle rests (`Pace.Pause` 8–20 own s, 0.7 share) and subtle single-antenna front-leg grooming (`ProbeKind.Groom`), no-bail Vitest, and the diagnostic `probe` / `probe-fleet` targets.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
