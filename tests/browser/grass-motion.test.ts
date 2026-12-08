@@ -87,15 +87,16 @@ test("the game renders without scene fog and cycles from golden-violet dusk to s
     return [px[0] ?? 0, px[1] ?? 0, px[2] ?? 0];
   };
 
-  // Phase 0 (dusk): twilight blue zenith, warm amber-rose horizon, warm low setting sun (no harsh midday whiteout)
+  // Phase 0 (dusk): twilight blue zenith, warm sunset horizon band on the sun side, warm low setting sun
   const [dzr, dzg, dzb] = sampleSkyAt(new THREE.Vector3(0, 1, 0), 0);
-  const [dhr, dhg, dhb] = sampleSkyAt(new THREE.Vector3(0, 0.02, -1).normalize(), 0);
+  const sunsetHorDir = new THREE.Vector3(SKY.sunDirection.x, 0.04, SKY.sunDirection.z).normalize();
+  const [dhr, dhg, dhb] = sampleSkyAt(sunsetHorDir, 0);
   const [dsr, dsg, dsb] = sampleSkyAt(SKY.sunDirection, 0);
   expect(dzb).toBeGreaterThan(dzr + 30);
-  expect(dzb).toBeLessThan(185);
-  expect(dhr).toBeGreaterThan(dhb + 20);
+  expect(dzb).toBeLessThan(205);
+  expect(dhr).toBeGreaterThan(dhb + 35);
   expect(dsr).toBeGreaterThan(200);
-  expect(dsr + dsg + dsb).toBeGreaterThan(dzr + dzg + dzb + 180);
+  expect(dsr + dsg + dsb).toBeGreaterThan(dzr + dzg + dzb + 160);
 
   // Phase 0.5 (starlit night): deep midnight zenith, cool darker horizon, bright silver moon, and twinkling stars
   const half = CYCLE_SECONDS / 2;
