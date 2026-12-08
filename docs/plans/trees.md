@@ -681,6 +681,12 @@ Per live phone telemetry (`portal_telemetry` rows `27720`, `27722`, `27724`) on 
 - **Zero-allocation `Centipede.pressers()` (`src/centipede.ts`):** Writes segment, leg, and antenna pressers directly into the reusable `Vector4` uniform array instead of allocating ~50 temporary arrays per frame.
 - **1-per-frame GPU bark texture pre-upload (`src/tree-bark.ts`, `src/world.ts`):** Queues decoded bark textures and calls `renderer.initTexture` for at most one texture per rendered frame in `world.place()`, pre-warming off-screen tree species' 2K maps so approaching a new tree mid-run never stalls `render()`.
 
+### Revision 20: continuous dusk-to-night starlit cycle and selective HDR centipede glow (`f8009f86`)
+
+Per operator ruling on 2026-12-08 ("dusk as day, not bright day, and then night", plus `slime`-inspired emissive glow highlights on the centipede's body and legs):
+- **Dusk-to-night starlit cycle (`src/sky-cycle.ts`, `src/world.ts`):** Cycles smoothly over `CYCLE_SECONDS = 180` s from golden-violet dusk (warm low sunset horizon, twilight blue zenith, warm key light, no harsh midday) into starlit moonlit night (deep navy zenith, rising silver moon disc + halo, two-layer procedural twinkling starfield, cool readable moonlight) and back to dusk, updating directional light, hemisphere fill, background, and sky-dome uniforms in place with zero per-frame allocations.
+- **Selective HDR bloom and bioluminescent highlights (`src/frame-pipeline.ts`, `src/model.ts`, `src/centipede.ts`, `src/game.ts`):** Routes `Game.render()` through `EffectComposer` (r160 `HalfFloatType` MSAA targets) + `UnrealBloomPass` (`threshold = 1.0`, `radius = 0.45`, `strength` ramping `0.22 -> 0.44`) + `OutputPass` (explicitly disposing `bloom.materialHighPassFilter` on teardown). Paints selective cyan-teal emissive masks over the tergites' cream bars, head spots, and femur/tibia rings plus glowing joints and warm amber tarsus/antenna/ultimate tips so the slate-blue cuticle stays authentic while markings softly gleam at dusk and bloom cleanly above 1.0 under starlight.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
