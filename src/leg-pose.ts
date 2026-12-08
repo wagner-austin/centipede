@@ -124,7 +124,7 @@ export interface LegPose {
 }
 
 const _lv = new THREE.Vector3(), _d = new THREE.Vector3(), _pole = new THREE.Vector3(), _bend = new THREE.Vector3();
-const _turn = new THREE.Quaternion();
+const _turn = new THREE.Quaternion(), _sf = new THREE.Vector3(), _sideOut = new THREE.Vector3(), _sideRef = new THREE.Vector3();
 
 /**
  * Where leg (i, side)'s hip is, on its segment as the body now lies.
@@ -208,6 +208,23 @@ export function unfoldedReach(i: number, up: number, fold: number): number {
   const ls = legScale(i), a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
   // the right angle binds only an ankle above the hip, whose sign is 1; level or below, it is no limit
   return Math.max(folded + fold * (a + b - folded), Math.sign(up) * Math.sqrt(b * b - a * a));
+}
+
+/**
+ * Keep a swinging foot on its leg's own lateral side of the hip and unfolded past `fold` so a
+ * sharp inside-curve turn or obstacle push-off cannot nudge the foot across the spine and let
+ * keepUnfolded catapult the leg onto the opposite side (board task bcabb3b2).
+ */
+export function keepOnSideUnfolded(
+  i: number, side: number, hip: THREE.Vector3, fwd: THREE.Vector3, up: THREE.Vector3,
+  stand: THREE.Vector3, foot: THREE.Vector3, fold: number,
+): void {
+  _sf.copy(fwd).addScaledVector(up, -fwd.dot(up)).normalize();
+  _sideOut.crossVectors(up, _sf).multiplyScalar(side);
+  const minSide = ankleInboard(i);
+  const sideDot = across(hip, foot, up, _lv).dot(_sideOut);
+  if (sideDot < minSide) foot.addScaledVector(_sideOut, minSide - sideDot);
+  keepUnfolded(i, hip, foot, _sideRef.copy(hip).add(_sideOut), stand, fold);
 }
 
 /**
@@ -368,9 +385,9 @@ export function poseLegSmooth(
     prevBend.copy(dir);
     return true;
   };
-  if (tryBend(_step.copy(_prev).applyQuaternion(_turn.setFromAxisAngle(_d, sign * MAX_KNEE_STEP)))) return dist;
-  if (tryBend(_step.copy(_prev).applyQuaternion(_turn.setFromAxisAngle(_d, -sign * MAX_KNEE_STEP)))) return dist;
-  if (tryBend(_prev)) return dist;
+  for (const angle of [sign * MAX_KNEE_STEP, -sign * MAX_KNEE_STEP, 0, sign * MAX_KNEE_STEP * 1.6]) {
+    if (tryBend(_step.copy(_prev).applyQuaternion(_turn.setFromAxisAngle(_d, angle)))) return dist;
+  }
   prevBend.copy(_want);
   return dist;
 }
