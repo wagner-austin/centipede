@@ -162,6 +162,9 @@ export class ChunkField {
   readonly chunks = new Map<string, Chunk>();
   queue: Job[] = [];
   private building: ChunkBuild | null = null;
+  private lastFi = NaN;
+  private lastFj = NaN;
+  private staleLeft = false;
   private readonly rockMat: THREE.MeshStandardMaterial;
   private readonly boulders: readonly Boulder[];
   private readonly stoneModels: readonly StoneModel[];
@@ -302,6 +305,7 @@ export class ChunkField {
   build(ci: number, cj: number): Chunk {
     const state = this.startBuild(ci, cj);
     while (!this.stepBuild(state)) { /* run every incremental stage synchronously */ }
+    this.lastFi = NaN;
     return state.chunk;
   }
 
@@ -457,15 +461,30 @@ export class ChunkField {
     this.stats.unloaded++;
   }
 
-  /** Decide what should exist around (fx, fz): drop what is too far, queue what is missing, nearest first. */
+  /** Decide what should exist around (fx, fz): drop at most one stale chunk per frame, and queue missing chunks nearest first. */
   update(fx: number, fz: number): void {
     const fi = Math.floor(fx / CHUNK), fj = Math.floor(fz / CHUNK);
+    const sameCell = fi === this.lastFi && fj === this.lastFj;
+    if (sameCell && !this.staleLeft) return;
     if (this.building !== null && (Math.abs(this.building.chunk.ci - fi) > VIEW + 1 || Math.abs(this.building.chunk.cj - fj) > VIEW + 1)) {
       this.cancelBuilding();
     }
-    for (const chunk of [...this.chunks.values()]) {
-      if (Math.abs(chunk.ci - fi) > VIEW + 1 || Math.abs(chunk.cj - fj) > VIEW + 1) this.unload(chunk);
+    let unloaded = false;
+    this.staleLeft = false;
+    for (const chunk of this.chunks.values()) {
+      if (Math.abs(chunk.ci - fi) > VIEW + 1 || Math.abs(chunk.cj - fj) > VIEW + 1) {
+        if (!unloaded) {
+          this.unload(chunk);
+          unloaded = true;
+        } else {
+          this.staleLeft = true;
+          break;
+        }
+      }
     }
+    if (sameCell) return;
+    this.lastFi = fi;
+    this.lastFj = fj;
     this.queue = [];
     for (let di = -VIEW; di <= VIEW; di++) for (let dj = -VIEW; dj <= VIEW; dj++) {
       const ci = fi + di, cj = fj + dj, chunk = this.chunks.get(keyOf(ci, cj));
@@ -504,7 +523,7 @@ export class ChunkField {
 
   /** Everything around (fx, fz) at once (at load, and in tests). */
   fill(fx: number, fz: number): void {
-    this.update(fx, fz);
+    do { this.update(fx, fz); } while (this.staleLeft);
     while (this.work()) { /* until the queue is empty */ }
   }
 
@@ -515,6 +534,9 @@ export class ChunkField {
    */
   shift(dx: number, dz: number): void {
     this.cancelBuilding();
+    this.lastFi = NaN;
+    this.lastFj = NaN;
+    this.staleLeft = false;
     const di = Math.round(dx / CHUNK), dj = Math.round(dz / CHUNK);
     const moved = [...this.chunks.values()];
     this.chunks.clear();

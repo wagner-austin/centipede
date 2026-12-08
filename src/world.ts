@@ -251,6 +251,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
         envScene.add(sunDisc);
         scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.03).texture;
       }
+      const nextTex = bark.readyTextures.shift();
+      if (nextTex !== undefined) renderer.initTexture(nextTex);
       soilMesh.position.set(Math.round(focus.x / CHUNK) * CHUNK, 0, Math.round(focus.z / CHUNK) * CHUNK);
       skyDome.position.copy(camera.position);
     },

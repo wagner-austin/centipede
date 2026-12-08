@@ -36,6 +36,7 @@ export interface TreeInstance {
 export interface TreeStats { built: number; unloaded: number; parts: number; shifts: number }
 
 const keyOf = (t: PlacedTree, a: number, b: number): string => `${t.i},${t.j},${a},${b}`;
+const TWINS = [-1, 0, 1] as const;
 
 export class TreeField {
   private readonly scene: THREE.Scene;
@@ -61,17 +62,22 @@ export class TreeField {
     return Math.hypot(t.x + a * WORLD_SIZE - fx, t.z + b * WORLD_SIZE - fz) - t.shape.footprint;
   }
 
-  /** Decide which trees should exist around (fx, fz): drop the far ones, start the near ones not yet begun. */
+  /** Decide which trees should exist around (fx, fz): drop at most one far tree per frame, and start near ones not yet begun. */
   update(fx: number, fz: number): void {
-    for (const [key, inst] of [...this.instances]) {
-      if (this.gap(inst.tree, inst.a, inst.b, fx, fz) > LOAD_MARGIN + UNLOAD_SLACK) this.unload(key, inst);
+    for (const [key, inst] of this.instances) {
+      if (this.gap(inst.tree, inst.a, inst.b, fx, fz) > LOAD_MARGIN + UNLOAD_SLACK) {
+        this.unload(key, inst);
+        break;
+      }
     }
-    for (const t of this.layout.trees) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) {
-      if (this.gap(t, a, b, fx, fz) > LOAD_MARGIN || this.instances.has(keyOf(t, a, b))) continue;
+    for (const t of this.layout.trees) for (const a of TWINS) for (const b of TWINS) {
+      if (this.gap(t, a, b, fx, fz) > LOAD_MARGIN) continue;
+      const key = keyOf(t, a, b);
+      if (this.instances.has(key)) continue;
       const group = new THREE.Group();
       group.position.set(t.x + a * WORLD_SIZE, t.y, t.z + b * WORLD_SIZE);
       this.scene.add(group);
-      this.instances.set(keyOf(t, a, b), { tree: t, a, b, group, meshes: [], pending: treeParts(t.shape, `tree:${t.i},${t.j}`) });
+      this.instances.set(key, { tree: t, a, b, group, meshes: [], pending: treeParts(t.shape, `tree:${t.i},${t.j}`) });
       this.stats.built++;
     }
   }

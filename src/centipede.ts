@@ -299,13 +299,23 @@ export class Centipede {
    *   number: how many were written.
    */
   pressers(out: readonly THREE.Vector4[]): number {
-    const all = [
-      ...this.body.segPoses.map((p, i) => [p.x, p.y - BODY.coreHalfHeight - 0.02 * BUG_SCALE, p.z, segWidth(i) + 0.22 * BUG_SCALE] as const),
-      ...this.gait.legs.map(l => [l.foot.x, l.foot.y, l.foot.z, (0.1 + 0.05 * legScale(l.i)) * BUG_SCALE] as const),
-      ...this.antennaTips.map(tip => [tip.x, tip.y - 0.02 * BUG_SCALE, tip.z, 0.12 * BUG_SCALE] as const),
-    ];
-    const n = Math.min(all.length, out.length);
-    out.slice(0, n).forEach((o, k) => { const [x, y, z, w] = held(all[k], k, all.length); o.set(x, y, z, w); });
+    let n = 0;
+    const cap = out.length;
+    const write = (x: number, y: number, z: number, w: number): void => {
+      if (n < cap) held(out[n++], n - 1, cap).set(x, y, z, w);
+    };
+    for (let i = 0; i < this.body.segPoses.length; i++) {
+      const p = held(this.body.segPoses[i], i, this.body.segPoses.length);
+      write(p.x, p.y - BODY.coreHalfHeight - 0.02 * BUG_SCALE, p.z, segWidth(i) + 0.22 * BUG_SCALE);
+    }
+    for (let k = 0; k < this.gait.legs.length; k++) {
+      const l = held(this.gait.legs[k], k, this.gait.legs.length);
+      write(l.foot.x, l.foot.y, l.foot.z, (0.1 + 0.05 * legScale(l.i)) * BUG_SCALE);
+    }
+    for (let k = 0; k < this.antennaTips.length; k++) {
+      const tip = held(this.antennaTips[k], k, this.antennaTips.length);
+      write(tip.x, tip.y - 0.02 * BUG_SCALE, tip.z, 0.12 * BUG_SCALE);
+    }
     return n;
   }
 
