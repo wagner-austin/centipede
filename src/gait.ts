@@ -582,6 +582,8 @@ export class Gait {
           poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, up, _trial, _verdict);
           if (!_verdict.inside) break;
           leg.foot.lerp(_swingHip, 0.35);
+          this.body.offRocks(leg.foot, seg);
+          this.pullIn(leg, leg.foot, 1);
           this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
           this.keepReachable(leg, _swingHip, up, leg.foot);
         }
