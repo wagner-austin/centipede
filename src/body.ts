@@ -262,7 +262,7 @@ export class Body {
    * Returns:
    *   boolean: false only where no wood comes that near.
    */
-  woodAbout(p: THREE.Vector3, about: number): boolean {
+  woodAbout(p: Point3, about: number): boolean {
     const trees = this.ground.trees, reach = about + UNDER + ROUNDING;
     return !(reach <= trees.woodReach) || trees.mayHoldWood(p.x, p.y, p.z, reach);
   }
@@ -312,27 +312,39 @@ export class Body {
   }
 
   /**
-   * Off the floor (a stance not straight up), keep a raised foot on the segment's side of the surface:
+   * Cast horizontally inward from an out-in-air side spot toward the twig core under `spine`,
+   * letting a leg grip the side or underside of a narrow upper branch whose width is smaller than
+   * the leg's downward drop spread.
+   */
+  wrap(from: THREE.Vector3, spine: Point3, up: THREE.Vector3, depth: number, out: THREE.Vector3): CastHit | null {
+    const ray = this.ray;
+    ray.origin.copy(from).addScaledVector(up, -depth);
+    if (this.ground.inside(ray.origin, 0)) return null;
+    ray.direction.set(spine.x, spine.y, spine.z).addScaledVector(up, -depth).sub(ray.origin);
+    if (ray.direction.lengthSq() < 1e-12) return null;
+    const hit = this.surface.cast(ray, 1, this.hit);
+    if (hit !== null) out.set(hit.x, hit.y, hit.z);
+    return hit;
+  }
+
+  /**
+   * Keep a raised foot on the segment's side of the surface whenever off the floor or near bark:
    * where the line from the segment's centre `from` to the point first enters the ground
    * (Surface.cast) short of it, the point is set back along that line to `clear` short of the entry,
    * as a leg reaching for it first meets the bark. That is the bark standing across the stance, which
-   * the lift along it (Body.over) never moves a foot off: beside a crease, the face across a climb
-   * (board task 389b1076). The line is drop's own, so whichever face of a crease the point is nearest,
-   * it comes out where the leg reaches it from. On the floor the point is left as it is.
+   * the lift along it (Body.over) never moves a foot off: beside a crease or trunk flare.
    *
    * Args:
    *   p (THREE.Vector3): the point, written.
    *   up (THREE.Vector3): the leg's unit stance.
-   *   from (Point3): the centre of the segment the leg hangs from, outside the solid.
+   *   from (Point3): the centre of the segment the leg hangs from.
    *   clear (number): how far short of the entry the point is set, along the line.
-   *
-   * Raises:
-   *   Error: SURFACE_CAST_INSIDE from a segment centre in the solid (Surface.cast).
    */
   keepOut(p: THREE.Vector3, up: THREE.Vector3, from: Point3, clear: number): void {
-    if (up.y >= 1) return;
+    if (up.y >= 1 && !this.ground.trees.mayHoldWood(p.x, p.y, p.z, clear)) return;
     const ray = this.ray;
     ray.origin.set(from.x, from.y, from.z);
+    if (this.ground.inside(ray.origin, 0)) return;
     ray.direction.copy(p).sub(ray.origin);
     const hit = this.surface.cast(ray, 1, this.reached);
     if (hit !== null) p.copy(ray.origin).addScaledVector(ray.direction, Math.max(0, hit.t - clear / ray.direction.length()));

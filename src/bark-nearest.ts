@@ -72,6 +72,7 @@ const off = (q: number, i: number): number => Math.max(0, i * HASH_CELL - q, q -
  * in the order they were looked up): each one's distance from the point and its slot in the scan's
  * hash. They grow to the most a search has held (three along each axis at full reach).
  */
+const HASH_TIE = 1e-12;
 const _cubeDist: number[] = [], _cubeSlot: number[] = [];
 /** Reused triangle marks; only IDs touched by the preceding query need clearing. */
 let _seen = new Uint8Array(0);
@@ -188,7 +189,7 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
       if (found !== -1) { _cubeDist[0] = 0; _cubeSlot[0] = found; cubes = 1; }
     } else {
       const floor = Math.min(off(u, i0 - shell), off(u, i0 + shell), off(h, j0 - shell), off(h, j0 + shell), off(v, k0 - shell), off(v, k0 + shell));
-      if (floor > best) break;
+      if (floor > best + HASH_TIE) break;
       const macro = macroOf(m);
       const si0 = Math.max(ilo, i0 - shell), si1 = Math.min(ihi, i0 + shell);
       const sj0 = Math.max(jlo, j0 - shell), sj1 = Math.min(jhi, j0 + shell);
@@ -203,7 +204,7 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
             for (let i = fi0; i <= fi1; i++) for (let j = fj0; j <= fj1; j++) for (let k = fk0; k <= fk1; k++) {
               if (Math.max(Math.abs(i - i0), Math.abs(j - j0), Math.abs(k - k0)) !== shell) continue;
               const du = off(u, i), dh = off(h, j), dv = off(v, k), d = Math.sqrt(du * du + dh * dh + dv * dv);
-              if (d > best) continue;
+              if (d > best + HASH_TIE) continue;
               const found = tableSlot(m.hash, hashKey(i, j, k));
               hit.cubes++;
               if (found === -1) continue;
@@ -220,7 +221,7 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
       }
     }
     for (let c = 0; c < cubes; c++) {
-      if (held(_cubeDist[c], c, _cubeDist.length) > best) break;
+      if (held(_cubeDist[c], c, _cubeDist.length) > best + HASH_TIE) break;
       const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = held(end[cube], cube, end.length);
       hit.read++;
       // A triangle gives its best answer on its first (nearest-cube) encounter because best only
@@ -233,20 +234,22 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
         _touched[_touchedCount++] = t;
         _sphere.fromArray(m.spheres, t * 4);
         const sx = u - _sphere.x, sy = h - _sphere.y, sz = v - _sphere.z;
-        if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best) continue;
+        if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best + HASH_TIE) continue;
         closest(m, t, u, h, v);
         hit.measured++;
         const distance = _q.distanceTo(_from);
-        if (distance > best) continue;
+        if (distance > best + HASH_TIE) continue;
         // under a field, only what stands over it is bark the point may find, its seam included
         const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
-        if (d > best) continue;
+        if (d > best + HASH_TIE) continue;
         const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
-        // how squarely the point faces it, times d: the triangles it is weighed against are as near
+        // how squarely the point faces it, times d: shared-edge projections from opposite vertex
+        // orders can differ by 1-2 float64 ULPs (~1e-15), so distances within HASH_TIE break by
+        // largest |facing| rather than letting a grazing back-face win by rounding noise
         _face.fromArray(m.normals, t * 3);
         const fu = _face.x, fh = _face.y, fv = _face.z, facing = dx * fu + dy * fh + dz * fv;
-        if (d < best || Math.abs(facing) > square) {
-          best = d; side = facing < 0 ? -1 : 1; square = Math.abs(facing); bu = _q.x; bh = _q.y; bv = _q.z;
+        if (d < best - HASH_TIE || Math.abs(facing) > square) {
+          best = Math.min(best, d); side = facing < 0 ? -1 : 1; square = Math.abs(facing); bu = _q.x; bh = _q.y; bv = _q.z;
           tri = t; wu = fu; wh = fh; wv = fv;
           // the way out: from the bark point toward the point, turned back where the point is inside, or
           // the face's own where the point is on the bark

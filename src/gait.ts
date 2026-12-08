@@ -23,22 +23,13 @@ const MIN_SWING_TIME = 0.22;             // a swing always finishes this fast, s
 export const stride = (v: number): number => (0.78 + 0.42 * clamp((v - 0.8) / 4, 0, 1)) * BUG_SCALE;
 /** Duty factor at speed v: the share of a step cycle a foot is planted. */
 export const duty = (v: number): number => lerp(0.66, 0.4, clamp((v - 0.4) / 4.4, 0, 1));
-/**
- * The hardest the planted legs push, relative to an even stroke (Gait.propulsion): mid-stance, at the
- * top of 1 + 0.5 cos, less a little, so the body goes at most this many times the speed asked for.
- */
+/** Hardest push the planted legs give relative to an even stroke (Gait.propulsion). */
 export const PROPULSION_MOST = 1.25;
-/**
- * A foot touches down ahead of its neutral spot by more than it lifts off behind it, so each leg
- * visibly reaches forward, plants, and then drives the body past it.
- */
+/** Touchdown leads neutral by more than lift-off lags it, so each leg reaches forward and drives past. */
 const REACH_BIAS = 0.14;
 const STRAIN_REACH = 0.995;              // a planted foot this far out of its reach steps early
 const LAND_REACH = 0.96;                 // a step lands no farther out than this, inside the strain
-/**
- * Where a foot is set down when its own spot is no foothold, in strides along the body: its own spot,
- * then a quarter and a half stride ahead and behind, the first the leg can stand on.
- */
+/** Offsets in strides tried when a foot's own spot is no foothold. */
 const LANDING_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5] as const;
 /**
  * A foothold leaves its leg no more folded than this: the hip-to-ankle distance this share of the way
@@ -50,20 +41,13 @@ const LANDING_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5] as const;
 const FOLD_LAND = 0.1;
 /** A chosen landing spot stays at least this unfolded through its stance, leaving a margin above FOLD_LAND for body sway. */
 const FOLD_PICK = 0.15;
-/**
- * A landing spot is judged with the leg posed from where its hip will be at touchdown and at least
- * every this far along its path until the stance ends: under the 0.14 across of the thinnest
- * obstacle, a seedling's stem, so no stem the leg sweeps through in its stance lies between two poses.
- */
+/** Minimum step spacing along a stance sweep, narrower than the thinnest obstacle (0.14 across). */
 const STANCE_STEP = 0.1;
 /** A foot finding no foothold at the end of its swing swings again over this share of a swing, held up. */
 const RESWING = 0.5;
 /** A foot stands this far out from the surface along its leg's up, so it is drawn on it, not in it. */
 const FOOT_LIFT = 0.004;
-/**
- * Swing: the foot is thrown forward fast, slightly past its foothold, and pulled back onto it
- * (protraction then a claw strike), rising early and coming down steeply.
- */
+/** Swing curve: protraction then claw strike, rising early and coming down steeply. */
 const swingAlong = (t: number): number => 1 - Math.pow(1 - t, 2.2) + 0.08 * Math.sin(Math.PI * t) * t;
 const swingUp = (t: number): number => Math.pow(Math.sin(Math.PI * Math.pow(t, 0.7)), 0.8);
 
@@ -108,7 +92,7 @@ const _d = new THREE.Vector3(), _across = new THREE.Vector3();
 const _spotUp = new THREE.Vector3(), _aheadUp = new THREE.Vector3();
 const _sf = new THREE.Vector3(), _sr = new THREE.Vector3();
 /** A swinging leg's hip, its own so the reach measures may write _reachHip meanwhile. */
-const _swingHip = new THREE.Vector3(), _stand = new THREE.Vector3();
+const _swingHip = new THREE.Vector3(), _stand = new THREE.Vector3(), _preLift = new THREE.Vector3();
 /** What a spot being tried, and a spot landingSpot finds for a caller, stand on. */
 const _tryContact = newContact(), _spotContact = newContact();
 /** The hip reach measures from, its own so no caller depends on reach having written _hip. */
@@ -346,11 +330,25 @@ export class Gait {
    */
   private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3, contact: Contact): boolean {
     const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
-    for (const spread of [1, 0.4]) {
+    for (const spread of [1, 0.4, 0.15]) {
       this.neutralFoot(leg.i, leg.side, s, out, spread);
       this.pullIn(leg, out, LAND_REACH);
       const hit = this.setDown(leg.i, out, _spotUp);
       if (hit !== null) {
+        holdContact(hit, contact);
+        return true;
+      }
+    }
+    // On a skinny upper twig narrower than the downward drop spread, cast inward from outside the
+    // twig toward the spine's core to grip its side or underside bark.
+    const reach = legReach(leg.i);
+    this.neutralFoot(leg.i, leg.side, s, out, 0.65);
+    for (const depth of [0.35 * reach, 0.6 * reach]) {
+      const hit = this.body.wrap(out, _pose, _spotUp, depth, out);
+      if (hit !== null) {
+        out.x += hit.nx * FOOT_LIFT;
+        out.y += hit.ny * FOOT_LIFT;
+        out.z += hit.nz * FOOT_LIFT;
         holdContact(hit, contact);
         return true;
       }
@@ -566,10 +564,9 @@ export class Gait {
     leg.foot.addScaledVector(up, this.body.liftOver(leg.foot, up, reach, FOOT_LIFT + rise * 0.5));
     this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
     this.keepReachable(leg, _swingHip, up, leg.foot);
-    if (up.y < 1 || this.body.nearRocks.length > 0 || isClimbSurface(leg.contact.kind)) {
+    if (up.y < 1 || this.body.nearRocks.length > 0 || isClimbSurface(leg.contact.kind) || this.body.woodAbout(_swingHip, reach)) {
       const stand = footUp(leg.contact, up, _stand);
-      // Up to 8 lifts (0.80 units at BUG_SCALE) so a rear leg swinging across an opposing branch
-      // face (ankleRise up to ~0.52) can lift its ankle clear of the bark crease.
+      _preLift.copy(leg.foot);
       for (let tries = 0; tries < 8; tries++) {
         poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, stand, _trial, _verdict);
         if (!_verdict.inside) break;
@@ -577,11 +574,17 @@ export class Gait {
         this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
         this.keepReachable(leg, _swingHip, up, leg.foot);
       }
-      // If a distant landing face's normal still drives the mid-air ankle into an overhanging
-      // branch after lifting, fall back to the segment's own outward stance for this swing frame.
       if (_verdict.inside) {
         leg.contact.kind = SurfaceKind.Soil;
+        leg.foot.copy(_preLift);
         this.keepReachable(leg, _swingHip, up, leg.foot);
+        for (let pull = 0; pull < 6; pull++) {
+          poseLegJudged(this.body, leg.i, _swingHip, leg.foot, up, up, _trial, _verdict);
+          if (!_verdict.inside) break;
+          leg.foot.lerp(_swingHip, 0.35);
+          this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
+          this.keepReachable(leg, _swingHip, up, leg.foot);
+        }
       }
     }
   }

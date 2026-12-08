@@ -15,18 +15,25 @@ export function barkClear(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vector3,
   return trees.woodSegmentClear(p.x, p.y, p.z, p.x + d.x * len, p.y + d.y * len, p.z + d.z * len, gap);
 }
 
-/** Put a point gap outside the wood along its nearest exposed face's normal. */
+/**
+ * Put a point gap outside the wood along its nearest exposed face's normal, relaxing up to 6 passes
+ * so a socket or joint in a concave branch crotch clears every adjacent bark face.
+ */
 export function restOnBark(trees: TreeLayout, p: THREE.Vector3, gap: number): boolean {
-  if (trees.woodSignedLower(p.x, p.y, p.z) >= gap || !trees.mayHoldWood(p.x, p.y, p.z, gap)) return false;
-  let b = trees.woodNearest(p.x, p.y, p.z, gap, null, hit);
-  if (b.gap === Infinity) {
-    if (!trees.insideWood(p.x, p.y, p.z, 0)) return false;
-    b = trees.woodNearest(p.x, p.y, p.z, Infinity, null, hit);
-    if (b.gap === Infinity) throw new RangeError("FEELER_DEEP_IN_WOOD: no nearby face can release this endpoint");
+  let moved = false;
+  for (let pass = 0; pass < 6; pass++) {
+    if (trees.woodSignedLower(p.x, p.y, p.z) >= gap || !trees.mayHoldWood(p.x, p.y, p.z, gap)) break;
+    let b = trees.woodNearest(p.x, p.y, p.z, gap, null, hit);
+    if (b.gap === Infinity) {
+      if (!trees.insideWood(p.x, p.y, p.z, 0)) break;
+      b = trees.woodNearest(p.x, p.y, p.z, Infinity, null, hit);
+      if (b.gap === Infinity) throw new RangeError("FEELER_DEEP_IN_WOOD: no nearby face can release this endpoint");
+    }
+    if (b.gap >= gap) break;
+    p.x += b.nx * (gap - b.gap); p.y += b.ny * (gap - b.gap); p.z += b.nz * (gap - b.gap);
+    moved = true;
   }
-  if (b.gap >= gap) return false;
-  p.x += b.nx * (gap - b.gap); p.y += b.ny * (gap - b.gap); p.z += b.nz * (gap - b.gap);
-  return true;
+  return moved;
 }
 
 /** An article-clearance predicate, including the soil, stones and rocks as well as bark. */

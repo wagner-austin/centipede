@@ -24,23 +24,13 @@ export const CLEARANCE = 0.66;               // head path keeps this far outside
 export const LOOK = 2.2;                     // how far ahead obstacles start to matter
 export const BASE_SPEED = 2.3;   // a wandering walk; the player's full-stick walk is DRIVEN_WALK times it
 export const DRIVEN_WALK = 1.65;
-/**
- * A dash is as fast as the gait carries the body cleanly, whatever the walk: its strides and duty
- * factor reach their limits at about these speeds.
- */
+/** A dash is as fast as the gait carries the body cleanly, whatever the walk. */
 export const AUTO_DASH = 4.5, DRIVEN_DASH = 5.2;
 /** The turn limit is v / MIN_TURN_RADIUS + CREEP_TURN radians a second: a near-stationary head may still turn slowly. */
 const MIN_TURN_RADIUS = 0.75, CREEP_TURN = 0.15;
-/**
- * The widest circle the head's path draws turning at the turn limit: the limit is read at the speed
- * asked for and the legs push the body at up to PROPULSION_MOST times it, so it goes round no wider
- * than this.
- */
+/** Widest circle the head's path draws turning at the turn limit (PROPULSION_MOST times the asked speed). */
 const WIDEST_TURN = MIN_TURN_RADIUS * PROPULSION_MOST;
-/**
- * The longest step of its own seconds the centipede lives in one go: the step its legs and steering are
- * tuned and tested at (Centipede.update).
- */
+/** Longest step of its own seconds the centipede lives in one go (Centipede.update). */
 export const OWN_STEP = 1 / 60;
 /**
  * The margin by a ring under which the head may turn no nearer it (ringBound): as far as one step can
@@ -407,7 +397,8 @@ export class Steering {
       const n = _n.set(b.head.nx, b.head.ny, b.head.nz), across = _c.crossVectors(n, b.fwd), o = b.head;
       for (const p of body.slice(6)) {
         const dx = p.x - o.x, dy = p.y - o.y, dz = p.z - o.z;
-        if (Math.abs(dx * n.x + dy * n.y + dz * n.z) >= SELF_CLEAR) continue;
+        const alongN = dx * n.x + dy * n.y + dz * n.z;
+        if (alongN < 0 || alongN >= SELF_CLEAR) continue;
         turn += this.avoid(0, 0, 0, dx * across.x + dy * across.y + dz * across.z, dx * b.fwd.x + dy * b.fwd.y + dz * b.fwd.z, 0.95 * BUG_SCALE, 0.8);
       }
       return turn;
@@ -583,7 +574,11 @@ export class Steering {
       };
     };
     const flat = plane(pos), was = { ...flat };
-    const turn = this.offBody(flat, 0, body.map(plane));
+    const sameSide = body.map((p, idx) => {
+      const q = plane(p);
+      return idx >= 5 && q.y < 0 ? { x: q.x, y: q.y - SELF_CLEAR - 1, z: q.z } : q;
+    });
+    const turn = this.offBody(flat, 0, sameSide);
     pos.x += across.x * (flat.x - was.x) + b.fwd.x * (flat.z - was.z);
     pos.y += across.y * (flat.x - was.x) + b.fwd.y * (flat.z - was.z);
     pos.z += across.z * (flat.x - was.x) + b.fwd.z * (flat.z - was.z);
