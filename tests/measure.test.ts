@@ -27,7 +27,7 @@ const SCALE = 4.2, K = SCALE * METRE;
 function makeLeg(hip: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3, foot: THREE.Vector3): Leg {
   return {
     i: 0, side: 1, p: 0, step: { kind: "planted", cycle: 0 },
-    foot, contact: newContact(), lift: foot.clone(), knee, hip, ankle,
+    foot, contact: newContact(), lift: foot.clone(), knee, hip, ankle, bend: new THREE.Vector3(),
   };
 }
 

@@ -9,7 +9,7 @@ import { Body } from "../src/body.js";
 import { BUG_SCALE } from "../src/dimensions.js";
 import { Gait, duty, stride } from "../src/gait.js";
 import { Ground } from "../src/ground.js";
-import { footUp, hipOf, legInside, poseLeg, type LegPose } from "../src/leg-pose.js";
+import { across, ankleInboard, footUp, hipOf, legInside, poseLeg, type LegPose } from "../src/leg-pose.js";
 import { newStats } from "../src/stats.js";
 import { SurfaceKind } from "../src/surface.js";
 import { TreeLayout } from "../src/tree-layout.js";
@@ -311,5 +311,29 @@ describe("Gait steep-bark swing lift", () => {
     expect(gait.landingSpot(leg, 0, stride(1), duty(1), spot)).toBe(true);
     expect(Math.abs(spot.x)).toBeCloseTo(0.144, 2);
     expect(spot.y).toBeLessThan(22);
+  });
+
+  test("falls back to segment stance when a perpendicular bark contact cramps a swinging foot inside ankleInboard in open air", () => {
+    const ground = new Ground(new TreeLayout([]));
+    const body = new Body(ground, [], { x: 0, z: 0, heading: 0 });
+    const gait = new Gait(body);
+    const leg = gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (leg === undefined) throw new Error("missing leg 8 side 1");
+    const hip = hipOf(body, leg.i, leg.side, new THREE.Vector3());
+    // Seed a swinging leg whose foot lies almost straight out along +x from hip while carrying a +x
+    // Bark contact normal: across(hip, foot, (+1,0,0)) is purely vertical (~0.35) < ankleInboard(8) (~0.40)
+    // even though the leg is completely clear of the ground (_verdict.inside === false).
+    const S = stride(0), D = duty(0);
+    const startP = leg.p - 0.005, endP = leg.p + 0.5;
+    leg.lift.set(hip.x + 1.0, hip.y - 0.1, hip.z);
+    leg.foot.copy(leg.lift);
+    leg.contact.kind = SurfaceKind.Bark;
+    leg.contact.nx = 1; leg.contact.ny = 0; leg.contact.nz = 0;
+    leg.step = { kind: "swinging", start: startP, end: endP };
+    gait.update(1 / 60, 0, 0, 0, S, D, newStats());
+    // Verify the leg stays outside ankleInboard along its resulting footUp stance.
+    const up = body.stance(leg.i);
+    const stand = footUp(leg.contact, up, new THREE.Vector3());
+    expect(across(hip, leg.foot, stand, new THREE.Vector3()).length()).toBeGreaterThanOrEqual(ankleInboard(leg.i) - 1e-6);
   });
 });
