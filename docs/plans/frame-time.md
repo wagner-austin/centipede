@@ -198,6 +198,13 @@ building the same program; at 6258fcb they run side by side. Lavender passed twi
 summed 484 s and 496 s there, 29 to 30 percent under 695 s: the same walks vary about 4 percent from
 run to run. The rest, a cheaper tick in every walk, is board task d8c2b570.
 
+d8c2b570 profiled one walk on sedona: no exact hotspot was a tenth of it (mayHoldWood 8.9 percent
+self, terrainHeight 7.9, the antennae's curl search 10.8 inclusive), and an exact summed-area table
+for mayHoldWood's cell scan measured no gain against origin/main, the squares it scans being a few
+cells. Offered shorter walks, fewer walks, more work on the tick, or stopping, the operator chose
+fewer walks, so ec0d50af keeps only the eight starts d343145 caught a fault on, one to a file, and
+drops 0.25, 0.75, 1, 1.25 and 5.5.
+
 ## Still to measure
 
 - The remaining spikes: chunk building does one chunk's work in a single frame. Under load the probe
