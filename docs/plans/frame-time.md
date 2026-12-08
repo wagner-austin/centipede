@@ -190,6 +190,14 @@ are the 13 starts with a finding: the eight d343145 put a fault on (2.9, 0, 0.5,
 4.75 and 5.25 s late), the four forcing a step at 697d78a (0.75, 1, 1.25 and 5.5) and the nearest
 rock at 697d78a (0.25). Dropped: 1.5, 1.75, 2, 2.5, 3, 3.25, 3.5, 3.75, 4, 4.5, 5 and 5.75.
 
+At 19287a0 lavender passed in 265 s (fleet job e51574a9), the walks summed 467 s against 695 s.
+The walks stage is balanced (its largest file 38 s of the 467 over 7 workers), so its wall time
+follows its sum. `make lint` then ran `tsc` and the typed `eslint` one after the other, each
+building the same program; at 6258fcb they run side by side. Lavender passed twice at 6258fcb, in
+243 s and 248 s with 0 s stalled (jobs 00e68bae, f5db9de8), sedona in 215 s (b0158747). The walks
+summed 484 s and 496 s there, 29 to 30 percent under 695 s: the same walks vary about 4 percent from
+run to run. The rest, a cheaper tick in every walk, is board task d8c2b570.
+
 ## Still to measure
 
 - The remaining spikes: chunk building does one chunk's work in a single frame. Under load the probe
