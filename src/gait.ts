@@ -11,7 +11,7 @@ import {
   across, ankleInboard, ankleRise, footUp, hipOf, hipOn, keepUnfolded, legReach, placeTarsus, poseLegJudged, stanceUp, type LegPose, type PoseVerdict,
 } from "./leg-pose.js";
 import type { BugStats } from "./stats.js";
-import { holdContact, isClimbSurface, newContact, type CastHit, type Contact } from "./surface.js";
+import { SurfaceKind, holdContact, isClimbSurface, newContact, type CastHit, type Contact } from "./surface.js";
 import { newPose, poseMatrix } from "./trail.js";
 import { clamp } from "./overlay/CursorState.js";
 import { fract, held, lerp, wrapHalf } from "./util.js";
@@ -575,6 +575,12 @@ export class Gait {
         if (!_verdict.inside) break;
         leg.foot.addScaledVector(up, 0.08 * BUG_SCALE);
         this.body.keepOut(leg.foot, up, seg, FOOT_LIFT);
+        this.keepReachable(leg, _swingHip, up, leg.foot);
+      }
+      // If a distant landing face's normal still drives the mid-air ankle into an overhanging
+      // branch after lifting, fall back to the segment's own outward stance for this swing frame.
+      if (_verdict.inside) {
+        leg.contact.kind = SurfaceKind.Soil;
         this.keepReachable(leg, _swingHip, up, leg.foot);
       }
     }

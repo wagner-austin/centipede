@@ -332,6 +332,7 @@ function contact(body: Body, rocks: readonly Obstacle[], length: (k: number) => 
  */
 function walk(chain: Chain, p: THREE.Vector3, length: (k: number) => number, meets: Contact,
   each: (k: number, base: THREE.Vector3, end: THREE.Vector3) => void): void {
+  meets.bark(p, meets.gap(0));
   const dirs = p.equals(chain.socket) ? chain.dirs : relaid(chain, p, length, meets);
   dirs.forEach((dir, k) => {
     _n.copy(p).addScaledVector(dir, length(k));
@@ -375,6 +376,7 @@ export function stepFeelers(feelers: Feelers, dt: number, f: FeelerFrame, body: 
   // moveChain and lay still enforce every physical article's length and tube clearance below.
   sense.prepare(dt, f, body, feelers, headMat);
   const move = (chain: Chain, p: THREE.Vector3, frame: THREE.Quaternion, length: (k: number) => number, meets: Contact): void => {
+    meets.bark(p, meets.gap(0));
     moveChain(chain, p, frame, dt, length, meets.gap, meets.floor, meets.near, meets.rocks, meets.clear, meets.bark);
   };
   const ahead = contact(body, near.ahead, antennaLength, antennaRadius), behind = contact(body, near.behind, ultimateLength, ultimateRadius);

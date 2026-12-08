@@ -33,22 +33,15 @@ export function restOnBark(trees: TreeLayout, p: THREE.Vector3, gap: number): bo
 export interface TubeClear { (dir: THREE.Vector3): boolean }
 
 /**
- * Turn d away from nearby wood while retaining its tube's length and clearing all other solids.
- * Search the arc toward the bark's outward normal and its four diagonal tangents, then take the
- * least clear turn. These directions are actual geometry normals, including down under an overhang.
- * A base from which none clears is refused rather than drawing a tube through the solid.
+ * Search candidate directions for the least clear turn from `d`, writing the winning unit direction
+ * to `chosen` and returning its angle from `d` (or `Infinity` when none clears).
  */
-export function turnFromBark(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number, clear: TubeClear): void {
-  const b = trees.woodNearest(p.x + d.x * len / 2, p.y + d.y * len / 2, p.z + d.z * len / 2, gap + len, null, hit);
-  if (!Number.isFinite(b.gap)) throw new RangeError("FEELER_DEEP_IN_WOOD: no nearby face can turn this article clear");
-  const out = new THREE.Vector3(b.nx, b.ny, b.nz), across = new THREE.Vector3().crossVectors(out, d);
-  if (across.lengthSq() < 1e-12) across.crossVectors(out, Math.abs(out.y) < 0.9 ? UP : RIGHT);
-  across.normalize();
-  const along = new THREE.Vector3().crossVectors(out, across).normalize();
-  const directions = [out, out.clone().add(across).normalize(), out.clone().sub(across).normalize(),
-    out.clone().add(along).normalize(), out.clone().sub(along).normalize()];
+function searchTurn(
+  d: THREE.Vector3, len: number, clear: TubeClear,
+  directions: readonly THREE.Vector3[], chosen: THREE.Vector3,
+): number {
   let best = Infinity;
-  const chosen = new THREE.Vector3(), candidate = new THREE.Vector3(), rotation = new THREE.Quaternion(), part = new THREE.Quaternion();
+  const candidate = new THREE.Vector3(), rotation = new THREE.Quaternion(), part = new THREE.Quaternion();
   const tipStop = TOLERANCE / 4;
   for (const toward of directions) {
     const span = d.angleTo(toward);
@@ -64,6 +57,36 @@ export function turnFromBark(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vecto
     candidate.copy(d).applyQuaternion(part.identity().slerp(rotation, hi));
     const angle = d.angleTo(candidate);
     if (angle < best) { best = angle; chosen.copy(candidate); }
+  }
+  return best;
+}
+
+/**
+ * Turn d away from nearby wood while retaining its tube's length and clearing all other solids.
+ * First search the arc toward the bark's outward normal and its four diagonal tangents; if a
+ * concave bark fork or an overhanging boulder/root near the soil blocks that cone, search the
+ * full tangent ring, world up, and opposite hemisphere so any clear tube from `p` is found.
+ * A base from which none clears is refused rather than drawing a tube through the solid.
+ */
+export function turnFromBark(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number, clear: TubeClear): void {
+  const b = trees.woodNearest(p.x + d.x * len / 2, p.y + d.y * len / 2, p.z + d.z * len / 2, gap + len, null, hit);
+  if (!Number.isFinite(b.gap)) throw new RangeError("FEELER_DEEP_IN_WOOD: no nearby face can turn this article clear");
+  const out = new THREE.Vector3(b.nx, b.ny, b.nz), across = new THREE.Vector3().crossVectors(out, d);
+  if (across.lengthSq() < 1e-12) across.crossVectors(out, Math.abs(out.y) < 0.9 ? UP : RIGHT);
+  across.normalize();
+  const along = new THREE.Vector3().crossVectors(out, across).normalize();
+  const primary = [out, out.clone().add(across).normalize(), out.clone().sub(across).normalize(),
+    out.clone().add(along).normalize(), out.clone().sub(along).normalize()];
+  const chosen = new THREE.Vector3();
+  let best = searchTurn(d, len, clear, primary, chosen);
+  if (best === Infinity) {
+    const back = out.clone().negate();
+    const wide = [
+      across, across.clone().negate(), along, along.clone().negate(), UP,
+      back.clone().add(across).normalize(), back.clone().sub(across).normalize(),
+      back.clone().add(along).normalize(), back.clone().sub(along).normalize(), back,
+    ];
+    best = searchTurn(d, len, clear, wide, chosen);
   }
   if (best === Infinity) throw new RangeError(`FEELER_BARK_BASE_NOT_CLEAR: no clear tube from (${String(p.x)}, ${String(p.y)}, ${String(p.z)})`);
   d.copy(chosen);
