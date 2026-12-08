@@ -151,9 +151,10 @@ test("calmly resting grooms one antenna at a time across alternating bouts, skip
   step(GROOM_GAP, idleFrame, body);
   expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.Groom]);
 
-  // If the grooming point would sit inside solid bark, grooming skips cleanly.
-  const solid = tree(standTree(buildScan("groom bark", boxMesh(-1, 1, -0.1, 1, -1, 1)), 0.75, 0));
-  const blocked = new Body(new Ground(new TreeLayout([{ ...solid, x: 0, z: 0 }])), [], ORIGIN_START);
+  // If the grooming point beside the right front legs sits inside solid bark (behind the head so
+  // ORIGIN_START stays on exposed soil and forward bark rays miss it), grooming skips cleanly.
+  const solid = tree(standTree(buildScan("groom bark", boxMesh(0, 0.05, -0.1, 0.5, -0.05, 0)), 0.75, 0));
+  const blocked = new Body(new Ground(new TreeLayout([{ ...solid, x: 0.5, z: -0.2 }])), [], ORIGIN_START);
   step(0.1, idleFrame, blocked);
   expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
 
