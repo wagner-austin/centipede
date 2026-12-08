@@ -12,7 +12,7 @@ import type { Obstacle } from "../src/rocks.js";
 import { AUTO_DASH, CLEARANCE, Pace, Steering, slide } from "../src/steering.js";
 import { SurfaceKind } from "../src/surface.js";
 import { held, makeNoise3, type Uniform } from "../src/util.js";
-import { headingDrive } from "./drive-fixtures.js";
+import { steerDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 // open floor, the real ground with no trees and so no walls, made afresh for each case
@@ -65,28 +65,15 @@ describe("the autopilot's pace", () => {
 });
 
 describe("the player's turn", () => {
-  const driven = (heading: number): Steering => {
-    const st = new Steering([], OPEN, draws());
-    st.auto = false; st.v = 100; st.drive = headingDrive(heading, 1);
-    return st;
-  };
-
-  test("asked to turn exactly 2.7 off, turns the short way; past 2.7 it commits to its last side", () => {
-    // angleDiff(-2.7, 0) is -2.7 exactly. Only "more than 2.7" counts as turning right round
-    expect(driven(-2.7).turnRate(0, 0, 0, 0, [])).toBeCloseTo(3.4 * -2.7, 12);
-    // a fresh player's last side is +1, so 2.75 to the left is taken round to the right
-    expect(driven(-2.75).turnRate(0, 0, 0, 0, [])).toBeCloseTo(3.4 * 2.75, 12);
-  });
-
   test("heeds a rock 0.15 behind square exactly, and passes over one further behind", () => {
     // heading +z from the origin, the rock's direction (dx, dz) has dz / |d| = -0.15 exactly (found
     // by search); the head is well inside its ring, so the urgency is all of 0.35 + 0.65 * -0.15, and
     // the rock lies to the right (+x), so the player is steered left, at a weight of 0.3
     const st = new Steering([rock(0.0009886859966642596, -0.00015, 0.3)], OPEN, draws());
-    st.auto = false; st.v = 100; st.drive = headingDrive(0, 1);
+    st.auto = false; st.v = 100; st.drive = steerDrive(0, 1);
     expect(st.turnRate(0, 0, 0, 0, [])).toBeCloseTo(-(0.35 + 0.65 * -0.15) * 4 * 0.3, 12);
     const behind = new Steering([rock(0.0009886859966642596, -0.0002, 0.3)], OPEN, draws());
-    behind.auto = false; behind.v = 100; behind.drive = headingDrive(0, 1);
+    behind.auto = false; behind.v = 100; behind.drive = steerDrive(0, 1);
     expect(behind.turnRate(0, 0, 0, 0, [])).toBe(0);
   });
 });

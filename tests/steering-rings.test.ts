@@ -16,7 +16,7 @@ import { CLEARANCE, OWN_STEP, Steering } from "../src/steering.js";
 import type { TreeLayout } from "../src/tree-layout.js";
 import { angleDiff } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
-import { headingDrive } from "./drive-fixtures.js";
+import { steerDrive } from "./drive-fixtures.js";
 import { openTrees } from "./tree-fixtures.js";
 
 // open floor, the real ground with no trees and so no walls, made afresh for each case
@@ -38,7 +38,7 @@ interface Worst { readonly over: number; readonly inside: number; readonly conta
  */
 function walk(rocks: Obstacle[], wish: number, dt: number, dash: boolean, stroke: () => number, auto: boolean): Worst {
   const st = new Steering(rocks, OPEN, seededRandom(7));
-  st.auto = auto; st.drive = headingDrive(wish, 1); st.dash = dash;
+  st.auto = auto; st.drive = steerDrive(0, 1); st.dash = dash;
   const pos = { x: 0, y: 0, z: 0 };
   let h = wish, t = 0, over = 0, inside = 0, swings = 0, way = 0;
   for (let k = 0; k < Math.round(20 / dt) && Math.hypot(pos.x, pos.z) < 12; k++) {
@@ -122,7 +122,7 @@ describe("a head whose line ahead runs into a ring either side", () => {
   ])("with $name, turns away from it at the whole limit, by player or autopilot", c => {
     for (const auto of [false, true]) {
       const st = new Steering([rock(a, c.right, 0.5), rock(-a, c.left, 0.5)], OPEN, seededRandom(3));
-      st.auto = auto; st.drive = headingDrive(0, 1); st.v = 3;
+      st.auto = auto; st.drive = steerDrive(0, 1); st.v = 3;
       expect(st.turnRate(0, 0, 0, 0, [])).toBe(c.turn);
     }
   });

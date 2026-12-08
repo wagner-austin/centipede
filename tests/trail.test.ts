@@ -216,6 +216,32 @@ describe("a trail over a box", () => {
     }
     expect(refused).toMatch(/^Error: TRAIL_JOINT_UNREACHED: joint 15 lies 0\.3375[0-9]* from joint 14, and no point of the path's 16\.7[0-9]+ behind the head lies that far from it$/);
   });
+
+  test("retreat backs smoothly down a climbed wall onto the floor, bends with steering, and stops when tail is blocked", () => {
+    const trail = new Trail({ x: 0, y: 0, z: -3 }, 0, box);
+    expect(trail.retreat(0, 0, () => true)).toBe(0);
+    // Climb up the wall first.
+    for (let k = 0; k < 140; k++) step(trail);
+    const climbedY = trail.head.y;
+    expect(climbedY).toBeGreaterThan(1);
+    // Back straight down off the wall onto the floor keeping head facing +z.
+    for (let k = 0; k < 220; k++) {
+      expect(trail.retreat(0.025, 0, () => true)).toBeGreaterThan(0);
+      onSurface(trail);
+    }
+    expect(trail.head.y).toBe(0);
+    expect(trail.head.z).toBeLessThan(-1);
+    expect(trail.fwd.z).toBeGreaterThan(0.99);
+    // A blocked tail exhausts any sub-step slack and then prevents backing up, returning 0.
+    trail.retreat(0.05, 0, () => false);
+    const zBeforeBlock = trail.head.z;
+    expect(trail.retreat(0.025, 0, () => false)).toBe(0);
+    expect(trail.head.z).toBeCloseTo(zBeforeBlock, 9);
+    // Steered reverse curves the tail end smoothly over repeated steps.
+    const trail2 = new Trail({ x: 0, y: 0, z: 0 }, 0, level);
+    for (let k = 0; k < 600; k++) trail2.retreat(0.025, 0.004, () => true);
+    expect(Math.abs(trail2.heading)).toBeGreaterThan(0.1);
+  });
 });
 
 const xyz = (p: PathPoint): [number, number, number] => [p.x, p.y, p.z];
