@@ -640,6 +640,20 @@ Per live operator feedback on 2026-12-08 ("joystick up is forward, left is left,
   Updated `Gait` (`spotAt` and `hipAhead`) to accept `dir: 1 | -1` so feet reach behind neutral and
   pull backward cleanly during slow reverse without sliding, knotting, or leg clips.
 
+### Revision 15: standing-still idle rests and subtle antenna grooming (`d0138655`)
+
+Per live operator feedback on 2026-12-08 ("should have standing still as part of its idle animation and not just run all the time and also do a little bit of cleaning itself, feeling itself with its antenna on its legs and stuff, a little"):
+- **Calm standing-still idle rests (`src/steering.ts`):** Lengthened autopilot `Pace.Pause` spells from
+  `1.2–3.4` own seconds (`0.3–0.85` s wall time at `TEMPO = 4`) to `8–20` own seconds (`2.0–5.0` s wall
+  time) and raised the pause-vs-dash share from `0.6` to `0.7` so an idle centipede regularly pauses
+  and rests calmly rather than running continuously.
+- **Subtle single-antenna front-leg grooming (`src/antenna-sensing.ts`):** Added `ProbeKind.Groom`
+  with alternating periodic grooming bouts (`GROOM_DELAY = 1.8` s, `GROOM_DURATION = 2.2` s,
+  `GROOM_GAP = 3.2` s) when calmly stationary and no rock/bark/butterfly probe is active. One antenna
+  at a time slowly arcs back (`0.72 * sin(pi * u)` envelope, `0.55/s` weight rate) to brush along its
+  front legs beside `body.seg(1..2)` while staying clear of solid ground/bark and preserving all
+  idle feeler speed and clearance bounds.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
