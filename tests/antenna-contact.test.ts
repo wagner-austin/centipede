@@ -126,7 +126,12 @@ test("calmly resting grooms one antenna at a time across alternating bouts, skip
     sense.prepare(dt, f, b, feelers, headMat);
   };
 
-  // Before GROOM_DELAY no grooming runs.
+  // A fresh never-moved centipede does not start grooming while standing on a static fixture.
+  step(GROOM_DELAY + 0.5, idleFrame, body);
+  expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
+
+  // Walk briefly, then stop: before GROOM_DELAY no grooming runs.
+  step(0.1, frame, body);
   step(GROOM_DELAY - 0.1, idleFrame, body);
   expect(sense.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.None]);
 
