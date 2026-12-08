@@ -132,3 +132,18 @@ test("handles zero-length segments, out-of-bounds segments, edge grazes, and dee
   expect(restOnBark(wood, clearPt, 0.005)).toBe(false);
   expect(clearPt.x).toBe(12.52);
 });
+
+test("turnFromBark falls back to the tangent ring and world up when an overhang meets a floor", () => {
+  const wood = box();
+  // Base hangs 0.01 below the box underside (y = 0, out = (0, -1, 0)) while a floor blocks any
+  // downward direction (v.y < -0.02). All five primary cone directions around out = (0, -1, 0)
+  // dip into the floor, while the horizontal tangent ring clears both the underside and the floor.
+  const p = new THREE.Vector3(0, -0.01, 0);
+  const d = new THREE.Vector3(0, 1, 0);
+  const clear = (v: THREE.Vector3): boolean => v.y >= -0.02 && barkClear(wood, p, v, 0.13, 0.005);
+  expect(clear(d)).toBe(false);
+  turnFromBark(wood, p, d, 0.13, 0.005, clear);
+  expect(clear(d)).toBe(true);
+  expect(d.length()).toBeCloseTo(1, 12);
+  expect(d.y).toBeGreaterThanOrEqual(-0.02);
+});

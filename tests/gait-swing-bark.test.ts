@@ -153,4 +153,89 @@ describe("Gait steep-bark swing lift", () => {
     expect(leg.foot.clone().sub(plainLeg.foot).dot(seg.ground)).toBeGreaterThan(4 * 0.08 * BUG_SCALE);
     expect(legInside(ridged.body, hip, pose.knee, pose.ankle)).toBe(false);
   });
+
+  test("falls back to segment stance when an overhanging ridge keeps the swinging ankle inside bark after 8 lifts", () => {
+    // Climb the +x wall (up = (1, 0, 0)) while a horizontal top shelf ahead provides a +y landing
+    // contact (stand = (0, 1, 0)) and a second overhanging block sits directly above the swinging
+    // foot along +y. Lifting along +x slides the +y-offset ankle horizontally inside the overhang
+    // across all 8 tries, triggering the SurfaceKind.Soil fallback so the ankle stands along +x.
+    const plainLayout = new TreeLayout([tree(standTree(buildScan("plain", boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05)), SCALE, 0))]);
+    const plain = climbWall(plainLayout);
+    const plainLeg = plain.gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (plainLeg === undefined) throw new Error("missing leg 8 side 1");
+    const plainHip = hipOf(plain.body, plainLeg.i, plainLeg.side, new THREE.Vector3());
+    const startP = plainLeg.p - 0.005, endP = plainLeg.p + 0.5;
+    const S = stride(1), D = duty(1);
+
+    // Start well within reach so 8 outward lifts along +x stay straight without keepReachable
+    // pulling the foot sideways; the ray seg -> foot passes underneath overhang while the +y-offset
+    // ankle sits inside it across all 8 lifts, exercising the SurfaceKind.Soil fallback.
+    const liftY = plainHip.y - 1.6, liftZ = plainHip.z + 1.0;
+    const targetSpot = new THREE.Vector3();
+    plain.gait.landingSpot(plainLeg, endP - (plainLeg.p + 0.02), S, D, targetSpot);
+    // Rotate a small box by +1.0 rad about Z so its +x face has normal (0.54, 0.84, 0) -> UP.
+    const rawLedge = boxMesh(-0.001, 0.001, -0.002, 0.002, -0.002, 0.002);
+    const cos = Math.cos(1.0), sin = Math.sin(1.0);
+    const cx = (FACE_X + 0.04) * TO_SCAN, cy = targetSpot.y * TO_SCAN, cz = targetSpot.z * TO_SCAN;
+    const ledgePos = new Float32Array(rawLedge.positions.length);
+    for (let k = 0; k < rawLedge.positions.length; k += 3) {
+      const vx = rawLedge.positions[k] ?? 0, vy = rawLedge.positions[k + 1] ?? 0, vz = rawLedge.positions[k + 2] ?? 0;
+      ledgePos[k] = vx * cos - vy * sin + cx;
+      ledgePos[k + 1] = vx * sin + vy * cos + cy;
+      ledgePos[k + 2] = vz + cz;
+    }
+    const ledge = { positions: ledgePos, normals: rawLedge.normals, uvs: rawLedge.uvs, indices: rawLedge.indices };
+    // First run with wall + tilted ledge to read the exact +y-offset ankle position.
+    const ledgeLayout = new TreeLayout([
+      tree(standTree(buildScan("wall", boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05)), SCALE, 0)),
+      tree(standTree(buildScan("ledge", ledge), SCALE, 0)),
+    ]);
+    const withLedge = climbWall(ledgeLayout);
+    const ledgeLeg = withLedge.gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (ledgeLeg === undefined) throw new Error("missing leg 8 side 1");
+    ledgeLeg.lift.set(FACE_X + 0.01, liftY, liftZ);
+    ledgeLeg.foot.copy(ledgeLeg.lift);
+    ledgeLeg.step = { kind: "swinging", start: startP, end: endP };
+    withLedge.gait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+    const ledgeStand = footUp(ledgeLeg.contact, withLedge.body.seg(8).ground, new THREE.Vector3());
+    const ledgePose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(withLedge.body, 8, hipOf(withLedge.body, 8, 1, new THREE.Vector3()), ledgeLeg.foot, withLedge.body.seg(8).ground, ledgeStand, ledgePose);
+    const a = ledgePose.ankle;
+    // Place an overhanging bark block strictly around the +y-offset ankle (above foot.y, below hip.y,
+    // inboard of foot.z) spanning x = a.x - 0.10 .. a.x + 1.5 so all 8 lifts along +x keep the ankle
+    // inside, triggering the SurfaceKind.Soil fallback which rotates the ankle down along +x clear.
+    const overhang = boxMesh(
+      (a.x - 0.10) * TO_SCAN, (a.x + 1.5) * TO_SCAN,
+      (a.y - 0.03) * TO_SCAN, (a.y + 0.25) * TO_SCAN,
+      (a.z - 0.03) * TO_SCAN, (a.z + 0.30) * TO_SCAN,
+    );
+    const layout = new TreeLayout([
+      tree(standTree(buildScan("wall", boxMesh(-0.05, 0.05, -0.01, 0.2, -0.05, 0.05)), SCALE, 0)),
+      tree(standTree(buildScan("ledge", ledge), SCALE, 0)),
+      tree(standTree(buildScan("overhang", overhang), SCALE, 0)),
+    ]);
+    const sim = climbWall(layout);
+    const leg = sim.gait.legs.find(l => l.i === 8 && l.side === 1);
+    if (leg === undefined) throw new Error("missing leg 8 side 1");
+    const seg = sim.body.seg(leg.i);
+    const hip = hipOf(sim.body, leg.i, leg.side, new THREE.Vector3());
+    leg.lift.set(FACE_X + 0.01, liftY, liftZ);
+    leg.foot.copy(leg.lift);
+    leg.contact.kind = SurfaceKind.Bark;
+    leg.contact.nx = 0; leg.contact.ny = 1; leg.contact.nz = 0;
+    leg.step = { kind: "swinging", start: startP, end: endP };
+
+    sim.gait.update(1 / 60, 0, 0.02, 1, S, D, newStats());
+    expect(leg.contact.kind).toBe(SurfaceKind.Soil);
+    const stand = footUp(leg.contact, seg.ground, new THREE.Vector3());
+    const pose: LegPose = {
+      knee: new THREE.Vector3(), ankle: new THREE.Vector3(),
+      out: new THREE.Vector3(), tipEnd: new THREE.Vector3(),
+    };
+    poseLeg(sim.body, leg.i, hip, leg.foot, seg.ground, stand, pose);
+    expect(legInside(sim.body, hip, pose.knee, pose.ankle)).toBe(false);
+  });
 });
