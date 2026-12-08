@@ -586,6 +586,20 @@ Following operator live playtesting on `centipede.austinwagner.org`:
     segment-stance (`SurfaceKind.Soil`) swing-frame fallback if an overhanging branch keeps a
     future-landing-tilted ankle inside bark (`tests/gait-swing-bark.test.ts`).
 
+### Revision 12: strictly gravity-relative slow-tracking camera and solid models (`eea0ced1`)
+
+Per live operator feedback on 2026-12-08:
+- **Strictly gravity-relative orbit camera (`src/camera.ts`):** Removed all dependence on the surface
+  normal under the centipede (`CLIMB_FOLLOW_RATE` auto-azimuth swinging, `elevationShare` under-limb
+  elevation flips, `turnToward`/`smoothUp` normal tracking, and normal-directed target/eye pushes).
+  `OrbitCam.update(dt, goal)` keeps player-chosen `az` and `el` strictly fixed relative to world
+  gravity `(0, 1, 0)` while slowly tracking the centipede's center via exponential wall-time ease
+  (`FOLLOW_RATE = 1.8`), stepping inward or lifting along world `+y` only when the camera eye itself
+  lands inside solid bark or rock.
+- **Solid bark and boulders:** Removed `src/occlusion.ts` and its Bayer dithered occlusion cut-out
+  shader hooks from `src/bark-shader.ts`, `src/tree-bark.ts`, `src/boulders.ts`, and `src/world.ts`
+  so trees and boulders render completely solid.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
