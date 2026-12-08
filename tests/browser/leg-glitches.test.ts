@@ -70,13 +70,18 @@ describe("walking-leg visual glitch regressions", () => {
     expect(stats.missedFootholds / blockedLegs).toBeLessThanOrEqual(3);
     expect(maxFrameMove).toBeLessThan(0.18 * BUG_SCALE);
 
-    // Once the obstacle clears, the holding reswing acquires the new foothold and plants cleanly.
+    // Once the obstacle clears, the holding reswing acquires the new foothold smoothly and plants cleanly.
     g.world.rocks.splice(g.world.rocks.indexOf(rock), 1);
     g.bug.body.findNearRocks();
+    let maxAcquireJump = 0;
+    prev.copy(leg.foot);
     for (let f = 0; f < 40 && leg.step.kind === "swinging"; f++) {
       g.bug.gait.update(DT * 4, 0, 0, 0, S, D, stats);
+      maxAcquireJump = Math.max(maxAcquireJump, leg.foot.distanceTo(prev));
+      prev.copy(leg.foot);
     }
     expect(leg.step.kind).toBe("planted");
+    expect(maxAcquireJump).toBeLessThan(0.55 * BUG_SCALE);
     await disposeGames();
   });
 
@@ -191,5 +196,73 @@ describe("walking-leg visual glitch regressions", () => {
     expect(leg.contact.kind === SurfaceKind.Soil || leg.contact.kind === SurfaceKind.Stone).toBe(true);
     expect(legInside(g.bug.body, leg.hip, leg.knee, leg.ankle)).toBe(false);
     await disposeGames();
+  });
+
+  test("5. swinging feet stay on their own side of the hip with smooth knees across dashes, sharp turns, and climbs", async () => {
+    const scenarios = [
+      {
+        name: "straight-dash",
+        start: undefined,
+        frames: 240,
+        drive: (f: number, g: ReturnType<typeof makeGame>): void => {
+          g.stick.updatePosition(0, -1);
+          g.press.dash = f >= 60 && f < 160;
+        },
+      },
+      {
+        name: "sharp-turns",
+        start: undefined,
+        frames: 300,
+        drive: (f: number, g: ReturnType<typeof makeGame>): void => {
+          const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0], [0.7, -0.7], [-0.7, 0.7]] as const;
+          const pair = dirs[Math.floor(f / 35) % dirs.length] ?? [0, -1];
+          g.stick.updatePosition(pair[0], pair[1]);
+          g.press.dash = f % 70 < 20;
+        },
+      },
+      {
+        name: "climb-turns",
+        start: ROUTES.get("foot"),
+        frames: 260,
+        drive: (f: number, g: ReturnType<typeof makeGame>): void => {
+          const sx = f < 130 ? 0 : f < 195 ? 0.8 : -0.8;
+          const sy = f < 130 ? -1 : -0.6;
+          g.stick.updatePosition(sx, sy);
+        },
+      },
+    ];
+    for (const sc of scenarios) {
+      const g = makeGame(undefined, sc.start);
+      const prevBend: (THREE.Vector3 | null)[] = g.bug.gait.legs.map(() => null);
+      let wrongSide = 0, maxDeg = 0, degInfo = "";
+      const d = new THREE.Vector3(), pProj = new THREE.Vector3();
+      const sf = new THREE.Vector3(), sideOut = new THREE.Vector3();
+      for (let f = 0; f < sc.frames; f++) {
+        sc.drive(f, g);
+        g.tick(DT);
+        g.bug.gait.legs.forEach((leg, idx) => {
+          const pb = held(prevBend[idx], idx, prevBend.length);
+          const bend = kneeBendOf(leg.hip, leg.knee, leg.ankle);
+          const up = g.bug.body.stance(leg.i), seg = g.bug.body.seg(leg.i);
+          sf.copy(seg.fwd).addScaledVector(up, -seg.fwd.dot(up)).normalize();
+          sideOut.crossVectors(up, sf).multiplyScalar(leg.side);
+          if (leg.step.kind === "swinging" && across(leg.hip, leg.foot, up, d).dot(sideOut) < 0) wrongSide++;
+          if (f > 1 && bend !== null && pb !== null) {
+            d.subVectors(leg.ankle, leg.hip).normalize();
+            pProj.copy(pb).addScaledVector(d, -pb.dot(d));
+            if (pProj.lengthSq() > 1e-6) {
+              pProj.normalize();
+              const deg = Math.abs(signedAngleAround(pProj, bend, d)) * (180 / Math.PI);
+              if (deg > maxDeg) { maxDeg = deg; degInfo = `${sc.name} f=${f} leg=${leg.i},${leg.side} deg=${deg.toFixed(1)}`; }
+            }
+          }
+          prevBend[idx] = bend;
+        });
+      }
+      expect(wrongSide, `${sc.name} swinging foot crossed spine`).toBe(0);
+      expect(g.bug.stats.legInSurface, `${sc.name} legInSurface`).toBe(0);
+      expect(maxDeg, degInfo).toBeLessThanOrEqual(25);
+      await disposeGames();
+    }
   });
 });
