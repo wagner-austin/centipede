@@ -674,6 +674,13 @@ Per live operator playtesting on 2026-12-08 ("i wish the camera like followed sl
 - **Zoomed-out framing (`src/camera.ts`):** Raised default `START.dist` from `36` to `52` and `MAX_DIST` from `72` to `96` so the centipede and clearing sit comfortably in frame from start.
 - **Responsive follow + soft lag leash (`src/camera.ts`):** Raised `FOLLOW_RATE` from `1.8` to `5.5` and added `MAX_FOLLOW_LAG = 3.5` in `OrbitCam.update` so sideways walking and dashing never outrun the viewport while keeping azimuth strictly manual (no auto-turn).
 
+### Revision 19: eliminate straight-run streaming and GC frame hitches (`d766aab8`)
+
+Per live phone telemetry (`portal_telemetry` rows `27720`, `27722`, `27724`) on 2026-12-08 showing steady 4–9 ms frames punctuated by 36–56 ms GC/chunk hitches and a 374 ms mid-run texture upload spike:
+- **Staggered 1-chunk/frame unloading and steady-state early-out (`src/chunks.ts`, `src/tree-field.ts`):** Unloads at most one out-of-range chunk or tree per frame instead of bursting 5 chunk disposals at a 25-unit crossing, skips redundant steady-state queue rebuilds when staying in the same chunk cell, and removes per-frame array spreads in `TreeField.update`.
+- **Zero-allocation `Centipede.pressers()` (`src/centipede.ts`):** Writes segment, leg, and antenna pressers directly into the reusable `Vector4` uniform array instead of allocating ~50 temporary arrays per frame.
+- **1-per-frame GPU bark texture pre-upload (`src/tree-bark.ts`, `src/world.ts`):** Queues decoded bark textures and calls `renderer.initTexture` for at most one texture per rendered frame in `world.place()`, pre-warming off-screen tree species' 2K maps so approaching a new tree mid-run never stalls `render()`.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
