@@ -660,6 +660,14 @@ Per live operator playtest feedback on 2026-12-08 ("also the controls suck sorry
 - **Reverted Revision 14 body-relative steering and slow reverse:** Restored `cameraWish` camera-relative directional steering across `src/input.ts`, `src/camera.ts`, `src/steering.ts`, `src/trail.ts`, `src/gait.ts`, `src/centipede.ts`, and `src/game.ts`, along with the camera-relative steering, input, climb, and browser test suites.
 - **Preserved Revisions 13 & 15:** Kept all Revision 13 top-of-tree stability and leg-clip fixes, Revision 15 calm standing-still idle rests (`Pace.Pause` 8–20 own s, 0.7 share) and subtle single-antenna front-leg grooming (`ProbeKind.Groom`), no-bail Vitest, and the diagnostic `probe` / `probe-fleet` targets.
 
+### Revision 17: eliminate walking-leg reswing jitter, tarsus tip spikes, hip-tuck folds, and knee flips (`f85fd63e`)
+
+Per live operator playtesting on 2026-12-08 ("im noticing some legs rhat are glitched why ??"):
+- **Calm missed-foothold hold (`src/gait.ts`):** Tracked missed-foothold reswings in `Gait.reswings` with a calm probe floor (`RESWING_MIN_TIME = 3` own s instead of `MIN_SWING_TIME = 0.22`) and held unstandable swinging feet steadily aloft (`0.15 * t` ease, steady hover rise) until a standable foothold appears, eliminating ~30+/s stopped leg vibration while preserving bit-for-bit `swing-defer` parity.
+- **Physical tarsus whip tip caps (`src/skeleton.ts`):** Lifted distal whip points (`t3`, `t4`) along the foot's surface stance (`footUp`) and clamped `foot -> t3` and `t3 -> t4` to `0.85 * tip` (`clampSpan`), eliminating 3.8× vertical tip spikes beside boulders and trunks while keeping open-ground and pressed-foot drawing unchanged.
+- **Unfolded swinging-foot fallback (`src/gait.ts`):** Treated `across(hip, foot, stand) < ankleInboard(i)` as cramped during swinging clearance, switching to segment stance (`SurfaceKind.Soil`) and enforcing `keepUnfolded(..., FOLD_LAND)` across fallback pulls so swinging ankles never cross the hip.
+- **Temporally smooth rendered knees (`src/leg-pose.ts`, `src/skeleton.ts`):** Added `poseLegSmooth` (`MAX_KNEE_STEP = 0.22` rad/frame) using per-leg `Leg.bend` memory in `writeLegs` to rotate knees smoothly across steep `tan θ = 1/1.2` pole flips and obstacle edges while preserving exact bone lengths and zero `legInSurface`.
+
 ## Stage three: leaves that yield under the centipede (deferred pending curved foliage meshes)
 
 Stage three ships the scans' leaf meshes, hung from stage two's branches. Leaves attached to the branches bend and droop a little at their stem under the centipede's
