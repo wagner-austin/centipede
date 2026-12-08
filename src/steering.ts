@@ -432,8 +432,9 @@ export class Steering {
     // it lets go once its time is up or it has drifted 1.2 out from the ring, and takes up a rock
     // whose ring it comes within half a unit of
     const f = this.follow;
-    if (f && (t > f.until || f.dist > f.rock.r + CLEARANCE + 1.2)) this.follow = null;
-    if (!this.follow) {
+    if (f) {
+      if (t > f.until || f.dist > f.rock.r + CLEARANCE + 1.2) this.follow = null;
+    } else {
       for (const r of this.rocks) {
         const dist = Math.hypot(r.x - x, r.z - z);
         if (dist < r.r + CLEARANCE + 0.5 && r !== this.lastFollowed) {
