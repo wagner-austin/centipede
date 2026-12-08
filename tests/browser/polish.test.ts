@@ -4,7 +4,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 import { find } from "../../src/dom.js";
 import type { Game } from "../../src/game.js";
 import { makeGame } from "./page.js";
-import { FOLLOW_RATE, MAX_DIST, MIN_DIST, START } from "../../src/camera.js";
+import { FOLLOW_RATE, MAX_DIST, MAX_FOLLOW_LAG, MIN_DIST, START } from "../../src/camera.js";
 import { refuseExternalAction } from "../../src/input.js";
 
 let game: Game;
@@ -261,14 +261,17 @@ test("camera limits zoom and elevation and can hold a fixed follow target", asyn
   expect(game.cam.target.equals(target)).toBe(true);
 });
 
-test("following, the camera tracks the target slowly by exponential wall-time ease, and the grass sways to the wall clock", (): void => {
+test("following, the camera tracks the target smoothly by exponential wall-time ease with a lag leash, and the grass sways to the wall clock", (): void => {
   game.cam.follow = true;
   const from = game.cam.target.clone();
-  game.cam.update(0.01, from.clone().setX(from.x + 10));
-  expect(game.cam.target.x - from.x).toBeCloseTo(10 * (1 - Math.exp(-FOLLOW_RATE * 0.01)), 9);
-  const goal = game.cam.target.clone().setX(game.cam.target.x + 10);
+  game.cam.update(0.01, from.clone().setX(from.x + 3));
+  expect(game.cam.target.x - from.x).toBeCloseTo(3 * (1 - Math.exp(-FOLLOW_RATE * 0.01)), 9);
+  const goal = game.cam.target.clone().setX(game.cam.target.x + 3);
   game.cam.update(0.5, goal);
-  expect(game.cam.target.x).toBeCloseTo(goal.x - 10 * Math.exp(-FOLLOW_RATE * 0.5), 9);
+  expect(game.cam.target.x).toBeCloseTo(goal.x - 3 * Math.exp(-FOLLOW_RATE * 0.5), 9);
+  const farGoal = game.cam.target.clone().setX(game.cam.target.x + 12);
+  game.cam.update(0.01, farGoal);
+  expect(farGoal.x - game.cam.target.x).toBeCloseTo(MAX_FOLLOW_LAG, 9);
   // the wind's clock is the game's own seconds, not the centipede's three times quicker ones
   game.tick(0.02);
   game.render(0.02);

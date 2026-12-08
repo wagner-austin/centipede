@@ -12,7 +12,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  FOLLOW_RATE, MAX_DIST, MIN_DIST, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START,
+  FOLLOW_RATE, MAX_DIST, MAX_FOLLOW_LAG, MIN_DIST, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -51,16 +51,21 @@ test("on the level, the camera stands where the world-up orbit puts it, exactly"
   }
 });
 
-test("keeps world up (0, 1, 0), azimuth, and elevation fixed while slowly tracking a moving goal", () => {
+test("keeps world up (0, 1, 0), azimuth, and elevation fixed while smoothly tracking a moving goal within the leash", () => {
   const { camera, cam } = rig(0, 0.66), goal = new THREE.Vector3(0, 50, 0);
-  cam.target.set(0, 40, 0);
+  cam.target.set(0, 47, 0);
   for (let k = 0; k < 60; k++) {
     cam.update(1 / 60, goal);
     expect(cam.up.toArray()).toStrictEqual([0, 1, 0]);
     expect(camera.up.toArray()).toStrictEqual([0, 1, 0]);
     expect([cam.az, cam.elevation()]).toStrictEqual([0, 0.66]);
   }
-  expect(cam.target.y).toBeCloseTo(40 + 10 * (1 - Math.exp(-FOLLOW_RATE)), 6);
+  expect(cam.target.y).toBeCloseTo(47 + 3 * (1 - Math.exp(-FOLLOW_RATE)), 6);
+  // A sudden jump farther than MAX_FOLLOW_LAG is leashed cleanly so the bug never leaves the viewport.
+  cam.target.set(0, 0, 0);
+  cam.update(1 / 60, new THREE.Vector3(20, 0, 0));
+  expect(cam.target.distanceTo(new THREE.Vector3(20, 0, 0))).toBeCloseTo(MAX_FOLLOW_LAG, 9);
+  expect([cam.az, cam.elevation()]).toStrictEqual([0, 0.66]);
   const { right, up, view } = axes(camera);
   expect(view.distanceTo(cam.arm(new THREE.Vector3()).negate())).toBeLessThan(1e-9);
   expect(up.distanceTo(cam.screenUp(new THREE.Vector3()))).toBeLessThan(1e-9);
@@ -191,8 +196,8 @@ test("defaults further back from the centipede and zooms out past the default up
   const elNode = document.createElement("div");
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500);
   const cam = new OrbitCam(camera, elNode, () => undefined, new Ground(openTrees()));
-  expect(START.dist).toBe(36);
-  expect(MAX_DIST).toBe(72);
+  expect(START.dist).toBe(52);
+  expect(MAX_DIST).toBe(96);
   expect(MAX_DIST).toBeGreaterThan(START.dist);
   expect(cam.dist).toBe(START.dist);
   elNode.dispatchEvent(new WheelEvent("wheel", { deltaY: 300 }));
