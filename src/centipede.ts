@@ -288,6 +288,11 @@ export class Centipede {
     });
   }
 
+  /** Update the body and leg bioluminescent emissive highlights for the dusk-to-night phase. */
+  setGlow(night: number): void {
+    this.m.setGlow(night);
+  }
+
   /**
    * What of the animal presses grass aside: the body a swath as wide as its legs are close to it,
    * each foot a little round its foothold, and the antenna tips what they brush.

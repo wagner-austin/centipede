@@ -12,6 +12,7 @@ import { CHUNK, ChunkField } from "./chunks.js";
 import { Ground } from "./ground.js";
 import { groundGeometry } from "./ground-mesh.js";
 import type { Obstacle } from "./rocks.js";
+import { DUSK_SKY, NIGHT_SKY, newSkyState, sampleSky, type SkyState } from "./sky-cycle.js";
 import { ORIGIN_START, type StartPose } from "./start.js";
 import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
 import { TERRAIN_GLSL } from "./terrain.js";
@@ -22,15 +23,17 @@ import { seededRandom } from "./world/random.js";
 
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
 /**
- * Daylight forest-clearing sky palette shared by the visible sky dome and baked reflection
- * environment so specular highlights match the visible sky.
+ * Dusk-to-night forest sky palette shared by the visible sky dome and baked reflection environment.
+ * Golden-violet dusk is the brightest phase (no harsh midday), transitioning into starlit night.
  */
 export const SKY = {
-  zenith: 0x2b6bc4,
-  horizon: 0xa8cbe8,
-  ground: 0x4a3a2a,
-  sun: 0xfff1d0,
-  sunDirection: new THREE.Vector3(4.5, 7, 3.5).normalize(),
+  zenith: DUSK_SKY.zenith,
+  horizon: DUSK_SKY.horizon,
+  ground: DUSK_SKY.ground,
+  sun: DUSK_SKY.sun,
+  sunDirection: DUSK_SKY.sunDirection,
+  moon: NIGHT_SKY.moon,
+  moonDirection: NIGHT_SKY.moonDirection,
 } as const;
 
 // Every world reads the same fixed-seed pixels; renderer textures remain owned by each world.
@@ -100,6 +103,9 @@ function soilCanvas(): HTMLCanvasElement {
 /** The world as the rest of the game sees it. */
 export interface World {
   readonly sun: THREE.DirectionalLight;
+  readonly hemi: THREE.HemisphereLight;
+  /** Current interpolated dusk-to-night sky and lighting state, refreshed on every place() call. */
+  readonly sky: SkyState;
   /** Every obstacle in the chunks that exist, shared with steering, legs and butterflies. */
   readonly rocks: Obstacle[];
   readonly chunks: ChunkField;
@@ -112,8 +118,8 @@ export interface World {
   readonly barkLoaded: Promise<string | null>;
   /** Soil, stones and trees: what everything touches. */
   readonly ground: Ground;
-  /** Prepare the reflection environment, ground, and sky for a rendered frame. */
-  place(camera: THREE.Camera, focus: THREE.Vector3): void;
+  /** Prepare the reflection environment, ground, sky cycle, and pre-uploaded bark textures for a frame. */
+  place(camera: THREE.Camera, focus: THREE.Vector3, t?: number): void;
   /** Drop the baked reflection environment so the next rendered frame re-bakes it after WebGL context restoration. */
   resetEnvironment(): void;
 }
@@ -141,35 +147,62 @@ export function worldTreeLayout(): TreeLayout {
 export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, clearance: number, start: StartPose, assets: string, layout: TreeLayout): World {
   // The reflection map is only needed when a frame is drawn, not while simulating a walk.
   scene.environment = null;
-  const horizonColor = new THREE.Color(SKY.horizon);
+  const sky = newSkyState();
+  const horizonColor = sky.horizon.clone();
   scene.background = horizonColor;
   scene.fog = null;
-  // sky: sunlit sky-blue horizon rising to a deep daylight blue zenith with procedural daylight
-  // clouds and a warm solar glow; standard clip coordinates keep it inside [near, far] on every GPU
+  // sky: continuous golden-violet dusk to starlit moonlit night dome with drifting twilight clouds,
+  // low setting dusk sun, rising silver moon, and two-layer procedural twinkling starfield
+  const skyUniforms = {
+    zenith: { value: sky.zenith.clone() },
+    horizon: { value: horizonColor.clone() },
+    ground: { value: sky.ground.clone() },
+    sunColor: { value: new THREE.Color(SKY.sun) },
+    sunDir: { value: SKY.sunDirection.clone() },
+    moonColor: { value: new THREE.Color(SKY.moon) },
+    moonDir: { value: SKY.moonDirection.clone() },
+    night: { value: 0 },
+    uTime: { value: 0 },
+  };
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: {
-      zenith: { value: new THREE.Color(SKY.zenith) },
-      horizon: { value: horizonColor.clone() },
-      ground: { value: new THREE.Color(SKY.ground) },
-      sunColor: { value: new THREE.Color(SKY.sun) },
-      sunDir: { value: SKY.sunDirection.clone() },
-    },
+    uniforms: skyUniforms,
     vertexShader: "varying vec3 vDir; void main() {"
       + " vDir = normalize(position);"
       + " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir; varying vec3 vDir;"
+    fragmentShader: "uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir;"
+      + " uniform vec3 moonColor; uniform vec3 moonDir; uniform float night; uniform float uTime; varying vec3 vDir;"
+      + " float starHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }"
+      + " float starLayer(vec3 d, float scale, float thresh, float speed) {"
+      + "   vec3 cell = floor(d * scale); vec3 f = fract(d * scale) - 0.5;"
+      + "   float rnd = starHash(cell); float on = step(thresh, rnd);"
+      + "   vec3 jitter = vec3(starHash(cell + 1.3), starHash(cell + 2.7), starHash(cell + 4.1)) - 0.5;"
+      + "   float dist = length(f - jitter * 0.45);"
+      + "   float twinkle = 0.65 + 0.35 * sin(uTime * speed + rnd * 62.8318);"
+      + "   return on * smoothstep(0.16, 0.015, dist) * twinkle;"
+      + " }"
       + " void main() { vec3 d = normalize(vDir); float h = d.y;"
-      + " vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.5)) : mix(horizon, ground, pow(-h, 0.45));"
+      + " vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.52)) : mix(horizon, ground, pow(-h, 0.45));"
       + " float cloudBand = smoothstep(0.03, 0.16, h) * smoothstep(0.95, 0.52, h);"
-      + " vec2 cuv = d.xz / (max(h, 0.05) + 0.22);"
+      + " vec2 cuv = d.xz / (max(h, 0.05) + 0.22) + vec2(uTime * 0.008, uTime * 0.004);"
       + " float c1 = sin(cuv.x * 1.4 + sin(cuv.y * 1.1)) * cos(cuv.y * 1.3 - cos(cuv.x * 0.9));"
       + " float c2 = sin(cuv.x * 2.9 - cuv.y * 2.3) * 0.35;"
       + " float clouds = smoothstep(0.18, 0.78, c1 * 0.65 + c2 + 0.25) * cloudBand;"
       + " float sunDot = max(dot(d, sunDir), 0.0);"
-      + " vec3 cloudCol = mix(vec3(0.92, 0.95, 1.0), sunColor, 0.25 * pow(sunDot, 3.0));"
-      + " sky = mix(sky, cloudCol, clouds * 0.72);"
-      + " sky += sunColor * (0.28 * pow(sunDot, 12.0) + 0.95 * smoothstep(0.9965, 0.9992, sunDot));"
+      + " float moonDot = max(dot(d, moonDir), 0.0);"
+      + " float duskVis = 1.0 - smoothstep(0.05, 0.75, night);"
+      + " float nightVis = smoothstep(0.15, 0.85, night);"
+      + " vec3 duskCloud = mix(vec3(0.76, 0.56, 0.64), sunColor, 0.45 * pow(sunDot, 2.0));"
+      + " vec3 nightCloud = mix(vec3(0.08, 0.12, 0.24), moonColor * 0.42, 0.45 * pow(moonDot, 3.0));"
+      + " vec3 cloudCol = mix(duskCloud, nightCloud, night);"
+      + " sky = mix(sky, cloudCol, clouds * mix(0.62, 0.38, night));"
+      + " sky += sunColor * duskVis * (0.34 * pow(sunDot, 8.0) + 0.85 * smoothstep(0.994, 0.9988, sunDot));"
+      + " sky += moonColor * nightVis * (0.22 * pow(moonDot, 16.0) + 1.15 * smoothstep(0.9972, 0.9992, moonDot));"
+      + " float starMask = smoothstep(0.05, 0.24, h) * nightVis * (1.0 - clouds * 0.75);"
+      + " float s1 = starLayer(d, 58.0, 0.985, 2.2);"
+      + " float s2 = starLayer(d, 118.0, 0.99, 3.6);"
+      + " vec3 starTint = mix(vec3(0.78, 0.88, 1.0), vec3(1.0, 0.92, 0.78), starHash(floor(d * 58.0) + 9.1));"
+      + " sky += starTint * (s1 * 1.15 + s2 * 0.85) * starMask;"
       + " gl_FragColor = vec4(sky, 1.0);\n"
       + " #include <tonemapping_fragment>\n"
       + " #include <colorspace_fragment>\n }",
@@ -179,8 +212,9 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   skyDome.renderOrder = -1;
   scene.add(skyDome);
 
-  scene.add(new THREE.HemisphereLight(0xcfdcec, 0x4a3826, 0.55));
-  const sun = new THREE.DirectionalLight(0xffe2b8, 2.8);
+  const hemi = new THREE.HemisphereLight(DUSK_SKY.hemiSky, DUSK_SKY.hemiGround, DUSK_SKY.hemiIntensity);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(DUSK_SKY.keyLight, DUSK_SKY.keyIntensity);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
@@ -232,10 +266,22 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const trees = new TreeField(scene, layout, materials);
 
   return {
-    sun, rocks, chunks, trees, ground, barkLoaded: bark.loaded,
-    place(camera, focus): void {
+    sun, hemi, sky, rocks, chunks, trees, ground, barkLoaded: bark.loaded,
+    place(camera, focus, t = 0): void {
+      sampleSky(t, sky);
+      horizonColor.copy(sky.horizon);
+      skyUniforms.zenith.value.copy(sky.zenith);
+      skyUniforms.horizon.value.copy(sky.horizon);
+      skyUniforms.ground.value.copy(sky.ground);
+      skyUniforms.night.value = sky.night;
+      skyUniforms.uTime.value = t;
+      sun.color.copy(sky.keyColor);
+      sun.intensity = sky.keyIntensity;
+      hemi.color.copy(sky.hemiSky);
+      hemi.groundColor.copy(sky.hemiGround);
+      hemi.intensity = sky.hemiIntensity;
       if (scene.environment === null) {
-        // Bake the same sky gradient once, immediately before the first rendered frame.
+        // Bake the twilight sky gradient once, immediately before the first rendered frame.
         const skyTop = new THREE.Color(SKY.zenith), skyHorizon = new THREE.Color(SKY.horizon), skyLow = new THREE.Color(SKY.ground);
         const envScene = new THREE.Scene();
         envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({

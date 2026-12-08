@@ -31,6 +31,65 @@ const CUTICLE_RELIEF = 2.5;
 /** A full turn, the plate's discs' sweep: a sum, so that no larger sweep (the same circle) can stand in for it. */
 const TURN = Math.PI + Math.PI;
 
+/** The plate's bioluminescent glow colours: ice-cyan on dorsal bars and leg rings, warm amber on tips. */
+const GLOW_CYAN = 0x62ecff, GLOW_AMBER = 0xffb34d;
+
+/**
+ * Emissive mask matching plateCanvas's cream markings on pure black so the slate-blue cuticle keeps
+ * its exact colour while the pale bars, front spots, side accents and dorsal line glow selectively.
+ */
+function plateEmissiveCanvas(): HTMLCanvasElement {
+  const n = 256, { canvas, g } = paint(n, n);
+  g.fillStyle = "#000000"; g.fillRect(0, 0, n, n);
+  const glow = (u: number, v: number, ru: number, rv: number, a: number, rot: number): void => {
+    g.save();
+    g.translate(n * u, n * v); g.rotate(rot); g.scale(ru / rv, 1);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, n * rv);
+    grad.addColorStop(0, `rgba(255,255,255,${a})`);
+    grad.addColorStop(0.5, `rgba(255,255,255,${a * 0.7})`);
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad; g.beginPath(); g.arc(0, 0, n * rv, 0, TURN); g.fill();
+    g.restore();
+  };
+  for (const s of [-1, 1]) {
+    glow(0.5 + s * 0.27, 0.85, 0.11, 0.048, 1, s * 0.25);
+    glow(0.5 + s * 0.09, 0.9, 0.032, 0.026, 0.85, 0);
+    glow(0.5 + s * 0.43, 0.55, 0.018, 0.18, 0.55, 0);
+  }
+  g.fillStyle = "rgba(255,255,255,0.45)"; g.fillRect(n * 0.492, n * 0.16, n * 0.016, n * 0.72);
+  return canvas;
+}
+
+/** Emissive mask for the head capsule's paired cream spots and midline. */
+function headEmissiveCanvas(): HTMLCanvasElement {
+  const n = 128, { canvas, g } = paint(n, n);
+  g.fillStyle = "#000000"; g.fillRect(0, 0, n, n);
+  g.fillStyle = "rgba(255,255,255,0.9)";
+  for (const s of [-1, 1]) { g.beginPath(); g.ellipse(n * (0.5 + s * 0.14), n * 0.5, n * 0.045, n * 0.065, 0, 0, TURN); g.fill(); }
+  g.fillStyle = "rgba(255,255,255,0.5)"; g.fillRect(n * 0.485, 0, n * 0.03, n * 0.68);
+  return canvas;
+}
+
+/**
+ * Emissive ring mask for a banded leg article: illuminates slender strips centred between the dark
+ * navy bands so the cream segments shimmer cleanly in dusk and bloom at night.
+ */
+function bandEmissiveCanvas(bands: readonly Ring[]): HTMLCanvasElement {
+  const w = 4, h = 256, { canvas, g } = paint(w, h);
+  g.fillStyle = "#000000"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < bands.length; i++) {
+    const cur = held(bands[i], i, bands.length);
+    const nextV = i + 1 < bands.length ? held(bands[i + 1], i + 1, bands.length)[0] : 1;
+    const mid = 0.5 * (cur[0] + nextV), half = 0.035;
+    const grad = g.createLinearGradient(0, h * (mid - half), 0, h * (mid + half));
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.5, "rgba(255,255,255,0.95)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad; g.fillRect(0, h * (mid - half), w, h * 2 * half);
+  }
+  return canvas;
+}
+
 /**
  * Plate texture: slate blue, mottled darker, a pair of pale cream bars at the front corners and a
  * smaller pair beside the middle, a dark posterior margin with the slit of the dorsal breathing hole
@@ -336,12 +395,17 @@ function headCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-function makeHead(): { head: THREE.Group; forcipules: THREE.Group[] } {
+function makeHead(): { head: THREE.Group; forcipules: THREE.Group[]; capsuleMat: THREE.MeshPhysicalMaterial } {
   const head = new THREE.Group();
   head.name = "head";
   head.matrixAutoUpdate = false;
-  const capsule = new THREE.Mesh(plateGeometry({ n: 2.2, rim: 0.4, dome: 0.6, under: 0.55, shear: 0, arch: 0 }),
-    chitin(0xffffff, { map: canvasTexture(headCanvas(), true) }));
+  const capsuleMat = chitin(0xffffff, {
+    map: canvasTexture(headCanvas(), true),
+    emissive: GLOW_CYAN,
+    emissiveMap: canvasTexture(headEmissiveCanvas(), false),
+    emissiveIntensity: 0.75,
+  });
+  const capsule = new THREE.Mesh(plateGeometry({ n: 2.2, rim: 0.4, dome: 0.6, under: 0.55, shear: 0, arch: 0 }), capsuleMat);
   capsule.scale.set(0.19 * BUG_SCALE, 0.075 * BUG_SCALE, 0.18 * BUG_SCALE);
   capsule.position.set(0, 0.03 * BUG_SCALE, 0.06 * BUG_SCALE);
   capsule.castShadow = capsule.receiveShadow = true;
@@ -365,7 +429,7 @@ function makeHead(): { head: THREE.Group; forcipules: THREE.Group[] } {
     head.add(f);
     return f;
   });
-  return { head, forcipules };
+  return { head, forcipules, capsuleMat };
 }
 
 /** Every mesh of the centipede, posed each frame by the simulation. */
@@ -382,6 +446,8 @@ export interface Model {
   readonly ultimate: THREE.InstancedMesh;
   readonly head: THREE.Group;
   readonly forcipules: readonly THREE.Group[];
+  /** Scale body and leg emissive highlight radiance for the dusk-to-night factor in [0, 1]. */
+  setGlow(night: number): void;
 }
 
 /** The colour of antenna article k: dark rings among the first eight, amber brightening toward the tip. */
@@ -418,10 +484,12 @@ export function buildModel(scene: THREE.Scene): Model {
   const tergiteGeo = plateGeometry({ n: 3.0, rim: 0.3, dome: 0.7, under: 0.3, shear: 0.12, arch: 0.4 });
   // the roughness map's green, 0.41 to 0.5 on the grain and toward 0.75 in the pits, scales the material's
   // 1: the grain about the old plates' 0.42 and polished on its high points, the pits and sockets duller
-  const tergites = instanced(tergiteGeo, chitin(0xffffff, { map: plateTex,
+  const tergiteMat = chitin(0xffffff, { map: plateTex,
     normalMap: canvasTexture(normalCanvas(plate, CUTICLE_RELIEF), false), normalScale: new THREE.Vector2(1, 1),
     roughnessMap: canvasTexture(roughnessCanvas(plate), false), roughness: 1,
-    clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.6 }), PLATES);
+    emissive: GLOW_CYAN, emissiveMap: canvasTexture(plateEmissiveCanvas(), false), emissiveIntensity: 0.75,
+    clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.6 });
+  const tergites = instanced(tergiteGeo, tergiteMat, PLATES);
   tergites.name = "tergites";
   const c = new THREE.Color();
   for (let k = 0; k < PLATES; k++) tergites.setColorAt(k, plateTint(k, c));
@@ -434,24 +502,55 @@ export function buildModel(scene: THREE.Scene): Model {
     sheen: 0.4, sheenColor: new THREE.Color(0x8090a8), sheenRoughness: 0.5, envMapIntensity: 0.5 }));
 
   const legMat = (bands: readonly Ring[]): THREE.MeshStandardMaterial =>
-    new THREE.MeshStandardMaterial({ color: 0xd6d0c4, map: canvasTexture(bandCanvas(bands, CREAM, NAVY), true), roughness: 0.5 });
+    new THREE.MeshStandardMaterial({
+      color: 0xd6d0c4,
+      map: canvasTexture(bandCanvas(bands, CREAM, NAVY), true),
+      emissive: GLOW_CYAN,
+      emissiveMap: canvasTexture(bandEmissiveCanvas(bands), false),
+      emissiveIntensity: 0.55,
+      roughness: 0.5,
+    });
   const coxa = instanced(articleGeometry(1, 0.8, 0.12, 14), new THREE.MeshStandardMaterial({ color: PALE, roughness: 0.55 }), legCount);
-  const femur = instanced(spinedBone(1, 0.82, 8, LEG_SPINES), legMat(rings(4, 0.085)), legCount);
-  const tibia = instanced(spinedBone(1, 0.75, 8, LEG_SPINES), legMat(rings(4, 0.085, 0.25)), legCount);
-  const tarsus = instanced(boneGeometry(1, 0.86, 6),
-    new THREE.MeshStandardMaterial({ map: canvasTexture(bandCanvas(rings(3, 0.05), TARSUS_AMBER, TARSUS_JOINT), true), roughness: 0.45 }), legCount * TARSUS_BONES);
-  const joints = instanced(new THREE.SphereGeometry(1, 8, 6), chitin(0xd8cba6, { clearcoat: 0.2 }), legCount * 2);
+  const femurMat = legMat(rings(4, 0.085));
+  const tibiaMat = legMat(rings(4, 0.085, 0.25));
+  const femur = instanced(spinedBone(1, 0.82, 8, LEG_SPINES), femurMat, legCount);
+  const tibia = instanced(spinedBone(1, 0.75, 8, LEG_SPINES), tibiaMat, legCount);
+  const tarsusMat = new THREE.MeshStandardMaterial({
+    map: canvasTexture(bandCanvas(rings(3, 0.05), TARSUS_AMBER, TARSUS_JOINT), true),
+    emissive: GLOW_AMBER,
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
+  });
+  const tarsus = instanced(boneGeometry(1, 0.86, 6), tarsusMat, legCount * TARSUS_BONES);
+  const jointMat = chitin(0xd8cba6, { clearcoat: 0.2, emissive: GLOW_CYAN, emissiveIntensity: 0.65 });
+  const joints = instanced(new THREE.SphereGeometry(1, 8, 6), jointMat, legCount * 2);
 
-  const antennae = instanced(boneGeometry(1, 0.85, 5), chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5 }), ANTENNA_ARTICLES * 2);
+  const antennaMat = chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5, emissive: GLOW_AMBER, emissiveIntensity: 0.35 });
+  const antennae = instanced(boneGeometry(1, 0.85, 5), antennaMat, ANTENNA_ARTICLES * 2);
   for (let s = 0; s < 2; s++) for (let k = 0; k < ANTENNA_ARTICLES; k++) antennae.setColorAt(s * ANTENNA_ARTICLES + k, antennaColor(k, c));
   antennae.castShadow = false;
   antennae.name = "antennae";
 
-  const ultimate = instanced(boneGeometry(1, 0.88, 5), chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5 }), ULTIMATE_ARTICLES * 2);
+  const ultimateMat = chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5, emissive: GLOW_AMBER, emissiveIntensity: 0.35 });
+  const ultimate = instanced(boneGeometry(1, 0.88, 5), ultimateMat, ULTIMATE_ARTICLES * 2);
   for (let s = 0; s < 2; s++) for (let k = 0; k < ULTIMATE_ARTICLES; k++) ultimate.setColorAt(s * ULTIMATE_ARTICLES + k, ultimateColor(k, c));
   ultimate.name = "ultimate";
 
-  const { head, forcipules } = makeHead();
+  const { head, forcipules, capsuleMat } = makeHead();
+  const setGlow = (night: number): void => {
+    const dorsal = lerp(0.75, 2.25, night);
+    const ringsGlow = lerp(0.55, 1.9, night);
+    const jointGlow = lerp(0.65, 2.0, night);
+    const tipGlow = lerp(0.35, 1.45, night);
+    tergiteMat.emissiveIntensity = dorsal;
+    capsuleMat.emissiveIntensity = dorsal;
+    femurMat.emissiveIntensity = ringsGlow;
+    tibiaMat.emissiveIntensity = ringsGlow;
+    jointMat.emissiveIntensity = jointGlow;
+    tarsusMat.emissiveIntensity = tipGlow;
+    antennaMat.emissiveIntensity = tipGlow;
+    ultimateMat.emissiveIntensity = tipGlow;
+  };
   scene.add(tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head);
-  return { tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head, forcipules };
+  return { tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head, forcipules, setGlow };
 }

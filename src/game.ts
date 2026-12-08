@@ -18,6 +18,7 @@ import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find } from "./dom.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
+import { FramePipeline } from "./frame-pipeline.js";
 import { buildModel } from "./model.js";
 import { BODY_BACK, ORIGIN_START, type StartPose } from "./start.js";
 import { CLEARANCE, climbing } from "./steering.js";
@@ -59,6 +60,7 @@ export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
+  readonly pipeline: FramePipeline;
   readonly world: World;
   readonly bug: Centipede;
   readonly flock: Flock;
@@ -119,6 +121,7 @@ export class Game {
     // drawn as far as any tree is kept: the ground is lost to the scene's haze long before, and bark
     // to its own; a far plane farther back costs depth precision next to nothing, which the near sets
     this.camera = new THREE.PerspectiveCamera(42, win.innerWidth / win.innerHeight, 0.03, LOAD_MARGIN + UNLOAD_SLACK);
+    this.pipeline = new FramePipeline(this.renderer, this.scene, this.camera);
     this.world = buildWorld(this.scene, this.renderer, CLEARANCE, start, deps.assets, layout);
     // a bark texture that failed to load is named on the page, and stays there
     void this.world.barkLoaded.then(fault => { if (fault !== null) this.showFault(fault); });
@@ -187,6 +190,7 @@ export class Game {
     this.events.abort();
     for (const dispose of this.inputDisposers.splice(0)) dispose();
     this.cam.dispose();
+    this.pipeline.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
@@ -244,7 +248,7 @@ export class Game {
   resize(w: number, h: number): void {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.pipeline.resize(w, h, Math.min(this.win.devicePixelRatio, 2));
   }
 
   /** Read the stick, keys and buttons into the steering's wish, once per frame. */
@@ -315,13 +319,16 @@ export class Game {
     const tRender0 = this.win.performance.now();
     const cam = this.cam, target = cam.target;
     cam.update(dt, this.bug.centre(this.centreV));
-    this.world.place(this.camera, target);
-    this.world.sun.position.set(target.x + 4.5, target.y + 7, target.z + 3.5);
+    this.world.place(this.camera, target, this.t);
+    const sky = this.world.sky;
+    this.world.sun.position.copy(target).add(sky.keyOffset);
     this.world.sun.target.position.copy(target);
+    this.bug.setGlow(sky.night);
+    this.pipeline.setBloom(sky.bloomStrength);
     const grass = this.world.chunks.grass;
     grass.sway(this.t);
     grass.pressed(this.pressOff ? 0 : this.bug.pressers(grass.pressers));
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render();
     this.lastTimings.renderMs = this.win.performance.now() - tRender0;
   }
 }
