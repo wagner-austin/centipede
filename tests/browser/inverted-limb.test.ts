@@ -25,6 +25,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { Game } from "../../src/game.js";
 import { cameraWish } from "../../src/input.js";
+import { occlusionFade } from "../../src/occlusion.js";
 import { ROUTES } from "../../src/routes.js";
 import { climbing, wishAlong, type Drive } from "../../src/steering.js";
 import { FINE_DT, INVERTED_UP, InvertedRecorder, SlipRecorder, type InvertedWindow, type LegFrame, type Slip } from "../climb/recorders.js";
@@ -46,10 +47,10 @@ interface Walked {
   readonly fewestPlanted: number;
   readonly fewestDown: number;
   readonly highestNy: number;
-  /** Over the drawn frames: how many had the camera in wood, and while inverted its least distance from what it looks at and how many points of its sight line lay in wood. */
+  /** Over the drawn frames: how many had the camera in wood, and while inverted its least distance from what it looks at and how many occluded sightline points were not opened by the cutout shader. */
   readonly cameraInWood: number;
   readonly cameraNearest: number;
-  readonly sightInWood: number;
+  readonly unoccludedSight: number;
   readonly slip: Slip;
 }
 
@@ -100,7 +101,7 @@ function walk(g: Game, route: readonly P3[], fine: (i: number) => boolean): Walk
   const along = new THREE.Vector3(LIMB_FAR.x - LIMB_NEAR.x, LIMB_FAR.y - LIMB_NEAR.y, LIMB_FAR.z - LIMB_NEAR.z).normalize();
   const inverted = new InvertedRecorder({ x: along.x, y: along.y, z: along.z }), slips = new SlipRecorder(), wood = g.bug.body.ground.trees;
   let i = 0, t = 0, ticks = 0, fewestPlanted = Infinity, fewestDown = Infinity, highestNy = -Infinity;
-  let cameraInWood = 0, cameraNearest = Infinity, sightInWood = 0;
+  let cameraInWood = 0, cameraNearest = Infinity, unoccludedSight = 0;
   while (i < route.length && ticks < MOST) {
     const h = g.bug.trail.head, to = route[i];
     if (to === undefined) throw new Error("INVERTED_ROUTE_SHORT");
@@ -118,10 +119,12 @@ function walk(g: Game, route: readonly P3[], fine: (i: number) => boolean): Walk
       if (wood.woodGap(c.x, c.y, c.z) <= 0) cameraInWood++;
       if (hanging) {
         cameraNearest = Math.min(cameraNearest, c.distanceTo(g.cam.target));
-        // nine points of the sight line, from a twelfth to three quarters of the way to the body
+        // nine points of the sight line, from a twelfth to three quarters of the way to the body:
+        // any intervening limb wood must be opened by the active occlusion cutout uniforms.
+        const occCam = g.world.occlusion.uCutoutCam.value, occTarget = g.world.occlusion.uCutoutTarget.value;
         for (let s = 1; s < 10; s++) {
           _sight.lerpVectors(c, g.cam.target, s / 12);
-          if (wood.woodGap(_sight.x, _sight.y, _sight.z) <= 0) sightInWood++;
+          if (wood.woodGap(_sight.x, _sight.y, _sight.z) <= 0 && occlusionFade(_sight, occCam, occTarget) < 0.99) unoccludedSight++;
         }
       }
     }
@@ -133,7 +136,7 @@ function walk(g: Game, route: readonly P3[], fine: (i: number) => boolean): Walk
     fewestDown = Math.min(fewestDown, planted.filter(l => l.contact.ny < -0.5).length);
     highestNy = Math.max(highestNy, ...planted.map(l => l.contact.ny));
   }
-  return { reached: i, window: inverted.window(), fewestPlanted, fewestDown, highestNy, cameraInWood, cameraNearest, sightInWood, slip: slips.slip() };
+  return { reached: i, window: inverted.window(), fewestPlanted, fewestDown, highestNy, cameraInWood, cameraNearest, unoccludedSight, slip: slips.slip() };
 }
 
 /** Hold one way along the route to the bounds the header states. */
@@ -149,7 +152,7 @@ function expectInvertedWalk(g: Game, w: Walked, points: number): void {
   expect(w.slip.excursion).toBeLessThan(1e-3);
   expect(w.cameraInWood).toBe(0);
   expect(w.cameraNearest).toBeGreaterThan(10);
-  expect(w.sightInWood).toBe(0);
+  expect(w.unoccludedSight).toBe(0);
   const s = g.bug.stats;
   expect([s.nonFinite, s.legInSurface, s.bellyClip, s.stretchOver]).toStrictEqual([0, 0, 0, 0]);
 }

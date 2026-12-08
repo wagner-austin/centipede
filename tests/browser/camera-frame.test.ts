@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import {
-  MAX_DIST, MIN_DIST, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START, TARGET_CLEAR,
+  CLIMB_FOLLOW_MAX, MAX_DIST, MIN_DIST, OrbitCam, PULL_IN_RATE, REACH_EASE_RATE, START, TARGET_CLEAR,
 } from "../../src/camera.js";
 import { BODY_H, SEGMENTS, segS } from "../../src/dimensions.js";
 import { Ground } from "../../src/ground.js";
@@ -65,19 +65,34 @@ test("keeps world up (0, 1, 0) permanently even as the surface normal rotates th
   cam.dispose();
 });
 
-test("keeps azimuth and full distance completely calm when intervening bark sits between camera and target", () => {
+test("keeps full distance calm through intervening bark and eases azimuth gently within CLIMB_FOLLOW_MAX unless dragging", () => {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.03, 500), elNode = document.createElement("div");
-  // Intervening branch spans z in [2, 6] while camera eye sits in open air at z = 10
+  // Intervening branch spans z in [2, 6] while camera eye sits in open air at radius 10
   const cam = new OrbitCam(camera, elNode, () => undefined, {
     barkClearance: (p: THREE.Vector3): number => (p.length() >= 2 && p.length() <= 6 ? 0 : 10),
   });
-  cam.setView(Math.PI - 0.1, 0.4, 10);
+  const startAz = Math.PI - 0.1;
+  cam.setView(startAz, 0.4, 10);
   const origin = new THREE.Vector3(), trunkNormal = new THREE.Vector3(0, 0, 1);
-  for (let k = 0; k < 60; k++) {
+  // While holding a pointer drag, azimuth stays strictly locked and distance stays at full 10.
+  elNode.setPointerCapture = (): void => undefined;
+  elNode.releasePointerCapture = (): void => undefined;
+  elNode.hasPointerCapture = (): boolean => true;
+  elNode.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 1, clientX: 50, clientY: 50 }));
+  for (let k = 0; k < 10; k++) {
     cam.update(0.1, origin, trunkNormal);
-    expect(cam.az).toBe(Math.PI - 0.1);
+    expect(cam.az).toBe(startAz);
     expect(camera.position.distanceTo(origin)).toBeCloseTo(10, 9);
   }
+  elNode.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 1 }));
+  // After release, azimuth eases gently toward the trunk face bounded by CLIMB_FOLLOW_MAX while
+  // full distance stays at 10 (no sightline arm-yank; occlusion cutout reveals through the branch).
+  for (let k = 0; k < 60; k++) {
+    cam.update(0.1, origin, trunkNormal);
+    expect(camera.position.distanceTo(origin)).toBeCloseTo(10, 9);
+  }
+  expect(Math.abs(cam.az - startAz)).toBeGreaterThan(0.5);
+  expect(Math.abs(cam.az - startAz)).toBeLessThanOrEqual(CLIMB_FOLLOW_MAX + 1e-6);
   cam.dispose();
 });
 
