@@ -41,7 +41,7 @@ const fileCosts = new Map<string, number>([
     ["climb-crease", 9], ["skeleton", 9], ["wing-patterns", 8], ["antenna-actions", 8], ["feeler-turn", 8],
     ["butterfly-pace", 7], ["game-trees", 7], ["feeler-aim", 7], ["grass-motion", 7], ["body-texture", 7],
     ["bark-fault", 6], ["surface-detail", 5], ["tree-shadow", 5], ["tree-scale", 5], ["swing-fold", 5],
-    ["head-drawing", 4], ["occlusion-cutout", 3], ["feeler-drawn", 3],
+    ["head-drawing", 4], ["feeler-drawn", 3],
   ] as const).map(([name, seconds]): readonly [string, number] => [`tests/browser/${name}.test.ts`, seconds]),
   ...([
     ["tree-trunks", 32], ["steering-walls", 22], ["tree-layout", 16], ["bark-cast", 14], ["stones", 10],
