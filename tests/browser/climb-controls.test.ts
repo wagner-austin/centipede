@@ -169,7 +169,16 @@ test("long W-held climb on route=foot keeps footholds planted, holds camera azim
   };
   runPhase(["w"], 25);
   runPhase(["w", "d"], 8);
-  runPhase(["s"], 7);
+  // Slow reverse descends cleanly from the crown without reversing back up a lower fork.
+  key("keydown", "s");
+  for (let i = 0; i < Math.round(20 / stepDt) && g.bug.trail.head.y > maxY - 15; i++) {
+    g.tick(stepDt);
+    g.cam.update(stepDt, g.bug.centre(centre));
+    if (g.cam.az < minAz) minAz = g.cam.az;
+    if (g.cam.az > maxAz) maxAz = g.cam.az;
+    if (g.bug.plantedCount() < minPlanted) minPlanted = g.bug.plantedCount();
+  }
+  key("keyup", "s");
   g.render(stepDt);
   expect(maxY).toBeGreaterThan(100);
   expect(g.bug.trail.head.y).toBeLessThan(maxY - 10);

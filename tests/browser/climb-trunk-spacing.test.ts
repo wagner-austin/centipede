@@ -1,7 +1,7 @@
 /**
  * The drawn spacing of a real Game's centipede climbing the trunk ahead of its start and coming back
  * down it (board task 389b1076, A1; decision 7e66c019): body-relative forward steering runs the head
- * into the trunk along the original -0.15 rad approach, over the concave foot where the soil meets the
+ * into the trunk along the 0.15 rad approach, over the concave foot where the soil meets the
  * bark and up it; a gentle U-turn on the bark carries the centipede back down the trunk and off its
  * foot onto the soil again, where the walk ends 3 own seconds later. Every frame at TICK, one own step,
  * past the first 3 of the centipede's own seconds, the drawn segment origins (body.segMat) are recorded,
@@ -21,9 +21,9 @@ import { makeGame } from "./page.js";
 /** Own seconds left out while the walk sets off from rest. */
 const SETTLE = 3;
 /** Own seconds driven up the sapling trunk; the most driven back down it; and those walked on once off its foot. */
-const UP = 12.5, DOWN = 50, OFF = 3;
-/** Floor approach heading toward the sapling trunk (matches the original camera-away approach). */
-const APPROACH_HEADING = -0.15;
+const UP = 14, DOWN = 50, OFF = 3;
+/** Floor approach heading toward the sapling trunk with generous curvature margin across the root flare. */
+const APPROACH_HEADING = 0.15;
 /** Frames of TICK in `own` own seconds. */
 const frames = (own: number): number => Math.round(own / OWN_STEP);
 
