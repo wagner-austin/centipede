@@ -88,9 +88,9 @@ export function resetTreeScans(): void {
  * Returns:
  *   Promise<readonly ScanModel[]>: the loaded scans in TREE_SCAN_IDS order.
  */
-export async function loadTreeScans(assets: string, opts?: LoadTreeScansOptions): Promise<readonly ScanModel[]> {
+export function loadTreeScans(assets: string, opts?: LoadTreeScansOptions): Promise<readonly ScanModel[]> {
   if (opts === undefined) {
-    if (SCANS.length === TREE_SCAN_IDS.length) return SCANS;
+    if (SCANS.length === TREE_SCAN_IDS.length) return Promise.resolve(SCANS);
     if (pendingDefault !== null) return pendingDefault;
     pendingDefault = runLoad(assets, undefined, defaultWorker).finally(() => { pendingDefault = null; });
     return pendingDefault;
