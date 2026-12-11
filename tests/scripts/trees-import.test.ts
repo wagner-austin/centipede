@@ -16,8 +16,10 @@ import { TEXTURE_DIR, TRUNK_DIR, decodeGltf, fetchBytes, importTrees, main, trun
 import { BARK_DETAIL, TREE_SCANS, type BarkDetailSource, type TreeScanSource } from "../../scripts/tree-scans.js";
 import { decodeTrunk } from "../../src/tree-scan.js";
 import { held } from "../../src/util.js";
+import { TEXTURE_SIZES } from "../../scripts/tree-textures.js";
 
 const hex = (algorithm: string, bytes: Uint8Array): string => createHash(algorithm).update(bytes).digest("hex");
+const keepFixtureBytes = async (bytes: Uint8Array): Promise<Uint8Array> => bytes;
 
 // a closed tetrahedron wound outward, its normals and texture coordinates values a float holds exactly
 const POSITIONS = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], NORMALS = [0, 0, -1, 1, 0, 0, 0, 1, 0, 0.5, 0.5, 0.5], UVS = [0, 0, 1, 0, 0, 1, 1, 1];
@@ -142,25 +144,27 @@ describe("importing over HTTP", () => {
   const detail = (): BarkDetailSource => ({ id: "barky", diffuse: file("/bark-diff.jpg"), normal: file("/bark-nor.jpg") });
 
   test("writes the repaired trunk, the textures as served and a lock of every source md5 and written sha256", async () => {
-    const root = await mkdtemp(join(tmpdir(), "trees-import-")), written = await importTrees(root, [scan()], detail(), fetchBytes);
-    const paths = [`${TRUNK_DIR}/tetra.trunk.bin`, ...["diff", "nor", "arm"].map(n => `${TEXTURE_DIR}/tetra_${n}.jpg`), ...["diff", "nor"].map(n => `${TEXTURE_DIR}/barky_${n}.jpg`)];
+    const root = await mkdtemp(join(tmpdir(), "trees-import-")), written = await importTrees(root, [scan()], detail(), fetchBytes, keepFixtureBytes);
+    const paths = [`${TRUNK_DIR}/tetra.trunk.bin`, ...["diff", "nor", "arm"].flatMap(n => TEXTURE_SIZES.map(size => `${TEXTURE_DIR}/${size}/tetra_${n}.ktx2`)), ...["diff", "nor"].flatMap(n => TEXTURE_SIZES.map(size => `${TEXTURE_DIR}/${size}/barky_${n}.ktx2`))];
     const bytes = await Promise.all(paths.map(async p => new Uint8Array(await readFile(join(root, p)))));
     expect(written).toStrictEqual(Object.fromEntries(paths.map((p, k) => [p, hex("sha256", held(bytes[k], k, bytes.length))])));
     expect(decodeTrunk(held(bytes[0], 0, bytes.length))).toStrictEqual(TETRA);
-    expect(bytes.slice(1).map(b => [...b])).toStrictEqual([[1], [2], [3], [4], [5]]);
+    expect(bytes.slice(1).map(b => [...b])).toStrictEqual([[1], [1], [2], [2], [3], [3], [4], [4], [5], [5]]);
     const md5 = (p: string): string => file(p).md5;
     expect(JSON.parse(await readFile(join(root, TRUNK_DIR, "lock.json"), "utf8"))).toStrictEqual({
       sources: { tetra: { gltf: md5("/tetra.gltf"), bin: md5("/tetra.bin"), diffuse: md5("/diff.jpg"), normal: md5("/nor.jpg"), arm: md5("/arm.jpg") }, barky: { diffuse: md5("/bark-diff.jpg"), normal: md5("/bark-nor.jpg") } },
       written,
     });
-    expect(await main(await mkdtemp(join(tmpdir(), "trees-main-")), [scan()], detail())).toBe(0);
+    expect(await main(await mkdtemp(join(tmpdir(), "trees-main-")), [scan()], detail(), keepFixtureBytes)).toBe(0);
   });
 
   test("refuses bytes whose md5 is not the pinned one, a file the server does not have, and a server that is not there", async () => {
     const root = await mkdtemp(join(tmpdir(), "trees-refused-")), bin = file("/tetra.bin");
-    await expect(importTrees(root, [{ ...scan(), bin: { ...bin, md5: "0".repeat(32) } }], detail(), fetchBytes))
+    await expect(importTrees(root, [{ ...scan(), bin: { ...bin, md5: "0".repeat(32) } }], detail(), fetchBytes, keepFixtureBytes))
       .rejects.toThrow(`TREE_SOURCE_DIGEST: ${bin.url} has md5 ${bin.md5}, pinned ${"0".repeat(32)}`);
     await expect(fetchBytes(`${base}/missing.jpg`)).rejects.toThrow(`TREE_FETCH: ${base}/missing.jpg answered 404`);
+    await expect(main(root, [{ ...scan(), gltf: { url: `${base}/missing.gltf`, md5: "0".repeat(32) } }], detail()))
+      .rejects.toThrow(`TREE_FETCH: ${base}/missing.gltf answered 404`);
     // port 9 (discard) is closed on the loopback, so the connection is refused and fetch fails
     await expect(fetchBytes("http://127.0.0.1:9/tetra.bin")).rejects.toThrow("fetch failed");
   });
@@ -174,8 +178,8 @@ describe("the shipped trees", () => {
       [BARK_DETAIL.id, { diffuse: BARK_DETAIL.diffuse.md5, normal: BARK_DETAIL.normal.md5 }],
     ]);
     const paths = [
-      ...TREE_SCANS.flatMap(s => [`${TRUNK_DIR}/${s.id}.trunk.bin`, ...["diff", "nor", "arm"].map(n => `${TEXTURE_DIR}/${s.id}_${n}.jpg`)]),
-      ...["diff", "nor"].map(n => `${TEXTURE_DIR}/${BARK_DETAIL.id}_${n}.jpg`),
+      ...TREE_SCANS.flatMap(s => [`${TRUNK_DIR}/${s.id}.trunk.bin`, ...["diff", "nor", "arm"].flatMap(n => TEXTURE_SIZES.map(size => `${TEXTURE_DIR}/${size}/${s.id}_${n}.ktx2`))]),
+      ...["diff", "nor"].flatMap(n => TEXTURE_SIZES.map(size => `${TEXTURE_DIR}/${size}/${BARK_DETAIL.id}_${n}.ktx2`)),
     ];
     const written = Object.fromEntries(await Promise.all(paths.map(async p => [p, hex("sha256", new Uint8Array(await readFile(p)))])));
     expect(lock).toStrictEqual({ sources, written });
