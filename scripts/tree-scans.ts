@@ -6,13 +6,16 @@
  * are taken; the branch and leaf meshes wait for climbing.
  */
 
+import { SOIL_LINE } from "../src/tree-scan.js";
+
 /** One file of a source: where it is and its md5 as the files API gives it. */
 export interface SourceFile { readonly url: string; readonly md5: string }
 
-/** One scanned tree's source files, and the name of its trunk's material in the glTF. */
+/** One scanned tree's source files, trunk material name, and soil line (metres above its cut). */
 export interface TreeScanSource {
   readonly id: string;
   readonly trunkMaterial: string;
+  readonly soilLine: number;
   readonly gltf: SourceFile;
   readonly bin: SourceFile;
   readonly diffuse: SourceFile;
@@ -45,6 +48,7 @@ export const TREE_SCANS: readonly TreeScanSource[] = [
   {
     id: "island_tree_01",
     trunkMaterial: "island_tree_01",
+    soilLine: SOIL_LINE.island_tree_01,
     gltf: { url: `${DL}/gltf/2k/island_tree_01/island_tree_01_2k.gltf`, md5: "5facbb0c10b6bce8956bba1c179bfdad" },
     bin: { url: `${DL}/gltf/8k/island_tree_01/island_tree_01.bin`, md5: "8271f2d12c2727bd647ce0c242acdcec" },
     diffuse: { url: `${DL}/jpg/2k/island_tree_01/island_tree_01_diff_2k.jpg`, md5: "06808aa5ccbfbc2a7e2f99a23f412c17" },
@@ -54,6 +58,7 @@ export const TREE_SCANS: readonly TreeScanSource[] = [
   {
     id: "island_tree_02",
     trunkMaterial: "island_tree_02",
+    soilLine: SOIL_LINE.island_tree_02,
     gltf: { url: `${DL}/gltf/2k/island_tree_02/island_tree_02_2k.gltf`, md5: "8f26ebaa1648086a1958ce67a8154e64" },
     bin: { url: `${DL}/gltf/8k/island_tree_02/island_tree_02.bin`, md5: "7fa9d6ee752b670cabb65053a5c6395b" },
     diffuse: { url: `${DL}/jpg/2k/island_tree_02/island_tree_02_diff_2k.jpg`, md5: "1593cf55910abff0a418b2799870471a" },
@@ -63,6 +68,7 @@ export const TREE_SCANS: readonly TreeScanSource[] = [
   {
     id: "island_tree_03",
     trunkMaterial: "island_tree_03",
+    soilLine: SOIL_LINE.island_tree_03,
     gltf: { url: `${DL}/gltf/2k/island_tree_03/island_tree_03_2k.gltf`, md5: "9b20befb448eee719f97bd29e2c8fae3" },
     bin: { url: `${DL}/gltf/8k/island_tree_03/island_tree_03.bin`, md5: "fc2c29ce9665baa6964ea137d1f25ec7" },
     diffuse: { url: `${DL}/jpg/2k/island_tree_03/island_tree_03_diff_2k.jpg`, md5: "91582e78a04764cdd32082dff1a700f2" },
@@ -72,6 +78,7 @@ export const TREE_SCANS: readonly TreeScanSource[] = [
   {
     id: "quiver_tree_01",
     trunkMaterial: "quiver_tree_01_trunk",
+    soilLine: SOIL_LINE.quiver_tree_01,
     gltf: { url: `${DL}/gltf/2k/quiver_tree_01/quiver_tree_01_2k.gltf`, md5: "e52d346140a73feeac75b1fd1e08f237" },
     bin: { url: `${DL}/gltf/8k/quiver_tree_01/quiver_tree_01.bin`, md5: "4d02b6a0e57a20fbaee31c6b7820b0f2" },
     diffuse: { url: `${DL}/jpg/2k/quiver_tree_01/quiver_tree_01_trunk_diff_2k.jpg`, md5: "7b2eb7c29995b9bef8dec86ab36d85fa" },

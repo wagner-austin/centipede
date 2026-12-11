@@ -17,14 +17,15 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { encodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
+import { BURIED, closeCut, encodeTrunk, standInSoil, type TrunkMesh } from "../src/tree-scan.js";
 import type { BarkDetailSource, SourceFile, TreeScanSource } from "./tree-scans.js";
 import { repairTrunk } from "./trunk-repair.js";
 import { encodeTexture, TEXTURE_SIZES, TEXTURE_KINDS } from "./tree-textures.js";
 
-/** Where the trunk binaries and the lock go, and where the textures go. */
-export const TRUNK_DIR = "src/assets/trees";
+/** Where the stood, cut-closed trunk binaries, textures, and provenance lock go. */
+export const TRUNK_DIR = "public/trees/trunks";
 export const TEXTURE_DIR = "public/trees";
+export const LOCK_DIR = "src/assets/trees";
 
 /** One glTF accessor, as far as the trunk needs it. */
 interface Accessor { readonly bufferView: number; readonly byteOffset: number; readonly componentType: number; readonly count: number; readonly type: string }
@@ -188,15 +189,17 @@ export async function importTrees(root: string, scans: readonly TreeScanSource[]
   };
   for (const s of scans) {
     const gltf = await download(get, s.gltf), bin = await download(get, s.bin);
-    await put(`${TRUNK_DIR}/${s.id}.trunk.bin`, encodeTrunk(repairTrunk(trunkOf(decodeGltf(new TextDecoder().decode(gltf)), bin, s.trunkMaterial))));
+    const repaired = repairTrunk(trunkOf(decodeGltf(new TextDecoder().decode(gltf)), bin, s.trunkMaterial));
+    const stoodClosed = closeCut(standInSoil(repaired, s.soilLine, BURIED), BURIED);
+    await put(`${TRUNK_DIR}/${s.id}.trunk.bin`, encodeTrunk(stoodClosed));
     for (const [name, file] of [["diff", s.diffuse], ["nor", s.normal], ["arm", s.arm]] as const) await texture(s.id, name, file);
     sources[s.id] = { gltf: s.gltf.md5, bin: s.bin.md5, diffuse: s.diffuse.md5, normal: s.normal.md5, arm: s.arm.md5 };
   }
   for (const [name, file] of [["diff", detail.diffuse], ["nor", detail.normal]] as const) await texture(detail.id, name, file);
   sources[detail.id] = { diffuse: detail.diffuse.md5, normal: detail.normal.md5 };
   const lock = `${JSON.stringify({ sources, written }, null, 2)}\n`;
-  await mkdir(join(root, TRUNK_DIR), { recursive: true });
-  await writeFile(join(root, TRUNK_DIR, "lock.json"), lock);
+  await mkdir(join(root, LOCK_DIR), { recursive: true });
+  await writeFile(join(root, LOCK_DIR, "lock.json"), lock);
   return written;
 }
 
