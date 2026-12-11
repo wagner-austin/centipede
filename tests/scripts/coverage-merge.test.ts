@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { requireRecord } from "../../src/validation/predicates.js";
+import { requireRecord } from "../../scripts/coverage-focus.js";
 
 test("merges Node-only measurements, fills partial coverage, and refuses a never-imported source", () => {
   const scratch = join(process.cwd(), ".scratch");

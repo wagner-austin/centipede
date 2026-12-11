@@ -48,7 +48,9 @@ test.each([
 
 test("refuses malformed report, file, metric and count shapes", () => {
   expect(() => coveredSources(null, ROOT)).toThrow("coverage summary must be an object");
+  expect(() => coveredSources([], ROOT)).toThrow("coverage summary must be an object");
   expect(() => coveredSources({ "/checkout/src/a.ts": null }, ROOT)).toThrow("must be an object");
   expect(() => coveredSources({ "/checkout/src/a.ts": {} }, ROOT)).toThrow("must be an object");
   expect(() => coveredSources({ "/checkout/src/a.ts": { ...summary(), statements: { total: "10", covered: 10, skipped: 0 } } }, ROOT)).toThrow("total");
+  expect(() => coveredSources({ "/checkout/src/a.ts": { ...summary(), statements: { total: Number.NaN, covered: 10, skipped: 0 } } }, ROOT)).toThrow("total");
 });
