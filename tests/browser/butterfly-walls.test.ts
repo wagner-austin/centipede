@@ -53,6 +53,7 @@ function makeWorld(scene: THREE.Scene, layout: TreeLayout): World {
     sky: newSkyState(),
     rocks, chunks, trees, ground,
     barkLoaded: Promise.resolve(null),
+    disposeBark: (): void => undefined,
     place: () => undefined,
     resetEnvironment: () => undefined,
   };
