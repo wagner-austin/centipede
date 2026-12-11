@@ -48,6 +48,7 @@ function fakeWorkerPair(): {
       sent.push({ message, transfer: options?.transfer ?? [] });
       if (client.onmessage !== null) client.onmessage(new MessageEvent("message", { data: message }));
     },
+    fetch: (input: string): Promise<Response> => globalThis.fetch(input),
   };
   return {
     scope,
@@ -100,9 +101,10 @@ describe("tree-loader and worker protocol", () => {
   });
 
   test("fetchTrunkBytes reads 200 responses and refuses non-ok HTTP status by name", async () => {
-    const got = await fetchTrunkBytes(`${baseUrl}/ok.trunk.bin`);
+    const scope = { fetch: (input: string): Promise<Response> => globalThis.fetch(input) };
+    const got = await fetchTrunkBytes(`${baseUrl}/ok.trunk.bin`, scope);
     expect(got).toStrictEqual(MINI_TRUNK);
-    await expect(fetchTrunkBytes(`${baseUrl}/nope.trunk.bin`)).rejects.toThrow(`TRUNK_FETCH: ${baseUrl}/nope.trunk.bin answered 404`);
+    await expect(fetchTrunkBytes(`${baseUrl}/nope.trunk.bin`, scope)).rejects.toThrow(`TRUNK_FETCH: ${baseUrl}/nope.trunk.bin answered 404`);
   });
 
   test("resolveTrunkUrl resolves relative paths with or without an explicit baseHref", () => {
@@ -112,9 +114,9 @@ describe("tree-loader and worker protocol", () => {
     expect(resolveTrunkUrl("public/", "island_tree_01")).toBe("public/trees/trunks/island_tree_01.trunk.bin");
   });
 
-  test("attachScanWorker builds and transfers ScanModels and reports malformed requests or fetch failures", async () => {
+  test("attachScanWorker builds and transfers ScanModels via default scope.fetch and reports malformed requests or fetch failures", async () => {
     const pair = fakeWorkerPair();
-    attachScanWorker(pair.scope, async () => MINI_TRUNK);
+    attachScanWorker(pair.scope);
     const scan = await buildScanInWorker("mini", `${baseUrl}/ok.trunk.bin`, () => pair.client);
     expect(scan.id).toBe("mini");
     expect(pair.terminated.count).toBe(1);
@@ -178,7 +180,6 @@ describe("tree-loader and worker protocol", () => {
 
     // Inline mode loading the real shipped trunk binaries from disk restores real SCANS
     const realLoaded = await loadTreeScans("public/", {
-      inline: true,
       fetchBytes: async (url: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), url))),
     });
     expect(realLoaded.map(s => s.id)).toStrictEqual([...TREE_SCAN_IDS]);
