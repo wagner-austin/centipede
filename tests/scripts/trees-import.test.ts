@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { TEXTURE_DIR, TRUNK_DIR, decodeGltf, fetchBytes, importTrees, main, trunkOf } from "../../scripts/trees-import.js";
+import { LOCK_DIR, TEXTURE_DIR, TRUNK_DIR, decodeGltf, fetchBytes, importTrees, main, trunkOf } from "../../scripts/trees-import.js";
 import { BARK_DETAIL, TREE_SCANS, type BarkDetailSource, type TreeScanSource } from "../../scripts/tree-scans.js";
 import { decodeTrunk } from "../../src/tree-scan.js";
 import { held } from "../../src/util.js";
@@ -140,7 +140,7 @@ describe("importing over HTTP", () => {
     if (bytes === undefined) throw new Error(`no fixture ${path}`);
     return { url: `${base}${path}`, md5: hex("md5", bytes) };
   };
-  const scan = (): TreeScanSource => ({ id: "tetra", trunkMaterial: "bark", gltf: file("/tetra.gltf"), bin: file("/tetra.bin"), diffuse: file("/diff.jpg"), normal: file("/nor.jpg"), arm: file("/arm.jpg") });
+  const scan = (): TreeScanSource => ({ id: "tetra", trunkMaterial: "bark", soilLine: 0, gltf: file("/tetra.gltf"), bin: file("/tetra.bin"), diffuse: file("/diff.jpg"), normal: file("/nor.jpg"), arm: file("/arm.jpg") });
   const detail = (): BarkDetailSource => ({ id: "barky", diffuse: file("/bark-diff.jpg"), normal: file("/bark-nor.jpg") });
 
   test("writes the repaired trunk, the textures as served and a lock of every source md5 and written sha256", async () => {
@@ -151,7 +151,7 @@ describe("importing over HTTP", () => {
     expect(decodeTrunk(held(bytes[0], 0, bytes.length))).toStrictEqual(TETRA);
     expect(bytes.slice(1).map(b => [...b])).toStrictEqual([[1], [1], [2], [2], [3], [3], [4], [4], [5], [5]]);
     const md5 = (p: string): string => file(p).md5;
-    expect(JSON.parse(await readFile(join(root, TRUNK_DIR, "lock.json"), "utf8"))).toStrictEqual({
+    expect(JSON.parse(await readFile(join(root, LOCK_DIR, "lock.json"), "utf8"))).toStrictEqual({
       sources: { tetra: { gltf: md5("/tetra.gltf"), bin: md5("/tetra.bin"), diffuse: md5("/diff.jpg"), normal: md5("/nor.jpg"), arm: md5("/arm.jpg") }, barky: { diffuse: md5("/bark-diff.jpg"), normal: md5("/bark-nor.jpg") } },
       written,
     });
@@ -172,7 +172,7 @@ describe("importing over HTTP", () => {
 
 describe("the shipped trees", () => {
   test("are the files the lock records, from the sources tree-scans.ts pins", async () => {
-    const lock: unknown = JSON.parse(await readFile(join(TRUNK_DIR, "lock.json"), "utf8"));
+    const lock: unknown = JSON.parse(await readFile(join(LOCK_DIR, "lock.json"), "utf8"));
     const sources = Object.fromEntries([
       ...TREE_SCANS.map(s => [s.id, { gltf: s.gltf.md5, bin: s.bin.md5, diffuse: s.diffuse.md5, normal: s.normal.md5, arm: s.arm.md5 }]),
       [BARK_DETAIL.id, { diffuse: BARK_DETAIL.diffuse.md5, normal: BARK_DETAIL.normal.md5 }],
