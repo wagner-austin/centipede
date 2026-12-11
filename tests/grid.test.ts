@@ -9,7 +9,7 @@
  * height's own rate of change, running on where the nearest centre changes.
  */
 import { describe, expect, test } from "vitest";
-import { blur, dilate, maxPyramid, newGridCell, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope } from "../src/grid.js";
+import { blur, dilate, maxPyramid, newGridCell, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope, type GridBounds } from "../src/grid.js";
 import { held } from "../src/util.js";
 import { seededRandom } from "../src/world/random.js";
 
@@ -164,6 +164,35 @@ describe("blur", () => {
         expect(held(got[j * n + i], j * n + i, got.length)).toBe(mean(lo(j), hi(j), jj => held(rows[jj * n + i], jj * n + i, rows.length)));
       }
     }
+  });
+
+  test("handles Float64Array, all-zero grids, sparse isolated columns, and explicit GridBounds bit-for-bit", () => {
+    const n = 12, r = 2;
+    // All-zero Float64Array returns all zeros.
+    const zeros = new Float64Array(n * n);
+    expect(Array.from(blur(zeros, n, r))).toStrictEqual(Array.from(zeros));
+    // Sparse grid with zero rows, zero columns between non-zero spans, and tight GridBounds.
+    const sparse = new Float64Array(n * n);
+    sparse[2 * n + 2] = 3.5;
+    sparse[2 * n + 9] = 1.25;
+    sparse[9 * n + 5] = 2.0;
+    const bounds: GridBounds = { minI: 2, maxI: 9, minJ: 2, maxJ: 9 };
+    const full = blur(sparse, n, r);
+    const bounded = blur(sparse, n, r, bounds);
+    expect(Array.from(bounded)).toStrictEqual(Array.from(full));
+    // Verify sparse splineBends and maxPyramid on all-zero and bounded sparse grids.
+    const zeroBends = splineBends(zeros, n, 0.5);
+    expect(Array.from(zeroBends.rise)).toStrictEqual(Array.from(zeros));
+    expect(Array.from(zeroBends.fall)).toStrictEqual(Array.from(zeros));
+    const boundedBends = splineBends(full, n, 0.5, { minI: 0, maxI: n - 1, minJ: 0, maxJ: n - 1 });
+    const fullBends = splineBends(full, n, 0.5);
+    expect(Array.from(boundedBends.rise)).toStrictEqual(Array.from(fullBends.rise));
+    expect(Array.from(boundedBends.fall)).toStrictEqual(Array.from(fullBends.fall));
+    const zeroPyr = maxPyramid(zeros, n);
+    expect(pyramidMax(zeroPyr, n, 0, 0, n - 1, n - 1)).toBe(0);
+    const fullPyr = maxPyramid(full, n);
+    const boundedPyr = maxPyramid(full, n, { minI: 0, maxI: n - 1, minJ: 0, maxJ: n - 1 });
+    expect(boundedPyr.map(l => Array.from(l))).toStrictEqual(fullPyr.map(l => Array.from(l)));
   });
 });
 
@@ -363,5 +392,18 @@ describe("pyramidMax", () => {
     spikeZ0[0] = 100;
     const lvZ0 = maxPyramid(spikeZ0, n);
     expect(pyramidMax(lvZ0, n, 0, 1, 0, 2)).toBe(0);
+  });
+
+  test("blur handles Float32Array inputs and skips empty interior columns between separated impulses", () => {
+    const n = 8;
+    const f32 = new Float32Array(n * n);
+    f32[0] = 4;
+    f32[n * n - 1] = 8;
+    const outF32 = blur(f32, n, 1);
+    const outF64 = blur(Float64Array.from(f32), n, 1);
+    expect(Array.from(outF32)).toStrictEqual(Array.from(outF64));
+    expect(outF32[0]).toBeGreaterThan(0);
+    // Middle column 4 has zero horizontal blur across all rows and stays 0 after vertical pass.
+    for (let j = 0; j < n; j++) expect(outF32[j * n + 4]).toBe(0);
   });
 });

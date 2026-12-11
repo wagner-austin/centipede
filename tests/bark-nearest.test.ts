@@ -6,7 +6,7 @@
  * of the seven regions round a triangle (its face, three edges, three corners) is met.
  */
 import { describe, expect, test } from "vitest";
-import { barkNearest, newBarkHit } from "../src/bark-nearest.js";
+import { barkNearest, barkSegmentClear, newBarkHit } from "../src/bark-nearest.js";
 import { METRE, buildScan, standTree, type TreeShape } from "../src/tree-shape.js";
 import { seededRandom } from "../src/world/random.js";
 import { boxMesh, triangles } from "./tree-fixtures.js";
@@ -166,5 +166,52 @@ describe("the side of a lone triangle", () => {
 
   test("for a point on its corner, is no gap, and the way out is its face's", () => {
     expect(search(s(), [-b, 0, v])).toStrictEqual([0, -b, 0, v, 0, 1, 0, 1, 1]);
+  });
+});
+
+describe("barkSegmentClear and closestPointOnTri regions", () => {
+  const tri = (): TreeShape => exact([[0.002, 0.005, 0.002], [0.014, 0.005, 0.002], [0.002, 0.005, 0.014]]);
+
+  test("covers all 7 triangle Voronoi regions in single-shell barkNearest and 1D sphere skips", () => {
+    const s = tri();
+    const probes: readonly (readonly [number, number, number])[] = [
+      [0.001, 0.005, 0.001], // vertex A
+      [0.016, 0.005, 0.001], // vertex B
+      [0.008, 0.005, 0.001], // edge AB
+      [0.001, 0.005, 0.016], // vertex C
+      [0.001, 0.005, 0.008], // edge AC
+      [0.010, 0.005, 0.010], // edge BC
+      [0.005, 0.008, 0.005], // face interior
+    ];
+    for (const [x, y, z] of probes) {
+      const hit = barkNearest(s, x, y, z, 0.006, null, newBarkHit());
+      expect(Number.isFinite(hit.gap)).toBe(true);
+    }
+    // Single-shell query (maxShell === 0) with far triangles rejected along sx, sy, sz and plane.
+    const two = exact(
+      [[0.001, 0.001, 0.001], [0.003, 0.001, 0.001], [0.001, 0.003, 0.001]],
+      [[0.016, 0.016, 0.016], [0.018, 0.016, 0.016], [0.016, 0.018, 0.016]],
+    );
+    const nearHit = barkNearest(two, 0.002, 0.002, 0.002, 0.003, null, newBarkHit());
+    expect(nearHit.tri).toBe(0);
+    expect(nearHit.gap).toBeLessThan(0.003);
+  });
+
+  test("barkSegmentClear exercises single-cube and multi-cube paths, AABB skips, plane-slab skips, and piercing hits", () => {
+    const s = tri();
+    // Single-cube parallel segment safely above and below the triangle plane (plane-slab skip both signs).
+    expect(barkSegmentClear(s, 0.004, 0.012, 0.004, 0.008, 0.012, 0.004, 0.002)).toBe(true);
+    expect(barkSegmentClear(s, 0.004, -0.002, 0.004, 0.008, -0.002, 0.004, 0.002)).toBe(true);
+    // Single-cube segment piercing the triangle interior -> false via segCrossesTri.
+    expect(barkSegmentClear(s, 0.005, 0.009, 0.005, 0.005, 0.001, 0.005, 0.001)).toBe(false);
+    // Parallel segment in the triangle plane missing outside -> true (det === 0 in segCrossesTri).
+    expect(barkSegmentClear(s, 0.017, 0.005, 0.017, 0.019, 0.005, 0.017, 0.001)).toBe(true);
+    // Multi-cube segment spanning across cube boundary (0.02) and hitting vs clearing.
+    expect(barkSegmentClear(s, -0.005, 0.009, 0.005, 0.025, 0.001, 0.005, 0.001)).toBe(false);
+    expect(barkSegmentClear(s, -0.005, 0.015, 0.005, 0.025, 0.015, 0.005, 0.001)).toBe(true);
+    // Segment whose endpoint misses triangle via u < 0, v < 0, and u + v > 1 in segCrossesTri.
+    expect(barkSegmentClear(s, 0.0001, 0.009, 0.005, 0.0001, 0.001, 0.005, 0.0005)).toBe(true);
+    expect(barkSegmentClear(s, 0.005, 0.009, 0.0001, 0.005, 0.001, 0.0001, 0.0005)).toBe(true);
+    expect(barkSegmentClear(s, 0.012, 0.009, 0.012, 0.012, 0.001, 0.012, 0.0005)).toBe(true);
   });
 });

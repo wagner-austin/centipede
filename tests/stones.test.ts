@@ -421,5 +421,21 @@ describe("segment clearance over stones and soil (clears)", () => {
     const besideZ = Z + shape.half + 0.5;
     const soilBeside = terrainHeight(X, besideZ);
     expect(field.clears(new THREE.Vector3(X - 0.2, soilBeside + gap + 0.05, besideZ), horiz, 0.4, gap)).toBe(true);
+    // Multi-bucket segment spanning bucket edge x = 4 into x = 5: rejected through stone, accepted above.
+    expect(field.clears(new THREE.Vector3(3.5, s.peak - 0.05, Z), horiz, 2.0, gap)).toBe(false);
+    // Deeply sunk stone (over grid identically zero) and maxPeak maintenance on remove.
+    const buried = field.add(shape, X + 8, terrainHeight(X + 8, Z) - 2.0, Z);
+    expect(buried.body.every(v => v === 0)).toBe(true);
+    // Removing the highest-peak stone recomputes maxPeak from remaining stones; removing a lower stone keeps maxPeak.
+    const low = field.add(shape, X + 16, terrainHeight(X + 16, Z) - 0.5, Z);
+    field.remove(s);
+    const lowClearY = Math.max(low.peak, terrainHeight(X + 16, Z)) + gap + 0.05;
+    expect(field.clears(new THREE.Vector3(X + 15.5, lowClearY, Z), horiz, 1.0, gap)).toBe(true);
+    field.remove(buried);
+    field.remove(low);
+    // Elevated ray casts with dy >= 0 and dy < 0 staying above maxPeak skip stone checks cleanly.
+    const hit = { t: Infinity, nx: 0, ny: 0, nz: 0, stone: null };
+    expect(field.castTop(new THREE.Ray(new THREE.Vector3(X, 2, Z), new THREE.Vector3(1, 0, 0)), 10, hit).t).toBe(Infinity);
+    expect(field.castTop(new THREE.Ray(new THREE.Vector3(X, 2, Z), new THREE.Vector3(0, -1, 0)), 1, hit).t).toBe(Infinity);
   });
 });

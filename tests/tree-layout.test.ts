@@ -433,4 +433,21 @@ describe("the ground", () => {
     expect(fresh.woodGap(face + 0.5, box.y + 10, 300)).toBeCloseTo(-0.5, 6);
     expect(fresh.insideWood(face + 0.5, box.y + 10.1, 300, 0)).toBe(true);
   });
+
+  test("woodSegmentClear handles tall vertical reaches and long multi-step segments with and without cached balls", () => {
+    const fresh = new TreeLayout([box]);
+    const face = 300 - 0.05 * METRE;
+    const reach = fresh.woodReach;
+    // plan = 0 <= woodReach, but reach = gap + half > woodReach (skips mayHoldWood gate, still checks bark).
+    expect(fresh.woodSegmentClear(face - 1, box.y + 1, 300, face - 1, box.y + 1 + 2 * reach + 2, 300, 0.2)).toBe(true);
+    expect(fresh.woodSegmentClear(face - 0.05, box.y + 1, 300, face - 0.05, box.y + 1 + 2 * reach + 2, 300, 0.2)).toBe(false);
+    // plan > woodReach without cached balls: traverses sub-segments and finishes with baseOutside false/true.
+    const longSpan = reach * 1.2;
+    expect(fresh.woodSegmentClear(face - 2, box.y + 10, 300 - longSpan * 0.5, face - 2, box.y + 10, 300 + longSpan * 0.5, 0.2, false)).toBe(true);
+    expect(fresh.woodSegmentClear(face - 2, box.y + 10, 300 - longSpan * 0.5, face - 2, box.y + 10, 300 + longSpan * 0.5, 0.2, true)).toBe(true);
+    // Pre-warm a wide certified-empty ball at midpoint so plan > woodReach short-circuits via clearWithin.
+    const clearX = face - reach - 4;
+    expect(fresh.woodGap(clearX, box.y + 10, 300)).toBe(Infinity);
+    expect(fresh.woodSegmentClear(clearX, box.y + 10, 300 - longSpan * 0.5, clearX, box.y + 10, 300 + longSpan * 0.5, 0.2)).toBe(true);
+  });
 });

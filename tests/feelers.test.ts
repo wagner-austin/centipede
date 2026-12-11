@@ -197,4 +197,16 @@ describe("feeler clearance", () => {
       expect(rockClears(rockBehind, a.start, a.dir, len, gap, gap), `ultimate article ${k}`).toBe(true);
     }
   });
+
+  test("treats antenna sockets inside tree wood as an unliftable miss without false clear curls", () => {
+    const insideTrees = new TreeLayout([{ i: 0, j: 0, x: 300, y: 0, z: 300, shape: standTree(box(), TREE_SCALE, 0) }]);
+    const bodyInWood = new Body(new Ground(insideTrees), [], ORIGIN_START);
+    expect(insideTrees.insideWood(300, 10, 300, 0)).toBe(true);
+    const feelers = new Feelers(FEELER_RATE, ANTENNA_REACH), tail = SEGMENTS - 1;
+    settleFeelers(feelers, {
+      head: bodyInWood.seg(0), headQuat: held(bodyInWood.segQuats[0], 0, bodyInWood.segQuats.length),
+      tailQuat: held(bodyInWood.segQuats[tail], tail, bodyInWood.segQuats.length), v: 0,
+    }, bodyInWood, new THREE.Matrix4().makeTranslation(300, 10, 300));
+    expect(feelers.antennae.every(c => c.lift === null)).toBe(true);
+  });
 });
