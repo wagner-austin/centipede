@@ -419,6 +419,9 @@ describe("the ground", () => {
     expect(Number.isNaN(fresh.woodSignedLower(face - 1, box.y + 10, 300))).toBe(true);
     expect(fresh.woodGap(face - 1, box.y + 10, 300)).toBeCloseTo(1, 6);
     expect(fresh.woodSignedLower(face - 1, box.y + 10.3, 300)).toBeCloseTo(0.7, 6);
+    // A threshold query retains the same certified clearance without finding the strongest ball.
+    expect(fresh.woodSignedLower(face - 1, box.y + 10.3, 300, 0.5)).toBeCloseTo(0.7, 6);
+    expect(fresh.woodSignedLower(face - 1, box.y + 10.3, 300, 0.8)).toBeCloseTo(0.7, 6);
     // Fill past the 32-slot signedBalls ring so wrap-around and certified empty balls are exercised
     for (let k = 0; k < 36; k++) {
       expect(fresh.woodGap(face - 0.5 - k * 0.02, box.y + 1 + k * 0.4, 300)).toBeGreaterThan(0.4);
