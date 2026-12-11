@@ -26,11 +26,12 @@ test("beside a trunk with the sun's shadow camera inside its wood, no tree is dr
   const layout = probe.world.trees.layout, hit = newWallHit();
   const tree = layout.trees.find(t => Math.hypot(t.x, t.z) < 200);
   if (tree === undefined) throw new Error("no start tree");
-  // 4 units off the start tree's bark on the side away from the moonlight key offset so the shadow camera sits inside the trunk
+  // Stand just outside the start tree's bark clearance on the side away from the moonlight key offset
+  // so the directional shadow camera sits inside the trunk's wood at height key.y.
   const key = probe.world.sky.keyOffset;
   const ang = Math.atan2(-key.x, -key.z);
   let x = tree.x, z = tree.z;
-  for (let r = 0; layout.wall(x, z, false, hit).dist < 4; r += 0.25) { x = tree.x + Math.sin(ang) * r; z = tree.z + Math.cos(ang) * r; }
+  for (let r = 0; layout.wall(x, z, false, hit).dist < 2.1; r += 0.25) { x = tree.x + Math.sin(ang) * r; z = tree.z + Math.cos(ang) * r; }
   probe.dispose();
   const g = makeGame(undefined, { x, z, heading: ang + Math.PI / 2 });
   g.cam.el = 0.25; g.cam.dist = 9; g.cam.az = ang;
