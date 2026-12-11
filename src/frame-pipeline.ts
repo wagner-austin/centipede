@@ -38,8 +38,7 @@ export class FramePipeline {
     this.composer.renderTarget1.samples = samples;
     this.composer.renderTarget2.samples = samples;
     this.scenePass = new RenderPass(scene, camera);
-    const bloomSize = new THREE.Vector2(Math.max(1, Math.floor(size.x * 0.5)), Math.max(1, Math.floor(size.y * 0.5)));
-    this.bloom = new UnrealBloomPass(bloomSize, NIGHT_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
+    this.bloom = new UnrealBloomPass(size, NIGHT_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.output);
@@ -50,7 +49,7 @@ export class FramePipeline {
     this.bloom.strength = strength;
   }
 
-  /** Resize the renderer and every composer attachment together, keeping bloom at half resolution. */
+  /** Resize the renderer and every composer attachment together. */
   resize(width: number, height: number, pixelRatio: number): void {
     const samples = composerSamples(width, height);
     this.composer.renderTarget1.samples = samples;
@@ -59,7 +58,6 @@ export class FramePipeline {
     this.renderer.setSize(width, height);
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
-    this.bloom.setSize(Math.max(1, Math.floor(width * pixelRatio * 0.5)), Math.max(1, Math.floor(height * pixelRatio * 0.5)));
   }
 
   /** Draw scene radiance, spread over-threshold emissive light, and tone-map once to sRGB. */
