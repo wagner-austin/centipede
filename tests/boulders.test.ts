@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { crossings } from "../scripts/trunk-repair.js";
 import {
-  BOULDER_BURIAL, BOULDER_ID_BASE, BOULDER_SCANS, BOULDER_SPECS, isBoulderId, placeBoulders,
+  BOULDER_BURIAL, BOULDER_ID_BASE, BOULDER_SPECS, boulderScans, isBoulderId, placeBoulders,
 } from "../src/boulders.js";
 import { Ground } from "../src/ground.js";
 import { ROUTES } from "../src/routes.js";
@@ -22,9 +22,10 @@ import { held } from "../src/util.js";
 
 describe("climbable boulder scans and placement", () => {
   test("every boulder archetype is one closed, manifold, non-self-intersecting shell buried below soil", () => {
-    expect(BOULDER_SCANS.length).toBe(BOULDER_SPECS.length);
+    const scans = boulderScans();
+    expect(scans.length).toBe(BOULDER_SPECS.length);
     const heights: number[] = [];
-    for (const [k, scan] of BOULDER_SCANS.entries()) {
+    for (const [k, scan] of scans.entries()) {
       const spec = held(BOULDER_SPECS[k], k, BOULDER_SPECS.length);
       expect(scan.id).toBe(spec.id);
       expect(isBoulderId(scan.id)).toBe(true);
@@ -101,7 +102,8 @@ describe("climbable boulder scans and placement", () => {
   });
 
   test("Surface.nearest, Surface.cast, and treeParts classify boulders as SurfaceKind.Boulder single-part meshes", () => {
-    const scan = held(BOULDER_SCANS[0], 0, BOULDER_SCANS.length);
+    const scans = boulderScans();
+    const scan = held(scans[0], 0, scans.length);
     const boulder = { i: BOULDER_ID_BASE, j: 0, x: 40, y: 0, z: 40, shape: standTree(scan, 0.5, 0) };
     const layout = new TreeLayout([boulder]);
     const ground = new Ground(layout);

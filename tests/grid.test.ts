@@ -405,5 +405,22 @@ describe("pyramidMax", () => {
     expect(outF32[0]).toBeGreaterThan(0);
     // Middle column 4 has zero horizontal blur across all rows and stays 0 after vertical pass.
     for (let j = 0; j < n; j++) expect(outF32[j * n + 4]).toBe(0);
+    // dilate skips empty grids and empty interior columns between separated impulses.
+    const emptyDilate = dilate(new Float32Array(n * n).fill(NONE), n, 1);
+    expect(emptyDilate.every(v => v === NONE)).toBe(true);
+    const sep = new Float32Array(n * n).fill(NONE);
+    sep[0] = 2;
+    sep[n * n - 1] = 5;
+    const dilated = dilate(sep, n, 1);
+    expect(dilated[0]).toBe(2);
+    expect(dilated[n * n - 1]).toBe(5);
+    for (let j = 0; j < n; j++) expect(dilated[j * n + 4]).toBe(NONE);
+    // slopeLimit handles both Float32Array and Float64Array inputs identically within float32 precision.
+    const f32Slope = new Float32Array(16).fill(NONE);
+    f32Slope[0] = 2;
+    const f64Slope = Float64Array.from(f32Slope);
+    slopeLimit(f32Slope, 4, 0.5, 1);
+    slopeLimit(f64Slope, 4, 0.5, 1);
+    for (let k = 0; k < 16; k++) expect(f32Slope[k]).toBeCloseTo(held(f64Slope[k], k, 16), 5);
   });
 });
