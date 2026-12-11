@@ -16,7 +16,7 @@ import {
   boulderShader,
   type BoulderMaps,
 } from "../../src/boulder-shader.js";
-import { BOULDER_SCANS, boulderMaterials } from "../../src/boulders.js";
+import { boulderMaterials, boulderScans } from "../../src/boulders.js";
 import { treeParts } from "../../src/tree-mesh.js";
 import { standTree } from "../../src/tree-shape.js";
 import { held } from "../../src/util.js";
@@ -220,7 +220,8 @@ function renderGradients(
 test("tall vertical boulder flank along the old oblique null direction preserves vertical detail without stretching", () => {
   // Real giant boulder archetype (boulder_04, ~15u tall) rendered on its steep flank facing
   // (+1, 0, +1) where the prior oblique UV (-0.5, 1, -0.5) lay in the steep face's tangent plane.
-  const scan = held(BOULDER_SCANS[3], 3, BOULDER_SCANS.length);
+  const scans = boulderScans();
+  const scan = held(scans[3], 3, scans.length);
   const shape = standTree(scan, 0.52, 0);
   const part = held(treeParts(shape, "test-boulder")[0], 0, 1);
   const mats = boulderMaterials(4);
