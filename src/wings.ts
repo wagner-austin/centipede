@@ -110,9 +110,9 @@ function wingMaterial(sp: Species): WingMaterials {
   });
   const halo = new THREE.SpriteMaterial({
     map: glowHaloTexture(),
-    color: sp.shiny ? 0x8ceeff : 0xffe6a6,
+    color: 0xfff0cc,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.36,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
