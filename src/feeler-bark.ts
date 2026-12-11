@@ -22,7 +22,7 @@ export function barkClear(trees: TreeLayout, p: THREE.Vector3, d: THREE.Vector3,
 export function restOnBark(trees: TreeLayout, p: THREE.Vector3, gap: number): boolean {
   let moved = false;
   for (let pass = 0; pass < 6; pass++) {
-    if (trees.woodSignedLower(p.x, p.y, p.z) >= gap || !trees.mayHoldWood(p.x, p.y, p.z, gap)) break;
+    if (!trees.mayHoldWood(p.x, p.y, p.z, gap) || trees.woodSignedLower(p.x, p.y, p.z, gap) >= gap) break;
     let b = trees.woodNearest(p.x, p.y, p.z, gap, null, hit);
     if (b.gap === Infinity) {
       if (!trees.insideWood(p.x, p.y, p.z, 0)) break;

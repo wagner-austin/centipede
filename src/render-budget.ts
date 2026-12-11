@@ -1,7 +1,7 @@
-/** Bound the phone's HDR scene and bloom pixel workload while keeping CSS controls at native size. */
+/** Bound diagnostic rendering density while keeping CSS controls at native size. */
 
-/** A diagnostic override permits same-device comparisons with the previous DPR 2 renderer. */
-export function renderRatio(width: number, height: number, deviceRatio: number, search: string): number {
+/** A diagnostic override permits same-device comparisons against the default DPR 2 cap. */
+export function renderRatio(deviceRatio: number, search: string): number {
   const requested = new URLSearchParams(search).get("pixelRatio");
   if (requested !== null) {
     const ratio = Number(requested);
@@ -10,5 +10,5 @@ export function renderRatio(width: number, height: number, deviceRatio: number, 
     }
     return Math.min(deviceRatio, ratio);
   }
-  return Math.min(deviceRatio, Math.min(width, height) <= 768 ? 1.25 : 2);
+  return Math.min(deviceRatio, 2);
 }

@@ -290,9 +290,9 @@ export class TreeLayout {
 
   /**
    * A 1-Lipschitz lower bound on woodGap(x, y, z) from recent all-bark searches, or NaN before any
-   * bark is found.
+   * bark is found. Stop once a ball certifies `enough`, when only a clearance threshold is needed.
    */
-  woodSignedLower(x: number, y: number, z: number): number {
+  woodSignedLower(x: number, y: number, z: number, enough = Infinity): number {
     if (this.signedBalls.length === 0) return NaN;
     let best = -Infinity;
     for (const b of this.signedBalls) {
@@ -301,6 +301,7 @@ export class TreeLayout {
       const dx = x - b.x, dy = y - b.y, dz = z - b.z;
       const low = cap - Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (low > best) best = low;
+      if (best >= enough) return best;
     }
     return best;
   }
@@ -313,7 +314,8 @@ export class TreeLayout {
   woodSegmentClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number, gap: number): boolean {
     const mx = 0.5 * (ax + bx), my = 0.5 * (ay + by), mz = 0.5 * (az + bz);
     const dx = bx - ax, dy = by - ay, dz = bz - az, half = 0.5 * Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (this.woodSignedLower(mx, my, mz) >= gap + half || (gap + half <= this.woodReach && !this.mayHoldWood(mx, my, mz, gap + half))) return true;
+    const reach = gap + half;
+    if ((reach <= this.woodReach && !this.mayHoldWood(mx, my, mz, reach)) || this.woodSignedLower(mx, my, mz, reach) >= reach) return true;
     const plan = Math.hypot(dx, dz), steps = Math.max(1, Math.ceil(plan / this.woodReach));
     for (let s = 0; s < steps; s++) {
       const t0 = s / steps, t1 = (s + 1) / steps;
