@@ -9,6 +9,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { composerSamples } from "./render-budget.js";
 import { DUSK_BLOOM } from "./sky-cycle.js";
 
 /** Selective HDR bloom threshold: standard lit surfaces stay <= 1.0; glowing highlights exceed 1.0. */
@@ -32,11 +33,13 @@ export class FramePipeline {
    */
   constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
     this.composer = new EffectComposer(renderer);
-    this.composer.renderTarget1.samples = 2;
-    this.composer.renderTarget2.samples = 2;
-    this.scenePass = new RenderPass(scene, camera);
     const size = renderer.getSize(new THREE.Vector2());
-    this.bloom = new UnrealBloomPass(size, DUSK_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
+    const samples = composerSamples(size.x, size.y);
+    this.composer.renderTarget1.samples = samples;
+    this.composer.renderTarget2.samples = samples;
+    this.scenePass = new RenderPass(scene, camera);
+    const bloomSize = new THREE.Vector2(Math.max(1, Math.floor(size.x * 0.5)), Math.max(1, Math.floor(size.y * 0.5)));
+    this.bloom = new UnrealBloomPass(bloomSize, DUSK_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.output);
@@ -47,12 +50,16 @@ export class FramePipeline {
     this.bloom.strength = strength;
   }
 
-  /** Resize the renderer and every composer attachment together. */
+  /** Resize the renderer and every composer attachment together, keeping bloom at half resolution. */
   resize(width: number, height: number, pixelRatio: number): void {
+    const samples = composerSamples(width, height);
+    this.composer.renderTarget1.samples = samples;
+    this.composer.renderTarget2.samples = samples;
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
+    this.bloom.setSize(Math.max(1, Math.floor(width * pixelRatio * 0.5)), Math.max(1, Math.floor(height * pixelRatio * 0.5)));
   }
 
   /** Draw scene radiance, spread over-threshold emissive light, and tone-map once to sRGB. */

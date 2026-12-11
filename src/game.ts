@@ -109,8 +109,9 @@ export class Game {
     this.win = win;
     this.lastSafePose = start;
     this.hint = find(doc, "#hint", HTMLElement);
-    const ratio = renderRatio(win.devicePixelRatio, win.location.search);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: deps.preserveDrawingBuffer });
+    const ratio = renderRatio(win.devicePixelRatio, win.location.search, win.innerWidth, win.innerHeight);
+    // EffectComposer renders into offscreen targets, so backbuffer MSAA would waste mobile GPU memory/bandwidth.
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: deps.preserveDrawingBuffer });
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(win.innerWidth, win.innerHeight);
     this.renderer.shadowMap.enabled = true;
@@ -251,7 +252,7 @@ export class Game {
   resize(w: number, h: number): void {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.pipeline.resize(w, h, renderRatio(this.win.devicePixelRatio, this.win.location.search));
+    this.pipeline.resize(w, h, renderRatio(this.win.devicePixelRatio, this.win.location.search, w, h));
   }
 
   /** Read the stick, keys and buttons into the steering's wish, once per frame. */

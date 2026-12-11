@@ -4,6 +4,7 @@ import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import transcoder from "three/examples/jsm/libs/basis/basis_transcoder.js?url";
 import wasm from "three/examples/jsm/libs/basis/basis_transcoder.wasm?url";
 import { barkShader } from "./bark-shader.js";
+import { isPhoneViewport } from "./render-budget.js";
 
 export const DETAIL_ID = "bark_brown_02";
 
@@ -18,7 +19,7 @@ export interface BarkSet {
 
 /** Choose the smaller atlas on narrow viewports, independently of device pixel ratio. */
 export function barkTextureSize(width: number, height: number): 1024 | 2048 {
-  return Math.min(width, height) <= 768 ? 1024 : 2048;
+  return isPhoneViewport(width, height) ? 1024 : 2048;
 }
 
 export interface BarkTextureSource {

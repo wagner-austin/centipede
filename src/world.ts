@@ -12,6 +12,7 @@ import { CHUNK, ChunkField, warmChunkTemplates } from "./chunks.js";
 import { Ground } from "./ground.js";
 import { groundGeometry } from "./ground-mesh.js";
 import type { Obstacle } from "./rocks.js";
+import { shadowMapSize } from "./render-budget.js";
 import { DUSK_SKY, NIGHT_SKY, newSkyState, sampleSky, type SkyState } from "./sky-cycle.js";
 import { ORIGIN_START, type StartPose } from "./start.js";
 import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
@@ -229,7 +230,9 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(DUSK_SKY.keyLight, DUSK_SKY.keyIntensity);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const viewSize = renderer.getSize(new THREE.Vector2());
+  const shadowSize = shadowMapSize(viewSize.x, viewSize.y);
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const sc = sun.shadow.camera;
   sc.left = -6; sc.right = 6; sc.top = 6; sc.bottom = -6; sc.near = 0.5; sc.far = 30;
   sun.shadow.bias = -0.0004;
