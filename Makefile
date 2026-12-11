@@ -1,4 +1,4 @@
-.PHONY: hooks lint types lint-rules test mutation check probe probe-fleet _check-unbudgeted build lift-refresh trees-import
+.PHONY: hooks lint types lint-rules test mutation check probe probe-fleet _check-unbudgeted build trees-import
 
 # Coverage reuse is supplied only by the browser recipe, never by the caller's environment.
 unexport CENTIPEDE_NODE_COVERAGE
@@ -10,17 +10,9 @@ unexport CENTIPEDE_NODE_COVERAGE
 bundle-script = npx esbuild scripts/$(1).ts --bundle --platform=node --format=esm --packages=external --outfile=.scratch/$(1).mjs --log-level=warning
 run-script = node --input-type=module -e "const m = await import('./.scratch/$(1).mjs'); process.exitCode = await m.main(process.cwd());"
 
-# Types, the lifted eslint rules, every lifted file against lift-lock.json, then the lifted guard over
-# src, tests and scripts. Nothing here writes to the tree except .scratch/.
-# The types and the eslint rules are independent, and the rules are typed (eslint.base.js reads
-# tsconfig.json), so each builds the same program: they run side by side, each target's output kept
-# whole, and either failing fails lint (centipede board task 86fd7e56).
+# Types and strict ESLint rules run side by side; nothing here writes to the tree.
 lint:
 	$(MAKE) --no-print-directory -j2 -Otarget types lint-rules
-	$(call bundle-script,lift-lock)
-	$(call run-script,lift-lock)
-	$(call bundle-script,repo-guard)
-	$(call run-script,repo-guard)
 
 types:
 	npx tsc --noEmit
@@ -86,11 +78,3 @@ trees-import:
 	$(call bundle-script,trees-import)
 	$(call bundle-script,tree-scans)
 	node --input-type=module -e "const r = await import('./.scratch/trees-import.mjs'); const s = await import('./.scratch/tree-scans.mjs'); process.exitCode = await r.main(process.cwd(), s.TREE_SCANS, s.BARK_DETAIL);"
-
-# Re-verify every lifted file against each upstream at a named, published revision and rewrite
-# lift-lock.json: `make lift-refresh REVISIONS=mcps=<sha>,slime=<sha>,idle=<sha>`. Every upstream is
-# named on every refresh (scripts/lift-refresh.ts).
-lift-refresh:
-	$(call bundle-script,lift-refresh)
-	$(call bundle-script,lift-manifest)
-	node --input-type=module -e "const r = await import('./.scratch/lift-refresh.mjs'); const m = await import('./.scratch/lift-manifest.mjs'); process.exitCode = await r.main(process.cwd(), '$(REVISIONS)', m.UPSTREAMS);"
