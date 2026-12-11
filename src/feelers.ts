@@ -271,8 +271,8 @@ const _sinHeading: number[] = [], _cosHeading: number[] = [], _elev: number[] = 
 
 /** How finely the curl that clears a chain's targets is found: a half turn at the tip in this many steps. */
 const CURLS = 4096;
-/** Maximum curl steps applied per FEELER_STEP (~2.2 rad/s at the tip) so passing rocks never snaps the feeler. */
-const LIFT_STEP_MAX = 48;
+/** Maximum curl steps applied per FEELER_STEP (~4.4 rad/s at the tip) so climbs and passing rocks adapt smoothly without lagging. */
+const LIFT_STEP_MAX = 96;
 
 /** The rocks near each end of the body: those the antennae meet, and those the ultimate legs do. */
 interface RocksAbout { readonly ahead: readonly Obstacle[]; readonly behind: readonly Obstacle[] }

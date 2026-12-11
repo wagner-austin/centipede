@@ -94,11 +94,11 @@ function sides(tuning: Tuning): readonly (readonly number[])[] {
   return [tuning.offsets.map(o => -o), tuning.offsets];
 }
 
-// The antenna's oscillators and hierarchical bone-chain springs: wave travels monotonically from
-// base to tip (~0.13 s lag, ~13% springy overshoot on a 90 deg head turn, settling cleanly).
+// The antenna's oscillators and hierarchical bone-chain springs: partial socket carry keeps
+// antennae ahead during fast walks and vertical tree climbs while preserving an organic base-to-tip wave.
 export const ANTENNA_TUNING: Tuning = {
   rates: [2.4, 5.1, 11, 3.0, 7.3, 5.2, 4.1], offsets: [1.7, 2, 1, 1, 0.5, 1.3, 2.1],
-  omegaBase: 140, omegaTip: 80, damping: 0.18, gravity: 1.5, air: 3, friction: 1, carry: 0,
+  omegaBase: 165, omegaTip: 95, damping: 0.22, gravity: 1.5, air: 3, friction: 1, carry: 0.2,
 };
 // The ultimate leg's: a slow sway of yaw and pitch, with slightly softer spring follow-through.
 export const ULTIMATE_TUNING: Tuning = {
@@ -471,8 +471,8 @@ const _planeNormal = new THREE.Vector3(), _rotQ = new THREE.Quaternion(), _idQ =
 function aimAntenna(c: Chain, side: number, f: FeelerFrame, reach: Reach): void {
   const stream = smoothstep(1.5, 3.5, f.v);
   const p = (j: number): number => Math.sin(held(c.phases[j], j, c.phases.length));
-  let yaw = side * (0.45 + 0.15 * stream) + reach.rootSweep * (0.4 * p(0) + 0.18 * p(1) + 0.07 * p(2));
-  let pitch = reach.pitch + reach.rootSweep * (0.18 * p(3) + 0.08 * p(4)) - 0.12 * stream;
+  let yaw = side * (0.45 + 0.08 * stream) + reach.rootSweep * (0.4 * p(0) + 0.18 * p(1) + 0.07 * p(2));
+  let pitch = reach.pitch + reach.rootSweep * (0.18 * p(3) + 0.08 * p(4)) - 0.05 * stream;
   c.targets.forEach((t, k) => {
     aim(t, yaw, pitch, 1, f.headQuat);
     // a wave travels out along the antenna, larger toward the tip, and the root's sweep bends on out after it

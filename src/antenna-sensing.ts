@@ -122,25 +122,29 @@ export class AntennalSensing {
       goal.socket.copy(this.point);
       const prevWeight = held(this.reachWeights[side], side, this.reachWeights.length);
       const saved = held(this.targets[side], side, this.targets.length);
+      const keepSaved = held(this.hasTarget[side], side, this.hasTarget.length)
+        && (grooming || (saved.x - this.point.x) * f.head.fwd.x
+          + (saved.y - this.point.y) * f.head.fwd.y
+          + (saved.z - this.point.z) * f.head.fwd.z > 0.1);
       if (found > 0) {
         const targetWeight = grooming ? 0.72 * groomEnvelope : 1;
         const step = dt * (grooming ? 0.55 : 1.8);
         const nextWeight = prevWeight + clamp(targetWeight - prevWeight, -step, step);
-        if (!held(this.hasTarget[side], side, this.hasTarget.length)) {
+        if (!keepSaved) {
           saved.copy(this.target);
           this.hasTarget[side] = true;
         } else {
-          saved.lerp(this.target, Math.min(1, dt * (grooming ? 4 : 8)));
+          saved.lerp(this.target, Math.min(1, dt * (grooming ? 4 : moving ? 18 : 8)));
         }
         this.clampReach(saved, freeReach);
         this.reachWeights[side] = nextWeight;
         goal.weight = smoothstep(0, 1, nextWeight);
         goal.target = saved;
       } else {
-        const nextWeight = Math.max(0, prevWeight - dt * 1.6);
+        const nextWeight = keepSaved ? Math.max(0, prevWeight - dt * (moving ? 5.5 : 1.6)) : 0;
         this.reachWeights[side] = nextWeight;
         goal.weight = smoothstep(0, 1, nextWeight);
-        if (nextWeight > 0 && held(this.hasTarget[side], side, this.hasTarget.length)) {
+        if (nextWeight > 0) {
           this.clampReach(saved, freeReach);
           goal.target = saved;
         } else {
