@@ -141,7 +141,7 @@ export class AntennalSensing {
         goal.weight = smoothstep(0, 1, nextWeight);
         goal.target = saved;
       } else {
-        const fade = keepSaved ? 1.6 : 2.2;
+        const fade = keepSaved ? 1.6 : 3.6;
         const nextWeight = Math.max(0, prevWeight - dt * fade);
         this.reachWeights[side] = nextWeight;
         goal.weight = smoothstep(0, 1, nextWeight);
