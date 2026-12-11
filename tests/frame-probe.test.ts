@@ -4,7 +4,7 @@
  * reports what a hand-made run of frames gives.
  */
 import { describe, expect, test } from "vitest";
-import { WARM_UP, frameProbe, percentile } from "../src/frame-probe.js";
+import { WARM_UP, frameProbe, percentile, probeWarmup } from "../src/frame-probe.js";
 import { seededRandom } from "../src/world/random.js";
 
 describe("a percentile by the nearest rank", () => {
@@ -33,6 +33,26 @@ describe("a percentile by the nearest rank", () => {
 });
 
 describe("the probe", () => {
+  test("accepts an explicit settling window, records CPU phases, and leaves completed results intact on interruption", () => {
+    expect(probeWarmup(null)).toBe(5000);
+    expect(probeWarmup("30")).toBe(30000);
+    expect(probeWarmup("0")).toBe(0);
+    for (const value of ["", " ", "-1", "Infinity", "bad"]) expect(() => probeWarmup(value)).toThrow("WARMUP_INVALID");
+    const probe = frameProbe(0.04, 0, 100);
+    probe.frame(100, { calls: 1, triangles: 2 });
+    probe.frame(120, { calls: 1, triangles: 2 }, { bugMs: 2, chunkMs: 0, treeMs: 0, renderMs: 3 });
+    const report = probe.frame(140, { calls: 1, triangles: 2 }, { bugMs: 4, chunkMs: 1, treeMs: 2, renderMs: 9 });
+    expect(report).toBe("frames 2 median 20.0 ms p95 20.0 ms calls 1/1 triangles 2/2\nCPU bugMs 2.0/4.0\nCPU chunkMs 0.0/1.0\nCPU treeMs 0.0/2.0\nCPU renderMs 3.0/9.0");
+    probe.interrupt();
+    expect(probe.report()).toBe(report);
+  });
+
+  test("refuses to turn a hidden or context-lost window into a timing result", () => {
+    const probe = frameProbe(30, 0);
+    probe.interrupt();
+    expect(probe.report()).toBe("frames interrupted: reload to measure an uninterrupted run");
+    expect(probe.frame(60000, { calls: 1, triangles: 2 })).toBeNull();
+  });
   test("waits out the warm-up of 5 s, records the window's frames and reports their median and 95th percentile", () => {
     expect(WARM_UP).toBe(5000);
     const probe = frameProbe(0.1, 0);
