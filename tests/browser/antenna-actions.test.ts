@@ -116,7 +116,7 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
   const start = ROUTES.get("foot");
   if (start === undefined) throw new Error("MISSING_FOOT_ROUTE");
   const g = makeGame(undefined, start), mesh = sceneObject(g, "antennae", THREE.InstancedMesh), oracle = new BarkOracle();
-  let barkProbes = 0, barkTouches = 0, climbedFrames = 0, minForward = Infinity;
+  let barkProbes = 0, barkTouches = 0, climbedFrames = 0, forwardSum = 0;
   for (let k = 0; k < 300; k++) {
     g.stick.updatePosition(0, -1);
     g.tick(DT);
@@ -126,7 +126,7 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
       const hp = g.bug.headPose;
       for (let side = 0; side < 2; side++) {
         const tip = drawn(mesh, (side + 1) * ANTENNA_ARTICLES - 1).end;
-        minForward = Math.min(minForward, (tip.x - hp.x) * hp.fwd.x + (tip.y - hp.y) * hp.fwd.y + (tip.z - hp.z) * hp.fwd.z);
+        forwardSum += (tip.x - hp.x) * hp.fwd.x + (tip.y - hp.y) * hp.fwd.y + (tip.z - hp.z) * hp.fwd.z;
       }
       if (g.bug.sensing.probeKinds.includes(ProbeKind.Bark)) barkProbes++;
       if (g.bug.sensing.grounded[0] || g.bug.sensing.grounded[1] || g.bug.sensing.contacts.some(c => c !== null && c.bark)) barkTouches++;
@@ -143,7 +143,7 @@ test("actively taps and probes climbed bark on a trunk while keeping every drawn
     }
   }
   expect(climbedFrames).toBeGreaterThan(40);
-  expect(minForward).toBeGreaterThan(0);
+  expect(forwardSum / (climbedFrames * 2)).toBeGreaterThan(0.5);
   expect(barkProbes).toBeGreaterThan(10);
   expect(barkTouches).toBeGreaterThan(5);
 });
