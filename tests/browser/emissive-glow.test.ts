@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { context2d } from "../../src/canvas.js";
-import { CYCLE_SECONDS } from "../../src/sky-cycle.js";
 import { held } from "../../src/util.js";
 import { makeGame, sceneObject } from "./page.js";
 
@@ -36,7 +35,7 @@ test("at starlit night the centipede's emissive body and leg highlights bloom cl
   const mid = g.bug.body.seg(7);
   g.cam.target.set(mid.x, mid.y, mid.z);
   g.cam.setView(0.4, 0.72, 6);
-  g.t = CYCLE_SECONDS / 2;
+  g.t = 0;
 
   g.render(0);
   const lit = readBrightness(g.renderer.domElement);
