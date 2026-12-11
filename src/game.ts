@@ -19,6 +19,7 @@ import { find } from "./dom.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
 import { FramePipeline } from "./frame-pipeline.js";
+import { renderRatio } from "./render-budget.js";
 import { buildModel } from "./model.js";
 import { BODY_BACK, ORIGIN_START, type StartPose } from "./start.js";
 import { CLEARANCE, climbing } from "./steering.js";
@@ -108,8 +109,9 @@ export class Game {
     this.win = win;
     this.lastSafePose = start;
     this.hint = find(doc, "#hint", HTMLElement);
+    const ratio = renderRatio(win.innerWidth, win.innerHeight, win.devicePixelRatio, win.location.search);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: deps.preserveDrawingBuffer });
-    this.renderer.setPixelRatio(Math.min(win.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(win.innerWidth, win.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -249,7 +251,7 @@ export class Game {
   resize(w: number, h: number): void {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.pipeline.resize(w, h, Math.min(this.win.devicePixelRatio, 2));
+    this.pipeline.resize(w, h, renderRatio(w, h, this.win.devicePixelRatio, this.win.location.search));
   }
 
   /** Read the stick, keys and buttons into the steering's wish, once per frame. */

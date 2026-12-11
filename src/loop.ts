@@ -8,7 +8,7 @@ import { find } from "./dom.js";
 import { formatErrorChain } from "./error-format.js";
 import { HapticService } from "./services/HapticService.js";
 import { buildHapticDeps } from "./services/production-hooks.js";
-import { frameProbe } from "./frame-probe.js";
+import { frameProbe, probeWarmup } from "./frame-probe.js";
 import { Game } from "./game.js";
 import { routeStart } from "./routes.js";
 import { BrowserPoseStore, BrowserStore } from "./store.js";
@@ -46,6 +46,9 @@ export interface Loop {
  *   win (Window): the page's window; `?fps` shows the frame rate, `?frames=<seconds>` measures frame
  *     times after a warm-up, `?telemetry` shows live spike/error/stuck telemetry,
  *     `?telemetryEndpoint=<url>` enables sendBeacon delivery, and `?route=<name>` starts on a route.
+ *     `?warmup=<seconds>` changes the probe's settling window; `?still` with `?frames` suspends
+ *     autopilot for repeatable stationary views. The ready time is navigation-to-construction,
+ *     before first-frame shader compilation and texture residency; CPU render time is not GPU time.
  *   doc (Document): the page, holding the controls index.html declares.
  *
  * Returns:
@@ -59,6 +62,7 @@ export function start(win: Window, doc: Document): Loop {
   const params = new URLSearchParams(win.location.search), asked = params.get("frames");
   const seconds = asked === null ? null : Number(asked);
   if (seconds !== null && !(seconds > 0 && Number.isFinite(seconds))) throw new Error(`FRAMES_INVALID: ?frames=${String(asked)} is not a positive number of seconds`);
+  const warmup = probeWarmup(params.get("warmup"));
   const endpoint = resolveTelemetryEndpoint(win.location.origin, params.get("telemetryEndpoint"));
   const hasRoute = params.has("route");
   const poseStore = new BrowserPoseStore(win.localStorage);
@@ -89,9 +93,11 @@ export function start(win: Window, doc: Document): Loop {
     return el;
   };
   const fps = params.has("fps") ? readout(40) : null;
-  const probe = seconds === null ? null : frameProbe(seconds, startedAt);
+  const probe = seconds === null ? null : frameProbe(seconds, startedAt, warmup);
+  const still = probe !== null && params.has("still");
   const frameTimes = probe === null ? null : readout(60);
   if (frameTimes) frameTimes.textContent = "measuring frame times";
+  if (frameTimes) frameTimes.style.whiteSpace = "pre-wrap";
   const telemetryHud = params.has("telemetry") ? readout(80) : null;
   const paintHud = (): void => { if (telemetryHud) telemetryHud.textContent = telemetry.hudText(); };
   const clock = new THREE.Clock();
@@ -100,6 +106,8 @@ export function start(win: Window, doc: Document): Loop {
   let drawn = 0, counted = 0, since = startedAt, lastSaved = since, next = 0, contextLost = false, faulted = false;
   const savePose = (): void => { if (!hasRoute) poseStore.save(game.savedPose()); };
   const pause = (): void => {
+    probe?.interrupt();
+    if (frameTimes && probe) frameTimes.textContent = probe.report();
     if (next !== 0) { win.cancelAnimationFrame(next); next = 0; }
     clock.stop();
   };
@@ -117,6 +125,7 @@ export function start(win: Window, doc: Document): Loop {
     const t0 = win.performance.now();
     const dt = Math.min(clock.getDelta(), MAX_STEP);
     try {
+      if (still) game.idle = 0;
       game.tick(dt);
       game.render(dt);
     } catch (err: unknown) {
@@ -140,8 +149,9 @@ export function start(win: Window, doc: Document): Loop {
       counted = 0; since = now;
     }
     if (probe && frameTimes) {
-      const report = probe.frame(now, game.renderer.info.render);
-      if (report !== null) frameTimes.textContent = report;
+      const report = probe.frame(now, game.renderer.info.render, game.lastTimings);
+      if (report !== null) frameTimes.textContent = report
+        + `\nratio ${game.renderer.getPixelRatio()} ready ${startedAt.toFixed(0)} ms`;
     }
     schedule();
   };
