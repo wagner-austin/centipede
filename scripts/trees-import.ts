@@ -5,12 +5,13 @@
  *
  * - src/assets/trees/<id>.trunk.bin, the trunk in tree-scan.ts's binary (the game decodes it when it builds),
  *   once trunk-repair.ts has dropped its doubled faces and relaxed its folds;
- * - public/trees/<id>_diff.jpg, _nor.jpg and _arm.jpg, the trunk's textures as downloaded;
- * - public/trees/<detail id>_diff.jpg and _nor.jpg, the tiling bark laid over every scan close up;
+ * - public/trees/{1024,2048}/<id>_{diff,nor,arm}.ktx2, GPU-compressed atlases with baked mipmaps;
+ * - the shared detail bark's colour and normal maps in those same size tiers;
  * - src/assets/trees/lock.json, every source md5 and every written file's sha256, written last.
  *
- * Nothing is edited by hand, so running it again on the same sources writes the same bytes.
- * `make trees-import` runs it on TREE_SCANS and BARK_DETAIL.
+ * Source and output hashes pin provenance. KTX-Software 4.4.2 is required on PATH when importing;
+ * encoder output is reproducible on the same platform and version (not across architectures).
+ * `make trees-import` runs it on TREE_SCANS and BARK_DETAIL; ordinary builds use committed assets.
  */
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -19,6 +20,7 @@ import { dirname, join } from "node:path";
 import { encodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
 import type { BarkDetailSource, SourceFile, TreeScanSource } from "./tree-scans.js";
 import { repairTrunk } from "./trunk-repair.js";
+import { encodeTexture, TEXTURE_SIZES, TEXTURE_KINDS } from "./tree-textures.js";
 
 /** Where the trunk binaries and the lock go, and where the textures go. */
 export const TRUNK_DIR = "src/assets/trees";
@@ -173,20 +175,24 @@ export function trunkOf(g: Gltf, bin: Uint8Array, material: string): TrunkMesh {
  *   Error: TREE_FETCH, TREE_SOURCE_DIGEST, TREE_GLTF, TREE_TRUNK or TRUNK_REPAIR from the step that failed, before
  *     the lock is written.
  */
-export async function importTrees(root: string, scans: readonly TreeScanSource[], detail: BarkDetailSource, get: (url: string) => Promise<Uint8Array>): Promise<Record<string, string>> {
+export async function importTrees(root: string, scans: readonly TreeScanSource[], detail: BarkDetailSource, get: (url: string) => Promise<Uint8Array>, encode: typeof encodeTexture): Promise<Record<string, string>> {
   const written: Record<string, string> = {}, sources: Record<string, Record<string, string>> = {};
   const put = async (rel: string, bytes: Uint8Array): Promise<void> => {
     await mkdir(dirname(join(root, rel)), { recursive: true });
     await writeFile(join(root, rel), bytes);
     written[rel] = digest("sha256", bytes);
   };
+  const texture = async (id: string, kind: typeof TEXTURE_KINDS[number], file: SourceFile): Promise<void> => {
+    const bytes = await download(get, file);
+    for (const size of TEXTURE_SIZES) await put(`${TEXTURE_DIR}/${size}/${id}_${kind}.ktx2`, await encode(bytes, kind, size));
+  };
   for (const s of scans) {
     const gltf = await download(get, s.gltf), bin = await download(get, s.bin);
     await put(`${TRUNK_DIR}/${s.id}.trunk.bin`, encodeTrunk(repairTrunk(trunkOf(decodeGltf(new TextDecoder().decode(gltf)), bin, s.trunkMaterial))));
-    for (const [name, file] of [["diff", s.diffuse], ["nor", s.normal], ["arm", s.arm]] as const) await put(`${TEXTURE_DIR}/${s.id}_${name}.jpg`, await download(get, file));
+    for (const [name, file] of [["diff", s.diffuse], ["nor", s.normal], ["arm", s.arm]] as const) await texture(s.id, name, file);
     sources[s.id] = { gltf: s.gltf.md5, bin: s.bin.md5, diffuse: s.diffuse.md5, normal: s.normal.md5, arm: s.arm.md5 };
   }
-  for (const [name, file] of [["diff", detail.diffuse], ["nor", detail.normal]] as const) await put(`${TEXTURE_DIR}/${detail.id}_${name}.jpg`, await download(get, file));
+  for (const [name, file] of [["diff", detail.diffuse], ["nor", detail.normal]] as const) await texture(detail.id, name, file);
   sources[detail.id] = { diffuse: detail.diffuse.md5, normal: detail.normal.md5 };
   const lock = `${JSON.stringify({ sources, written }, null, 2)}\n`;
   await mkdir(join(root, TRUNK_DIR), { recursive: true });
@@ -205,7 +211,7 @@ export async function importTrees(root: string, scans: readonly TreeScanSource[]
  * Returns:
  *   Promise<number>: 0 once every file and the lock are written.
  */
-export async function main(root: string, scans: readonly TreeScanSource[], detail: BarkDetailSource): Promise<number> {
-  await importTrees(root, scans, detail, fetchBytes);
+export async function main(root: string, scans: readonly TreeScanSource[], detail: BarkDetailSource, encode: typeof encodeTexture = encodeTexture): Promise<number> {
+  await importTrees(root, scans, detail, fetchBytes, encode);
   return 0;
 }
