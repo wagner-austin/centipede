@@ -55,6 +55,7 @@ describe("FootprintTrail", () => {
     for (let f = 0; f < 45; f++) g.tick(1 / 60);
     expect(g.footprints.stamped).toBeGreaterThan(10);
     expect(g.mossGuide.mesh.visible).toBe(true);
+    expect(g.mossGuide.builds).toBe(1);
     g.resetToSpawn();
     expect(held(g.footprints.births[0], 0, g.footprints.births.length)).toBe(-999);
     await disposeGames();
