@@ -98,7 +98,7 @@ function sides(tuning: Tuning): readonly (readonly number[])[] {
 // antennae ahead during fast walks and vertical tree climbs while preserving an organic base-to-tip wave.
 export const ANTENNA_TUNING: Tuning = {
   rates: [2.4, 5.1, 11, 3.0, 7.3, 5.2, 4.1], offsets: [1.7, 2, 1, 1, 0.5, 1.3, 2.1],
-  omegaBase: 140, omegaTip: 80, damping: 0.22, gravity: 1.5, air: 3, friction: 1, carry: 0.35,
+  omegaBase: 155, omegaTip: 88, damping: 0.24, gravity: 1.5, air: 3, friction: 1, carry: 0.35,
 };
 // The ultimate leg's: a slow sway of yaw and pitch, with slightly softer spring follow-through.
 export const ULTIMATE_TUNING: Tuning = {
