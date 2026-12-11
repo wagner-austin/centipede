@@ -146,6 +146,7 @@ export class Game {
       this.hideHint();
       this.collection.caught(sp, n, isNew);
     });
+    this.mossGuide.update(this.bug.headPose, this.flock.wild, this.world.ground, this.t);
     this.collection.show(this.flock.counts);
     this.cam = new OrbitCam(this.camera, this.renderer.domElement, () => this.hideHint(), this.world.ground);
     // behind the tail whichever way the centipede starts facing
@@ -245,6 +246,7 @@ export class Game {
     this.bug.reset(target);
     this.footprints.clear();
     this.mossGuide.reset();
+    this.mossGuide.update(this.bug.headPose, this.flock.wild, this.world.ground, this.t);
     this.lastSafePose = target;
     this.idle = 0;
     this.bug.centre(this.cam.target);
