@@ -46,6 +46,9 @@ const FLAT = new THREE.Vector3(0, 0, 1);
  */
 function probed(material: THREE.MeshStandardMaterial, probe: "diffuseColor.rgb" | "normal", name: string, dress: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.MeshStandardMaterial {
   material.onBeforeCompile = (shader): void => {
+    // GLSL ES 3.00 section 8: texture results inherit sampler precision, which defaults to lowp.
+    // These probes use float texels, so preserve their precision for both bark and plain materials.
+    shader.fragmentShader = `precision highp sampler2D;\n${shader.fragmentShader}`;
     dress(shader);
     shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", `#include <dithering_fragment>\ngl_FragColor = vec4( ${probe}, 1.0 );`);
   };
