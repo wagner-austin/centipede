@@ -68,23 +68,55 @@ function makeBodyGeometry(): THREE.BufferGeometry {
 
 const bodyGeometry = makeBodyGeometry();
 const bodyMat = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.55 });
-interface WingMaterials { readonly upper: THREE.MeshStandardMaterial; readonly lower: THREE.MeshStandardMaterial }
+interface WingMaterials {
+  readonly upper: THREE.MeshStandardMaterial;
+  readonly lower: THREE.MeshStandardMaterial;
+  readonly halo: THREE.SpriteMaterial;
+}
 const wingMaterials = new Map<SpeciesId, WingMaterials>();
+let haloTex: THREE.CanvasTexture | null = null;
 
-/** The wing material of a species, made once and shared by every butterfly of it. */
+/** Soft radial light-emission sprite texture shared by all glowing butterflies. */
+function glowHaloTexture(): THREE.CanvasTexture {
+  if (haloTex !== null) return haloTex;
+  const n = 64, { canvas, g } = paint(n, n);
+  const grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  grad.addColorStop(0, "rgba(255,255,255,0.95)");
+  grad.addColorStop(0.32, "rgba(255,255,255,0.42)");
+  grad.addColorStop(0.7, "rgba(255,255,255,0.1)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, n, n);
+  haloTex = canvasTexture(canvas, true);
+  return haloTex;
+}
+
+/** The wing and glow-halo materials of a species, made once and shared by every butterfly of it. */
 function wingMaterial(sp: Species): WingMaterials {
   const made = wingMaterials.get(sp.id);
   if (made) return made;
+  const upperMap = canvasTexture(wingCanvas(sp), true);
+  const lowerMap = canvasTexture(wingCanvas(sp, WingSurface.Lower), true);
   const upper = new THREE.MeshStandardMaterial({
     // PlaneGeometry rotated +pi/2 has its front normal pointing down (-y).
-    map: canvasTexture(wingCanvas(sp), true), alphaTest: 0.5, side: THREE.BackSide,
+    map: upperMap, alphaTest: 0.5, side: THREE.BackSide,
+    emissive: 0xffffff, emissiveMap: upperMap, emissiveIntensity: 1.35,
     roughness: sp.shiny ? 0.32 : 0.72, metalness: sp.shiny ? 0.35 : 0, envMapIntensity: sp.shiny ? 1.6 : 1,
   });
   const lower = new THREE.MeshStandardMaterial({
-    map: canvasTexture(wingCanvas(sp, WingSurface.Lower), true), alphaTest: 0.5, side: THREE.FrontSide,
+    map: lowerMap, alphaTest: 0.5, side: THREE.FrontSide,
+    emissive: 0xffffff, emissiveMap: lowerMap, emissiveIntensity: 1.05,
     roughness: 0.72,
   });
-  const materials = { upper, lower };
+  const halo = new THREE.SpriteMaterial({
+    map: glowHaloTexture(),
+    color: sp.shiny ? 0x8ceeff : 0xffe6a6,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const materials = { upper, lower, halo };
   wingMaterials.set(sp.id, materials);
   return materials;
 }
@@ -104,6 +136,12 @@ export interface ButterflyModel { readonly root: THREE.Group; readonly hinges: r
 export function buildButterfly(sp: Species): ButterflyModel {
   const root = new THREE.Group();
   root.add(new THREE.Mesh(bodyGeometry, bodyMat));
+  const materials = wingMaterial(sp);
+  const halo = new THREE.Sprite(materials.halo);
+  halo.name = "halo";
+  halo.position.set(0, 0.018, 0);
+  halo.scale.setScalar(WING * 2.9);
+  root.add(halo);
   const wingGeo = new THREE.PlaneGeometry(WING, WING * (H / W)).translate(WING / 2, 0, 0).rotateX(Math.PI / 2)
     .translate(0, 0, -WING * 0.06);
   const hinges = [-1, 1].map(side => {
@@ -111,7 +149,6 @@ export function buildButterfly(sp: Species): ButterflyModel {
     mount.position.set(side * 0.006, 0.016, 0);
     mount.scale.x = side;
     const hinge = new THREE.Group();
-    const materials = wingMaterial(sp);
     // Opposite culled faces share the outline and UVs, with no offset or second hinge.
     for (const material of [materials.upper, materials.lower]) {
       const wing = new THREE.Mesh(wingGeo, material);

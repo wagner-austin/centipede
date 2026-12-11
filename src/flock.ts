@@ -8,7 +8,7 @@
  * back and is counted in the collection, which is kept between visits.
  */
 import * as THREE from "three";
-import { Butterfly, WALL_BERTH, type Host, type PlateClaims } from "./butterfly.js";
+import { Butterfly, WALL_BERTH, type Host } from "./butterfly.js";
 import { SPECIES, SpeciesId, type Species } from "./species.js";
 import { emptyCounts, type CollectionStore } from "./store.js";
 import { wrapCoord } from "./terrain.js";
@@ -23,8 +23,8 @@ import type { World } from "./world.js";
 export const WILD = 3;
 export const SPAWN_START_NEAR = 16, SPAWN_NEAR = 24, SPAWN_FAR = 78;
 export const LET_GO = 115;
-/** At most 3 companions ride along on the centipede's back at a time; the oldest leaves for a new one. */
-export const COMPANIONS = 3;
+/** Up to 6 glowing companions flutter around and follow the centipede at once; the oldest leaves for a new one. */
+export const COMPANIONS = 6;
 /** Minimum tree height (units) eligible to host elevated canopy butterflies. */
 const TREE_HABITAT_MIN_TOP = 20;
 
@@ -36,7 +36,7 @@ export interface FlockHost extends Host {
 /** Told of each catch: the species, how many of it have now been caught, and whether it is the first. */
 export interface OnCatch { (sp: Species, n: number, isNew: boolean): void }
 
-export class Flock implements PlateClaims {
+export class Flock {
   private readonly scene: THREE.Scene;
   private readonly bug: FlockHost;
   private readonly world: World;
@@ -69,16 +69,12 @@ export class Flock implements PlateClaims {
     this.counts = store.load() ?? emptyCounts();
     // the monarch that has always kept it company
     this.counts[SpeciesId.Monarch] = Math.max(1, this.counts[SpeciesId.Monarch]);
-    this.companions = [new Butterfly(scene, bug, world, held(SPECIES[0], 0, SPECIES.length), null, 23, this)];
+    this.companions = [new Butterfly(scene, bug, world, held(SPECIES[0], 0, SPECIES.length), null, 23)];
     for (let k = 0; k < WILD; k++) this.spawn(true);
   }
 
   /** Every butterfly there is. */
   get all(): Butterfly[] { return [...this.companions, ...this.wild, ...this.leaving]; }
-
-  plateTaken(k: number, me: Butterfly): boolean {
-    return this.companions.some(b => b !== me && b.claimedPlate() === k);
-  }
 
   /**
    * A species by its rarity, made less likely for each of it already flying about, so the wild ones
@@ -154,7 +150,7 @@ export class Flock implements PlateClaims {
 
   /** A wild one of a species, fluttering above (x, z) or at elevated canopy `altitude` (> 0); the caller keeps it. */
   spawnAt(x: number, z: number, species: Species, altitude = 0): Butterfly {
-    const b = new Butterfly(this.scene, this.bug, this.world, species, new THREE.Vector3(x, altitude, z), this.seeds++, this);
+    const b = new Butterfly(this.scene, this.bug, this.world, species, new THREE.Vector3(x, altitude, z), this.seeds++);
     if (altitude <= 0) b.pos.set(x, this.world.ground.surface(x, z) + 0.9, z);
     this.spawned++;
     return b;

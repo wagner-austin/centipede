@@ -1,19 +1,18 @@
 /**
  * A butterfly, in one of two lives.
  *
- * Wild: it flutters about a home spot over the forest floor, now and then settling on the top of a
- * grass tuft or the soil to rest with its wings opening and closing, and it is wary: when the
- * centipede's head comes within a couple of body widths it flies off, a little slower than the
- * centipede walks. Touched by the head, an antenna or the body walking under it, it is caught.
+ * Wild: it flutters about a home spot over the forest floor or tree canopy, now and then settling
+ * on a grass tuft, bark, or soil to rest with its wings opening and closing, and it is wary: when
+ * the centipede's head comes near it flies off, slower than the centipede walks. Touched by the
+ * head, an antenna or the body walking under it, it is caught.
  *
- * Companion: it keeps the centipede company, flitting about over the body, landing on a back plate
- * and riding along, hopping from plate to plate, and taking off again. While on the body its position
- * is read from that plate's pose every frame, so it moves exactly with the centipede.
+ * Companion: it keeps the centipede company, continuously fluttering around and following the body
+ * along floor walks and vertical tree climbs without landing on the centipede's back plates.
  */
 import * as THREE from "three";
 import { newBarkHit } from "./bark-nearest.js";
 import { TEMPO } from "./centipede.js";
-import { BODY, PLATES, SEGMENTS } from "./dimensions.js";
+import { SEGMENTS } from "./dimensions.js";
 import type { Species } from "./species.js";
 import type { Pose } from "./trail.js";
 import type { TreeLayout } from "./tree-layout.js";
@@ -24,7 +23,6 @@ import { seededRandom } from "./world/random.js";
 import { buildButterfly } from "./wings.js";
 import type { World } from "./world.js";
 
-const PERCH_Y = BODY.tergiteY + BODY.tergiteHalfThick + 0.004;   // the crown of a back plate, in the plate frame
 const FLAP_HZ = 8;
 // the centipede's own speeds are TEMPO times quicker on the wall clock, and these keep their place
 // beside them: 6.4 of its seconds is faster than its dash, and 2.0 slower than its walk
@@ -32,52 +30,45 @@ const MAX_SPEED = 6.4 * TEMPO;     // faster than the centipede at a dash, so a 
 const FLEE_SPEED = 2.0 * TEMPO;    // a startled wild one: slower than the centipede's walk, so it can be run down
 /** Lively cruising speed for wild butterflies roaming clearings and tree canopies. */
 export const ROAM_SPEED = 3.2;
-/** Wild butterflies in the world are larger and easier to spot; caught companions shrink to the current 1.0x size. */
-export const WILD_SCALE = 2.4, COMPANION_SCALE = 1.0;
+/** Slightly larger glowing butterflies both wild in the forest and fluttering alongside the centipede. */
+export const WILD_SCALE = 2.8, COMPANION_SCALE = 1.45;
 export const CLOSED = 1.45, BASK = 0.22;   // wing angles above level: held together over the back, spread to the sun
 const BODY_BERTH = 0.6;            // in flight a companion keeps this far from any segment's middle
 /** A butterfly keeps this far off a trunk's foot or a root's steep face, as off a boulder's side. */
 export const WALL_BERTH = 0.18;
 export const WARY = 2.6, WARY_RESTING = 2.0;   // how close the head may come before a wild one flies off
 /**
- * Caught by a touch: within this of the head or of any point along an antenna, or the body walking
- * under it (within this of a segment across, and no higher than BODY_REACH above it). Each grows a
- * little with the butterfly's own size; heights count for half, so a low flier over the path is reached.
+ * Caught by a forgiving touch: within this of the head or of any point along an antenna, or the body
+ * walking under it (within this of a segment across, and no higher than BODY_REACH above it). Each
+ * grows with the butterfly's own size; heights count for half, so a low flier over the path is reached.
  */
-export const CATCH_HEAD = 1.0, CATCH_ANTENNA = 0.45, CATCH_BODY = 0.55, BODY_REACH = 1.1, CATCH_PER_SIZE = 0.2;
+export const CATCH_HEAD = 1.85, CATCH_ANTENNA = 0.95, CATCH_BODY = 1.15, BODY_REACH = 1.8, CATCH_PER_SIZE = 0.3;
 
 /** What a butterfly reads of the centipede. */
 export interface Host {
   readonly headPose: Pose;
   readonly segPoses: readonly Pose[];
   readonly antennaPoints: readonly THREE.Vector3[];
-  readonly body: {
-    readonly plateMats: readonly THREE.Matrix4[];
-    readonly plateQuats: readonly THREE.Quaternion[];
-  };
 }
-
-/** Who else is on which plate, so two companions never share one. */
-export interface PlateClaims { plateTaken(k: number, me: Butterfly): boolean }
 
 /**
  * What a butterfly is doing. A wild one roams, comes down to rest (RestLand, then Rest) and flees;
- * a companion flies about the centipede, lands on a back plate, perches there and hops plate to plate.
+ * a companion continuously flutters around and follows the centipede in Fly.
  */
 export enum Flight {
   Roam = "roam", RestLand = "rest-land", Rest = "rest", Flee = "flee",
-  Fly = "fly", Land = "land", Perch = "perch", Hop = "hop",
+  Fly = "fly",
 }
 
 export interface ButterflyStats {
-  landings: number; hops: number; takeoffs: number; flees: number; rests: number; bodyHits: number; nonFinite: number;
+  flees: number; rests: number; bodyHits: number; nonFinite: number;
 }
 
 /** How the wings and body are held this frame. */
-interface Posture { readonly flapping: boolean; readonly wingGoal: number; readonly onBody: boolean; readonly resting: boolean }
+interface Posture { readonly flapping: boolean; readonly wingGoal: number; readonly resting: boolean }
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
-const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 const _e = new THREE.Euler(0, 0, 0, "YXZ");
 const _hit = newWallHit();
 const _bark = newBarkHit();
@@ -117,13 +108,12 @@ export class Butterfly {
   private readonly bug: Host;
   private readonly world: World;
   readonly species: Species;
-  private readonly claims: PlateClaims;
   private readonly rng: Uniform;
   private readonly root: THREE.Group;
   private readonly hinges: readonly THREE.Group[];
   private readonly scene: THREE.Scene;
   wild: boolean;
-  /** Current linear visual scale: WILD_SCALE while wild in the world, easing to COMPANION_SCALE (1.0) on the centipede. */
+  /** Current linear visual scale: WILD_SCALE while wild in the world, easing to COMPANION_SCALE when following. */
   scale: number;
   /** A companion let go to make room: flies away, never caught again. */
   leaving = false;
@@ -138,29 +128,20 @@ export class Butterfly {
   timer: number;
   readonly goal = new THREE.Vector3();
   goalTimer = 0;
-  private aroundSeg = 4;
+  private aroundSeg: number;
   private flapPhase: number;
   private wing = 0.3;
   private glide = 0;
-  plate = 0;
-  private readonly perch = new THREE.Vector3();
   perchYaw = 0;
-  private hopFrom = 0;
-  private hopTo = 0;
-  private hopT = 0;
-  private hopYaw = 0;
   /** Seconds left of wings spread. */
   bask = 0;
-  private perchTime = 0;
-  private stay = 0;
-  /** Seconds since it last left a plate. */
+  /** Seconds since it became a fluttering companion. */
   private airborne = 10;
   private landTime = 0;
-  private readonly lastSpot = new THREE.Vector3();
   readonly restSpot = new THREE.Vector3();
   private readonly noise: readonly { readonly f: number; readonly ph: number }[];
   private t = 0;
-  readonly stats: ButterflyStats = { landings: 0, hops: 0, takeoffs: 0, flees: 0, rests: 0, bodyHits: 0, nonFinite: 0 };
+  readonly stats: ButterflyStats = { flees: 0, rests: 0, bodyHits: 0, nonFinite: 0 };
 
   /**
    * Args:
@@ -168,15 +149,13 @@ export class Butterfly {
    *   bug (Host): the centipede.
    *   world (World): the ground, rocks and tufts.
    *   species (Species): what it is.
-   *   home (THREE.Vector3 | null): a wild one's home spot; null for a companion, which arrives from off to one side of the head.
+   *   home (THREE.Vector3 | null): a wild one's home spot; null for a companion, which arrives beside the head.
    *   seed (number): its own generator's seed.
-   *   claims (PlateClaims): the flock, sharing out the plates.
    */
-  constructor(scene: THREE.Scene, bug: Host, world: World, species: Species, home: THREE.Vector3 | null, seed: number, claims: PlateClaims) {
+  constructor(scene: THREE.Scene, bug: Host, world: World, species: Species, home: THREE.Vector3 | null, seed: number) {
     this.bug = bug;
     this.world = world;
     this.species = species;
-    this.claims = claims;
     this.rng = seededRandom(seed);
     const { root, hinges } = buildButterfly(species);
     this.root = root; this.hinges = hinges;
@@ -185,6 +164,7 @@ export class Butterfly {
     this.wild = home !== null;
     this.scale = this.wild ? WILD_SCALE : COMPANION_SCALE;
     root.scale.setScalar(this.scale);
+    this.aroundSeg = Math.floor(this.rng() * SEGMENTS);
     if (home) {
       this.home.copy(home);
       this.pos.copy(home);
@@ -204,40 +184,28 @@ export class Butterfly {
 
   /** The world wrapped round under it: carried by (dx, dz) with everything else. */
   shift(dx: number, dz: number): void {
-    for (const v of [this.pos, this.goal, this.lastSpot, this.home, this.restSpot]) { v.x += dx; v.z += dz; }
+    for (const v of [this.pos, this.goal, this.home, this.restSpot]) { v.x += dx; v.z += dz; }
     this.root.position.x += dx; this.root.position.z += dz;
   }
 
-  /** Caught: from now on it keeps the centipede company. */
+  /** Caught: from now on it continuously flutters around and follows the centipede. */
   tame(): void {
     this.wild = false;
     this.state = Flight.Fly;
-    this.timer = 2 + this.rng() * 3;
     this.goalTimer = 0;
     this.airborne = 0;
     this.vel.y = Math.max(this.vel.y, 1.2);
   }
 
-  /**
-   * Let go to make room: it flies off and away, out of reach of catching. One on the body, perched or
-   * hopping, takes off from its plate to go, and that is counted as any takeoff is.
-   */
+  /** Let go to make room: it flies off and away, out of reach of catching. */
   release(): void {
-    if (this.state === Flight.Perch || this.state === Flight.Hop) this.stats.takeoffs++;
     this.wild = true;
     this.leaving = true;
     this.state = Flight.Flee;
     this.timer = Infinity;
   }
 
-  /** The world position of a perch point on plate k. */
-  private perchWorld(k: number, local: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(local).applyMatrix4(held(this.bug.body.plateMats[k], k, this.bug.body.plateMats.length));
-  }
-
-  private taken(k: number): boolean { return this.claims.plateTaken(k, this); }
-
-  /** A new place to flutter toward: about its home (floor clearing or tree canopy) when wild, about a segment when a companion. */
+  /** A new place to flutter toward: about its home (floor or canopy) when wild, orbiting a body segment when following. */
   private pickGoal(): void {
     const r = this.rng;
     if (this.wild) {
@@ -261,20 +229,19 @@ export class Butterfly {
     }
     this.aroundSeg = clamp(Math.round(this.aroundSeg + (r() - 0.5) * 6), 0, SEGMENTS - 1);
     const p = held(this.bug.segPoses[this.aroundSeg], this.aroundSeg, this.bug.segPoses.length);
-    const side = r() < 0.5 ? -1 : 1, out = 0.4 + r() * 0.9, up = 0.5 + r() * 0.9;
-    this.goal.set(p.x + p.right.x * side * out, p.y + up, p.z + p.right.z * side * out);
-    this.goalTimer = 0.5 + r() * 0.9;
+    const side = r() < 0.5 ? -1 : 1, out = 0.65 + r() * 1.15, up = 0.65 + r() * 1.05, drift = (r() - 0.5) * 0.8;
+    this.goal.set(
+      p.x + p.right.x * side * out + p.up.x * up + p.fwd.x * drift,
+      p.y + p.right.y * side * out + p.up.y * up + p.fwd.y * drift,
+      p.z + p.right.z * side * out + p.up.z * up + p.fwd.z * drift,
+    );
+    this.goalTimer = 0.45 + r() * 0.85;
   }
 
-  /**
-   * Fly toward a point: steer at it with a flutter on top, then keep off the ground, rocks and body.
-   * `carry` is how fast the target itself is moving: matched, so it can settle on a walking body.
-   */
-  private fly(dt: number, target: THREE.Vector3, speed: number, flutter: number, carry: THREE.Vector3 | null = null): void {
-    // a companion closes on the centipede's moving plates as quickly as the centipede lives
+  /** Fly toward a point: steer at it with a flutter on top, then keep off the ground, rocks and body. */
+  private fly(dt: number, target: THREE.Vector3, speed: number, flutter: number): void {
     const quick = this.wild ? 1 : TEMPO;
     const want = _v.subVectors(target, this.pos).multiplyScalar(2.6 * quick);
-    if (carry) want.add(carry);
     if (want.length() > speed) want.setLength(speed);
     const t = this.t, [n0, n1, n2] = [held(this.noise[0], 0, this.noise.length), held(this.noise[1], 1, this.noise.length), held(this.noise[2], 2, this.noise.length)];
     want.x += flutter * Math.sin(t * n0.f * 6.28 + n0.ph) * 0.8;
@@ -282,7 +249,7 @@ export class Butterfly {
     want.z += flutter * Math.sin(t * n2.f * 6.28 + n2.ph) * 0.8;
     this.vel.lerp(want, Math.min(1, dt * 5 * quick));
     this.pos.addScaledVector(this.vel, dt);
-    this.keepClear(!this.wild && this.state === Flight.Fly, this.state === Flight.RestLand ? 0.02 : 0.12);
+    this.keepClear(!this.wild, this.state === Flight.RestLand ? 0.02 : 0.12);
   }
 
   private keepClear(avoidBody: boolean, floorGap: number): void {
@@ -300,31 +267,12 @@ export class Butterfly {
     for (const s of this.bug.segPoses) {
       const d = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
       if (d < BODY_BERTH) {
-        // the body walked into it: lift up and away, and climb (leaving a plate it starts on the
-        // body; only a brush once clear of it counts)
         if (d < 0.2 && this.airborne > 0.4) this.stats.bodyHits++;
         _w.set(p.x - s.x, Math.abs(p.y - s.y) + 0.15, p.z - s.z).setLength(BODY_BERTH - d);
         p.add(_w);
         this.vel.y = Math.max(this.vel.y, 0.9);
       }
     }
-  }
-
-  /** On a plate, just landed or after a hop; how long it stays on the body counts from the landing. */
-  private startPerch(k: number, landed: boolean): void {
-    this.plate = k;
-    this.state = Flight.Perch;
-    if (landed) { this.perchTime = 0; this.stay = 12 + this.rng() * 12; }
-    this.timer = 3 + this.rng() * 3;
-  }
-
-  private takeOff(): void {
-    this.state = Flight.Fly;
-    this.stats.takeoffs++;
-    this.airborne = 0;
-    this.vel.set((this.rng() - 0.5) * 1.5, 1.6 + this.rng() * 0.6, (this.rng() - 0.5) * 1.5);
-    this.timer = 2 + this.rng() * 2.5;
-    this.goalTimer = 0;
   }
 
   /** How near the centipede's head is, heights counting for half. */
@@ -342,7 +290,7 @@ export class Butterfly {
     const body = CATCH_BODY + grow;
     return this.bug.segPoses.some(s => {
       const up = p.y - s.y;
-      return up > -0.3 && up < BODY_REACH && Math.hypot(p.x - s.x, p.z - s.z) < body;
+      return up > -0.4 && up < BODY_REACH && Math.hypot(p.x - s.x, p.z - s.z) < body;
     });
   }
 
@@ -380,7 +328,7 @@ export class Butterfly {
     } else {
       this.flee(dt);
     }
-    return { flapping, wingGoal, onBody: false, resting: this.state === Flight.Rest };
+    return { flapping, wingGoal, resting: this.state === Flight.Rest };
   }
 
   /** Settle a while: on nearby tree bark when tree-dwelling, else on a nearby grass tuft or the soil. */
@@ -428,79 +376,13 @@ export class Butterfly {
     }
   }
 
+  /** Continuously flutter around and follow the centipede without landing on its back plates. */
   private updateCompanion(dt: number): Posture {
-    const r = this.rng, st = this.stats;
-    let flapping = true, wingGoal = 0.3;
-    if (this.state === Flight.Fly) {
-      this.goalTimer -= dt;
-      if (this.goalTimer <= 0) this.pickGoal();
-      this.fly(dt, this.goal, MAX_SPEED, 1);
-      this.timer -= dt;
-      if (this.timer <= 0) {
-        // choose a back plate that is free, not the first behind the head
-        const k = 1 + Math.floor(r() * (PLATES - 1));
-        if (!this.taken(k)) {
-          this.plate = k;
-          this.perch.set((r() - 0.5) * 0.08, PERCH_Y, (r() - 0.5) * 0.16);
-          this.perchYaw = r() < 0.7 ? (r() - 0.5) * 0.8 : Math.PI + (r() - 0.5) * 0.8;
-          this.state = Flight.Land;
-          this.landTime = 0;
-        } else this.timer = 1;
-      }
-    } else if (this.state === Flight.Land) {
-      const spot = this.perchWorld(this.plate, this.perch, _a);
-      // the plate's own velocity, so it can match a walking centipede's pace as it comes down
-      if (this.landTime > 0) _c.subVectors(spot, this.lastSpot).divideScalar(dt); else _c.set(0, 0, 0);
-      this.lastSpot.copy(spot);
-      this.landTime += dt;
-      const flat = Math.hypot(spot.x - this.pos.x, spot.z - this.pos.z);
-      // come in from above: hover over the plate first, then drop on to it
-      _b.copy(spot); _b.y += flat > 0.1 ? 0.3 : 0;
-      this.fly(dt, _b, MAX_SPEED, flat > 0.4 ? 0.6 : 0.15, _c);
-      if (this.landTime > 6 || this.taken(this.plate)) { this.state = Flight.Fly; this.timer = 2; }
-      else if (this.pos.distanceTo(spot) < 0.04) { st.landings++; this.startPerch(this.plate, true); }
-      wingGoal = 0.5;
-    } else if (this.state === Flight.Perch) {
-      this.perchTime += dt;
-      this.perchWorld(this.plate, this.perch, this.pos);
-      this.vel.set(0, 0, 0);
-      flapping = false;
-      if (this.bask > 0) this.bask -= dt; else if (r() < dt * 0.25) this.bask = 1 + r() * 1.8;
-      wingGoal = this.bask > 0 ? BASK : CLOSED;
-      this.timer -= dt;
-      if (this.timer <= 0) {
-        if (this.perchTime > this.stay) this.takeOff();
-        else this.tryHop();
-      }
-    } else {
-      this.hopT += dt / 0.42;
-      const k = clamp(this.hopT, 0, 1);
-      this.perchWorld(this.hopFrom, this.perch, _a);
-      this.perchWorld(this.hopTo, this.perch, _b);
-      this.pos.lerpVectors(_a, _b, k);
-      this.pos.y += 0.13 * Math.sin(Math.PI * k);
-      this.perchYaw = lerp(this.perchYaw, this.hopYaw, Math.min(1, dt * 12));
-      if (this.hopT >= 1) { st.hops++; this.startPerch(this.hopTo, false); }
-    }
-    return { flapping, wingGoal, onBody: this.state === Flight.Perch || this.state === Flight.Hop, resting: false };
-  }
-
-  /** Walk on along the body: a short fluttering hop to a neighbouring plate, if it is down and free. */
-  private tryHop(): void {
-    const r = this.rng;
-    const to = clamp(this.plate + (r() < 0.5 ? -1 : 1), 1, PLATES - 1);
-    if (to !== this.plate && !this.taken(to)) {
-      this.hopFrom = this.plate; this.hopTo = to; this.hopT = 0;
-      this.hopYaw = to < this.plate ? (r() - 0.5) * 0.5 : Math.PI + (r() - 0.5) * 0.5;
-      this.state = Flight.Hop;
-    } else this.timer = 0.6;
-  }
-
-  /** The plate it sits on, or is landing on or hopping to (for sharing plates in a flock), or -1. */
-  claimedPlate(): number {
-    if (this.state === Flight.Perch || this.state === Flight.Land) return this.plate;
-    if (this.state === Flight.Hop) return this.hopTo;
-    return -1;
+    this.state = Flight.Fly;
+    this.goalTimer -= dt;
+    if (this.goalTimer <= 0) this.pickGoal();
+    this.fly(dt, this.goal, MAX_SPEED, 1);
+    return { flapping: true, wingGoal: 0.3, resting: false };
   }
 
   /** Advance one frame: behaviour, wings and the model's pose. */
@@ -508,7 +390,7 @@ export class Butterfly {
     this.t += dt;
     const r = this.rng, st = this.stats;
     this.airborne += dt;
-    const { flapping, wingGoal, onBody, resting } = this.wild ? this.updateWild(dt) : this.updateCompanion(dt);
+    const { flapping, wingGoal, resting } = this.wild ? this.updateWild(dt) : this.updateCompanion(dt);
 
     // the wings: a quick flap in flight with the odd glide; closed or basking at rest
     if (flapping) {
@@ -521,16 +403,13 @@ export class Butterfly {
     }
     for (const h of this.hinges) h.rotation.z = this.wing;
 
-    // the body: scale smoothly between larger wild world size and smaller 1.0x companion size
+    // the body: scale smoothly between larger wild world size and companion follower size
     this.scale = lerp(this.scale, this.wild ? WILD_SCALE : COMPANION_SCALE, Math.min(1, dt * 3.5));
     this.root.scale.setScalar(this.scale);
-    // on a plate it takes the plate's attitude; at rest on the ground it sits level; in the
-    // air it faces where it flies, tilted nose-up, banking into turns, bobbing with each wing beat
+    // at rest on the ground it sits level; in the air it faces where it flies, tilted nose-up,
+    // banking into turns, bobbing with each wing beat
     this.root.position.copy(this.pos);
-    if (onBody) {
-      const k = this.state === Flight.Hop ? (this.hopT > 0.5 ? this.hopTo : this.hopFrom) : this.plate;
-      this.root.quaternion.copy(held(this.bug.body.plateQuats[k], k, this.bug.body.plateQuats.length)).multiply(_q.setFromAxisAngle(_up, this.perchYaw));
-    } else if (resting) {
+    if (resting) {
       this.root.quaternion.setFromAxisAngle(_up, this.perchYaw);
     } else {
       this.attitude(dt);
