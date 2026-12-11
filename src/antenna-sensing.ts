@@ -134,17 +134,18 @@ export class AntennalSensing {
           saved.copy(this.target);
           this.hasTarget[side] = true;
         } else {
-          saved.lerp(this.target, Math.min(1, dt * (grooming ? 4 : moving ? 18 : 8)));
+          saved.lerp(this.target, Math.min(1, dt * (grooming ? 4 : moving ? 12 : 8)));
         }
         this.clampReach(saved, freeReach);
         this.reachWeights[side] = nextWeight;
         goal.weight = smoothstep(0, 1, nextWeight);
         goal.target = saved;
       } else {
-        const nextWeight = keepSaved ? Math.max(0, prevWeight - dt * (moving ? 5.5 : 1.6)) : 0;
+        const fade = keepSaved ? 1.6 : 3.6;
+        const nextWeight = Math.max(0, prevWeight - dt * fade);
         this.reachWeights[side] = nextWeight;
         goal.weight = smoothstep(0, 1, nextWeight);
-        if (nextWeight > 0) {
+        if (nextWeight > 0 && held(this.hasTarget[side], side, this.hasTarget.length)) {
           this.clampReach(saved, freeReach);
           goal.target = saved;
         } else {
