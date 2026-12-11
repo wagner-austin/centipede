@@ -1,12 +1,13 @@
 /**
- * Real-Chromium verification of the centipede's selective HDR emissive highlights and FramePipeline:
- * at starlit night (t = CYCLE_SECONDS / 2), glowing body markings and leg highlights lift rendered
- * pixels visibly brighter through EffectComposer + UnrealBloomPass + OutputPass than when emissive
- * intensity is zeroed, and resize/dispose tear down cleanly without leaking GPU passes.
+ * Real-Chromium verification of the centipede's selective HDR emissive highlights, traveling
+ * glowing antenna circlets, glowing butterflies, moss guide, blue footprints, and FramePipeline:
+ * at starlit night, glowing markings and antenna pulses lift rendered pixels visibly brighter
+ * through EffectComposer + UnrealBloomPass + OutputPass than when emissive intensity is zeroed.
  */
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { context2d } from "../../src/canvas.js";
+import { ANTENNA_ARTICLES } from "../../src/dimensions.js";
 import { held } from "../../src/util.js";
 import { makeGame, sceneObject } from "./page.js";
 
@@ -28,14 +29,22 @@ function readBrightness(canvas: HTMLCanvasElement): { readonly mean: number; rea
   return { mean: sum / (W * H), peak };
 }
 
-test("at starlit night the centipede's emissive body and leg highlights bloom cleanly through FramePipeline", () => {
+test("at starlit night the centipede's emissive body, leg highlights, and traveling antenna circlets bloom cleanly through FramePipeline", () => {
   const g = makeGame();
   g.resize(W, H);
-  g.bug.update(0);
+  g.stick.updatePosition(0, -1);
+  for (let f = 0; f < 30; f++) g.tick(1 / 60);
   const mid = g.bug.body.seg(7);
   g.cam.target.set(mid.x, mid.y, mid.z);
   g.cam.setView(0.4, 0.72, 6);
-  g.t = 0;
+
+  // Verify instanced antenna aAlong attribute runs smoothly from base (0) toward tip (<1) on both sides.
+  const antennae = sceneObject(g, "antennae", THREE.InstancedMesh);
+  const along = antennae.geometry.getAttribute("aAlong");
+  expect(along.count).toBe(ANTENNA_ARTICLES * 2);
+  expect(along.getX(0)).toBe(0);
+  expect(along.getX(ANTENNA_ARTICLES - 1)).toBeCloseTo((ANTENNA_ARTICLES - 1) / ANTENNA_ARTICLES, 5);
+  expect(along.getX(ANTENNA_ARTICLES)).toBe(0);
 
   g.render(0);
   const lit = readBrightness(g.renderer.domElement);
@@ -45,7 +54,7 @@ test("at starlit night the centipede's emissive body and leg highlights bloom cl
   if (!(plateMat instanceof THREE.MeshPhysicalMaterial)) throw new Error("TERGITES_NOT_PHYSICAL");
   expect(plateMat.emissiveIntensity).toBeGreaterThan(2);
 
-  // Compare peak night bioluminescence against dusk glow with bloom disabled at the same night lighting
+  // Compare peak night bioluminescence against zeroed glow/circlets with bloom disabled at the same night lighting.
   g.bug.setGlow(0);
   g.pipeline.setBloom(0);
   g.pipeline.render();

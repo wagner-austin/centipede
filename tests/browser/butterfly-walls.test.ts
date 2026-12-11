@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { Butterfly, Flight, WALL_BERTH, keepOffWood, type PlateClaims } from "../../src/butterfly.js";
+import { Butterfly, Flight, WALL_BERTH, keepOffWood } from "../../src/butterfly.js";
 import { ChunkField } from "../../src/chunks.js";
 import { Flock, SPAWN_FAR, SPAWN_START_NEAR, type FlockHost } from "../../src/flock.js";
 import { Ground } from "../../src/ground.js";
@@ -34,10 +34,6 @@ function makeHost(hx: number, hz: number): FlockHost {
     segPoses: [seg],
     antennaPoints: [],
     trail: { head: { x: hx, z: hz }, heading: 0 },
-    body: {
-      plateMats: [new THREE.Matrix4()],
-      plateQuats: [new THREE.Quaternion()],
-    },
   };
 }
 
@@ -59,7 +55,6 @@ function makeWorld(scene: THREE.Scene, layout: TreeLayout): World {
   };
 }
 
-const noClaims: PlateClaims = { plateTaken: () => false };
 const memStore = (): CollectionStore => ({
   load: () => null,
   save: (_c: Record<SpeciesId, number>) => undefined,
@@ -73,7 +68,7 @@ describe("butterfly wall clearance", () => {
     const faceX = layout.wall(HALF + 10, 0, true, hit).x;
     const home = new THREE.Vector3(faceX + 0.3, 0, 0);
     const host = makeHost(faceX + 50, 0);
-    const b = new Butterfly(scene, host, world, held(SPECIES[0], 0, SPECIES.length), home, 7, noClaims);
+    const b = new Butterfly(scene, host, world, held(SPECIES[0], 0, SPECIES.length), home, 7);
 
     // cycle many roam goals right next to the wall: every goal stays >= WALL_BERTH off wall and in [0.5, 2.7] above surface
     let minAbove = Infinity, maxAbove = -Infinity, pushed = 0;
