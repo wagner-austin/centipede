@@ -56,7 +56,9 @@ function fakeWorkerPair(): {
     sent,
     terminated,
     triggerError(message: string): void {
-      if (client.onerror !== null) client.onerror(new ErrorEvent("error", { message }));
+      if (client.onerror !== null) {
+        client.onerror(Object.assign(new Event("error"), { message, filename: "", lineno: 0, colno: 0, error: null }));
+      }
     },
     deliverRaw(data: unknown): void {
       if (client.onmessage !== null) client.onmessage(new MessageEvent("message", { data }));

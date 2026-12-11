@@ -5,12 +5,11 @@
  * at every twin of a point, and the ground's surface, body, inside, walls and bark clearance worked by
  * hand over a box and a ramp of known size (tests/tree-fixtures.ts).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as THREE from "three";
 import { beforeEach, describe, expect, test } from "vitest";
-import islandTree01 from "../src/assets/trees/island_tree_01.trunk.bin?inline";
-import islandTree02 from "../src/assets/trees/island_tree_02.trunk.bin?inline";
-import islandTree03 from "../src/assets/trees/island_tree_03.trunk.bin?inline";
-import quiverTree01 from "../src/assets/trees/quiver_tree_01.trunk.bin?inline";
+import { TRUNK_DIR } from "../scripts/trees-import.js";
 import { NONE } from "../src/grid.js";
 import { Ground } from "../src/ground.js";
 import { ORIGIN_START, startGap, type StartPose } from "../src/start.js";
@@ -20,7 +19,7 @@ import { WORLD_SIZE, terrainHeight, wrapCoord } from "../src/terrain.js";
 import {
   BURIED, GROVE_RADIUS, GROVE_TREES, SCALE, SCANS, SOIL_LINE, START_CELL, TREE_CELL, TREE_JITTER, TreeLayout, blocksStart, placeTrees, type PlacedTree,
 } from "../src/tree-layout.js";
-import { dataUrlBytes, decodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
+import { decodeTrunk, type TrunkMesh } from "../src/tree-scan.js";
 import { barkGap, barkNearest, newBarkHit } from "../src/bark-nearest.js";
 import {
   GRID_RES, METRE, START_CLEAR, barkTop, buildScan, fromScan, nearestWall, newWallHit, standTree, type ScanModel, type TreeShape, type WallHit,
@@ -149,10 +148,10 @@ describe("placing the world's trees", () => {
     expect(SOIL_LINE).toStrictEqual({ island_tree_01: 0.05, island_tree_02: 0.06, island_tree_03: 0.03, quiver_tree_01: 0.05 });
     expect(BURIED).toBe(0.02);
     const plan = new Map([
-      ["island_tree_01", { bytes: islandTree01, line: 0.05, cut: 80 }],
-      ["quiver_tree_01", { bytes: quiverTree01, line: 0.05, cut: 82 }],
-      ["island_tree_03", { bytes: islandTree03, line: 0.03, cut: 164 }],
-      ["island_tree_02", { bytes: islandTree02, line: 0.06, cut: 61 }],
+      ["island_tree_01", { keep: 33792, cut: 80 }],
+      ["quiver_tree_01", { keep: 36052, cut: 82 }],
+      ["island_tree_03", { keep: 19262, cut: 164 }],
+      ["island_tree_02", { keep: 26451, cut: 61 }],
     ]);
     const y = (m: TrunkMesh, t: number, c: number): number => {
       const q = t + c, k = held(m.indices[q], q, m.indices.length) * 3 + 1;
@@ -161,12 +160,10 @@ describe("placing the world's trees", () => {
     for (const scan of SCANS) {
       const p = plan.get(scan.id);
       if (p === undefined) throw new Error(`no plan row for ${scan.id}`);
-      const raw = decodeTrunk(dataUrlBytes(p.bytes));
-      let keep = 0;
-      for (let t = 0; t < raw.indices.length; t += 3) if (Math.max(y(raw, t, 0), y(raw, t, 1), y(raw, t, 2)) > p.line - BURIED) keep++;
-      expect(scan.mesh.indices.length).toBe((keep + 3 * p.cut - 2) * 3);
-      expect(keep * 3).toBeLessThan(raw.indices.length);
-      for (let t = 0; t < keep * 3; t += 3) {
+      const shipped = decodeTrunk(new Uint8Array(readFileSync(join(TRUNK_DIR, `${scan.id}.trunk.bin`))));
+      expect(scan.mesh).toStrictEqual(shipped);
+      expect(scan.mesh.indices.length).toBe((p.keep + 3 * p.cut - 2) * 3);
+      for (let t = 0; t < p.keep * 3; t += 3) {
         expect(Math.max(y(scan.mesh, t, 0), y(scan.mesh, t, 1), y(scan.mesh, t, 2))).toBeGreaterThan(-BURIED - 1e-7);
       }
     }
