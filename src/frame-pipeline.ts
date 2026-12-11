@@ -10,7 +10,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { composerSamples } from "./render-budget.js";
-import { DUSK_BLOOM } from "./sky-cycle.js";
+import { NIGHT_BLOOM } from "./sky-cycle.js";
 
 /** Selective HDR bloom threshold: standard lit surfaces stay <= 1.0; glowing highlights exceed 1.0. */
 export const BLOOM_THRESHOLD = 1.0;
@@ -39,7 +39,7 @@ export class FramePipeline {
     this.composer.renderTarget2.samples = samples;
     this.scenePass = new RenderPass(scene, camera);
     const bloomSize = new THREE.Vector2(Math.max(1, Math.floor(size.x * 0.5)), Math.max(1, Math.floor(size.y * 0.5)));
-    this.bloom = new UnrealBloomPass(bloomSize, DUSK_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
+    this.bloom = new UnrealBloomPass(bloomSize, NIGHT_BLOOM, BLOOM_RADIUS, BLOOM_THRESHOLD);
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.output);
