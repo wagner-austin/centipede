@@ -191,6 +191,7 @@ export class Game {
     for (const dispose of this.inputDisposers.splice(0)) dispose();
     this.cam.dispose();
     this.pipeline.dispose();
+    this.world.disposeBark();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();

@@ -1,109 +1,91 @@
-/**
- * The trees' bark: each scanned trunk's own photographed textures (scripts/trees-import.ts writes
- * them under public/trees/), its colour, its normal map and its ARM map (ambient occlusion in red,
- * roughness in green, metalness in blue, as Poly Haven packs them), drawn by the bark's shader
- * (bark-shader.ts), which lays close-up bark over them, fades their foot into the soil and hazes
- * them by their own density. Every bark material draws front faces only (three.js's back-face
- * culling). The textures load while the game runs; the trunk they dress, and everything that touches
- * it, exists from the first frame.
- */
+/** GPU-compressed bark, uploaded before it can be bound by a visible material. */
 import * as THREE from "three";
-import { barkShader, type BarkMaps } from "./bark-shader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import transcoder from "three/examples/jsm/libs/basis/basis_transcoder.js?url";
+import wasm from "three/examples/jsm/libs/basis/basis_transcoder.wasm?url";
+import { barkShader } from "./bark-shader.js";
 
-/** The close-up bark every scan shares, its maps trees/<DETAIL_ID>_diff.jpg and _nor.jpg. */
 export const DETAIL_ID = "bark_brown_02";
 
-/**
- * A texture from the page's static files.
- *
- * Args:
- *   loader (THREE.TextureLoader): loads it.
- *   url (string): where.
- *   colour (boolean): a colour map (sRGB), or data (normals, ARM).
- *   anisotropy (number): texture filtering at grazing angles, as the renderer allows.
- *   repeat (boolean): tiles (the close-up bark), or a scan's own atlas.
- */
-function load(
-  loader: THREE.TextureLoader, url: string, colour: boolean, anisotropy: number, repeat: boolean, ready: THREE.Texture[],
-): THREE.Texture {
-  const t = loader.load(url, loaded => { ready.push(loaded); });
-  // glTF texture coordinates run from the image's top, so a scan's maps are not flipped
-  t.flipY = false;
-  t.anisotropy = anisotropy;
-  t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-/**
- * A scan's bark material from its textures.
- *
- * Args:
- *   loader (THREE.TextureLoader): loads each map.
- *   base (string): where the page's static files are served from (Vite's BASE_URL).
- *   id (string): the scan's name; its maps are trees/<id>_diff.jpg, _nor.jpg and _arm.jpg.
- *   anisotropy (number): texture filtering at grazing angles, as the renderer allows.
- *   maps (BarkMaps): the close-up bark and the soil, shared by every scan.
- *
- * Returns:
- *   THREE.MeshStandardMaterial: the bark.
- */
-export function scanBark(
-  loader: THREE.TextureLoader,
-  base: string,
-  id: string,
-  anisotropy: number,
-  maps: BarkMaps,
-  ready: THREE.Texture[],
-): THREE.MeshStandardMaterial {
-  const map = (name: string, colour: boolean): THREE.Texture => load(loader, `${base}trees/${id}_${name}.jpg`, colour, anisotropy, false, ready);
-  const arm = map("arm", false);
-  const bark = new THREE.MeshStandardMaterial({ map: map("diff", true), normalMap: map("nor", false), aoMap: arm, roughnessMap: arm, metalnessMap: arm,
-    roughness: 1, metalness: 1, side: THREE.FrontSide });
-  bark.onBeforeCompile = (shader): void => { barkShader(shader, maps); };
-  return bark;
-}
-
-/** Every scan's bark, and when its textures are in: until then a bark map draws black. */
 export interface BarkSet {
   readonly materials: ReadonlyMap<string, THREE.MeshStandardMaterial>;
-  /** Decoded textures queued for 1-per-frame GPU pre-upload in world.place() (d766aab8). */
-  readonly readyTextures: THREE.Texture[];
-  /**
-   * Settles once every bark texture has loaded or failed: null when all are in, else BARK_TEXTURE_FAILED
-   * naming every file that did not, in sorted order. It never rejects, so a failed file is the fault its
-   * reader names (Game.fault), not an error no one receives.
-   */
+  /** All downloads/transcodes settled; uploadOne activates their materials over subsequent frames. */
   readonly loaded: Promise<string | null>;
+  /** Upload at most one map; a material sees its maps only after all are resident. */
+  uploadOne(): void;
+  dispose(): void;
 }
 
-/**
- * Every scan's bark, its textures loading through its own manager.
- *
- * Args:
- *   ids (readonly string[]): the scans.
- *   base (string): Vite's BASE_URL.
- *   anisotropy (number): as the renderer allows.
- *   soil (THREE.Texture): the ground's soil texture (world.ts), which each trunk's foot fades into.
- *
- * Returns:
- *   BarkSet: each scan's material by its name, and when their textures are in.
- */
-export function barkSet(
-  ids: readonly string[],
-  base: string,
-  anisotropy: number,
-  soil: THREE.Texture,
-): BarkSet {
-  const failed: string[] = [], manager = new THREE.LoadingManager(undefined, undefined, url => { failed.push(url); });
-  // a failed file ends its item too, so the manager's onLoad follows every onError, once all are done; it
-  // is set before any file is asked for, the promise's executor running at once
-  const loaded = new Promise<string | null>(resolve => {
-    manager.onLoad = (): void => { resolve(failed.length === 0 ? null : `BARK_TEXTURE_FAILED: ${failed.sort().join(", ")}`); };
+/** Choose the smaller atlas on narrow viewports, independently of device pixel ratio. */
+export function barkTextureSize(width: number, height: number): 1024 | 2048 {
+  return Math.min(width, height) <= 768 ? 1024 : 2048;
+}
+
+export interface BarkTextureSource {
+  loadAsync(url: string): Promise<THREE.Texture>;
+  dispose(): void;
+}
+
+function barkLoader(renderer: THREE.WebGLRenderer): KTX2Loader {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(url => url === "basis_transcoder.js" ? transcoder : url === "basis_transcoder.wasm" ? wasm : url);
+  return new KTX2Loader(manager).setWorkerLimit(2).detectSupport(renderer);
+}
+
+export function barkSet(ids: readonly string[], base: string, renderer: THREE.WebGLRenderer, soil: THREE.Texture,
+  loader: BarkTextureSource = barkLoader(renderer)): BarkSet {
+  const size = renderer.getSize(new THREE.Vector2());
+  const root = `${base}trees/${barkTextureSize(size.x, size.y)}/`;
+  const materials = new Map(ids.map(id => [id, new THREE.MeshStandardMaterial({ color: 0x776858, roughness: 1, side: THREE.FrontSide })]));
+  const ready: THREE.Texture[] = [], resident = new Map<string, THREE.Texture>(), textures: THREE.Texture[] = [];
+  const failed: string[] = [];
+  let disposed = false;
+  const requests = [
+    ...["diff", "nor"].map(kind => ({ id: DETAIL_ID, kind, repeat: true })),
+    ...ids.flatMap(id => ["arm", "diff", "nor"].map(kind => ({ id, kind, repeat: false }))),
+  ];
+  const loaded = Promise.all(requests.map(async ({ id, kind, repeat }) => {
+    const name = `${id}_${kind}`, url = `${root}${name}.ktx2`;
+    await loader.loadAsync(url).then(texture => {
+      texture.name = name;
+      texture.flipY = false;
+      texture.colorSpace = kind === "diff" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      if (disposed) texture.dispose();
+      else { textures.push(texture); ready.push(texture); }
+    }, () => { failed.push(url); });
+  })).then(() => {
+    loader.dispose();
+    return failed.length === 0 ? null : `BARK_TEXTURE_FAILED: ${failed.sort().join(", ")}`;
   });
-  const loader = new THREE.TextureLoader(manager);
-  const readyTextures: THREE.Texture[] = [];
-  const detail = (name: string, colour: boolean): THREE.Texture => load(loader, `${base}trees/${DETAIL_ID}_${name}.jpg`, colour, anisotropy, true, readyTextures);
-  const maps: BarkMaps = { detail: detail("diff", true), detailNormal: detail("nor", false), soil };
-  return { materials: new Map(ids.map(id => [id, scanBark(loader, base, id, anisotropy, maps, readyTextures)])), readyTextures, loaded };
+  return {
+    materials, loaded,
+    uploadOne(): void {
+      const texture = ready.shift();
+      if (texture === undefined) return;
+      renderer.initTexture(texture);
+      resident.set(texture.name, texture);
+      const detail = resident.get(`${DETAIL_ID}_diff`), detailNormal = resident.get(`${DETAIL_ID}_nor`);
+      if (detail === undefined || detailNormal === undefined) return;
+      for (const [id, material] of materials) {
+        const map = resident.get(`${id}_diff`), normal = resident.get(`${id}_nor`), arm = resident.get(`${id}_arm`);
+        if (material.map !== null || map === undefined || normal === undefined || arm === undefined) continue;
+        material.color.set(0xffffff);
+        material.map = map;
+        material.normalMap = normal;
+        material.aoMap = material.roughnessMap = material.metalnessMap = arm;
+        material.metalness = 1;
+        material.onBeforeCompile = (shader): void => { barkShader(shader, { detail, detailNormal, soil }); };
+        material.needsUpdate = true;
+      }
+    },
+    dispose(): void {
+      disposed = true;
+      ready.length = 0;
+      resident.clear();
+      for (const texture of textures.splice(0)) texture.dispose();
+      for (const material of materials.values()) material.dispose();
+    },
+  };
 }

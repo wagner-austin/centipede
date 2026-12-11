@@ -112,8 +112,8 @@ export interface World {
   /** The trees as drawn, built round the centipede as it goes. */
   readonly trees: TreeField;
   /**
-   * When the trees' bark textures are in (tree-bark.ts's BarkSet), until which the bark draws black:
-   * null, or BARK_TEXTURE_FAILED naming every one that failed.
+   * When bark downloads and transcoding finish: null or BARK_TEXTURE_FAILED naming every failed map.
+   * place() uploads one map per frame; neutral bark remains until all of a material's maps are resident.
    */
   readonly barkLoaded: Promise<string | null>;
   /** Soil, stones and trees: what everything touches. */
@@ -122,6 +122,7 @@ export interface World {
   place(camera: THREE.Camera, focus: THREE.Vector3, t?: number): void;
   /** Drop the baked reflection environment so the next rendered frame re-bakes it after WebGL context restoration. */
   resetEnvironment(): void;
+  disposeBark(): void;
 }
 
 /** Build the world's authoritative tree and climbable boulder layout for WORLD_SEED around ORIGIN_START. */
@@ -262,7 +263,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const ground = new Ground(layout);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const bark = barkSet(SCANS.map(s => s.id), assets, anisotropy, soilTex);
+  const bark = barkSet(SCANS.map(s => s.id), assets, renderer, soilTex);
   const materials = new Map<string, THREE.MeshStandardMaterial>([
     ...bark.materials.entries(),
     ...boulderMaterials(anisotropy, bumpTex).entries(),
@@ -271,6 +272,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
 
   return {
     sun, hemi, sky, rocks, chunks, trees, ground, barkLoaded: bark.loaded,
+    disposeBark: bark.dispose,
     place(camera, focus, t = 0): void {
       sampleSky(t, sky);
       horizonColor.copy(sky.horizon);
@@ -301,8 +303,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
         envScene.add(sunDisc);
         scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.03).texture;
       }
-      const nextTex = bark.readyTextures.shift();
-      if (nextTex !== undefined) renderer.initTexture(nextTex);
+      bark.uploadOne();
       soilMesh.position.set(Math.round(focus.x / CHUNK) * CHUNK, 0, Math.round(focus.z / CHUNK) * CHUNK);
       skyDome.position.copy(camera.position);
     },
