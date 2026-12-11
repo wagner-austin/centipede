@@ -446,8 +446,8 @@ export interface Model {
   readonly ultimate: THREE.InstancedMesh;
   readonly head: THREE.Group;
   readonly forcipules: readonly THREE.Group[];
-  /** Scale body and leg emissive highlight radiance for the dusk-to-night factor in [0, 1]. */
-  setGlow(night: number): void;
+  /** Scale body/leg emissive radiance for `night` in [0, 1] and advance traveling antenna circlets at `time` (s). */
+  setGlow(night: number, time: number): void;
 }
 
 /** The colour of antenna article k: dark rings among the first eight, amber brightening toward the tip. */
@@ -525,8 +525,30 @@ export function buildModel(scene: THREE.Scene): Model {
   const jointMat = chitin(0xd8cba6, { clearcoat: 0.2, emissive: GLOW_CYAN, emissiveIntensity: 0.65 });
   const joints = instanced(new THREE.SphereGeometry(1, 8, 6), jointMat, legCount * 2);
 
+  const antennaPulse = { uPulseTime: { value: 0 }, uPulseGlow: { value: 1 } };
   const antennaMat = chitin(0xffffff, { clearcoat: 0.2, roughness: 0.5, emissive: GLOW_AMBER, emissiveIntensity: 0.35 });
-  const antennae = instanced(boneGeometry(1, 0.85, 5), antennaMat, ANTENNA_ARTICLES * 2);
+  antennaMat.customProgramCacheKey = (): string => "antenna-circlets-v1";
+  antennaMat.onBeforeCompile = (shader): void => {
+    shader.uniforms.uPulseTime = antennaPulse.uPulseTime;
+    shader.uniforms.uPulseGlow = antennaPulse.uPulseGlow;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aAlong;\nvarying float vAlong;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvAlong = aAlong + position.y / ${String(ANTENNA_ARTICLES)}.0;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uPulseTime;\nuniform float uPulseGlow;\nvarying float vAlong;")
+      .replace("#include <emissivemap_fragment>", [
+        "#include <emissivemap_fragment>",
+        "float cPhase = fract(vAlong * 3.0 - uPulseTime * 0.55);",
+        "float cDist = min(cPhase, 1.0 - cPhase);",
+        "float cRing = exp(-cDist * cDist * 140.0) * smoothstep(0.0, 0.08, vAlong) * (1.0 - 0.15 * vAlong);",
+        "totalEmissiveRadiance += vec3(0.45, 0.96, 1.0) * (cRing * 2.6 * uPulseGlow);",
+      ].join("\n"));
+  };
+  const antennaGeo = boneGeometry(1, 0.85, 5);
+  const antennaAlong = new Float32Array(ANTENNA_ARTICLES * 2);
+  for (let s = 0; s < 2; s++) for (let k = 0; k < ANTENNA_ARTICLES; k++) antennaAlong[s * ANTENNA_ARTICLES + k] = k / ANTENNA_ARTICLES;
+  antennaGeo.setAttribute("aAlong", new THREE.InstancedBufferAttribute(antennaAlong, 1));
+  const antennae = instanced(antennaGeo, antennaMat, ANTENNA_ARTICLES * 2);
   for (let s = 0; s < 2; s++) for (let k = 0; k < ANTENNA_ARTICLES; k++) antennae.setColorAt(s * ANTENNA_ARTICLES + k, antennaColor(k, c));
   antennae.castShadow = false;
   antennae.name = "antennae";
@@ -537,7 +559,7 @@ export function buildModel(scene: THREE.Scene): Model {
   ultimate.name = "ultimate";
 
   const { head, forcipules, capsuleMat } = makeHead();
-  const setGlow = (night: number): void => {
+  const setGlow = (night: number, time: number): void => {
     const dorsal = lerp(0.75, 2.25, night);
     const ringsGlow = lerp(0.55, 1.9, night);
     const jointGlow = lerp(0.65, 2.0, night);
@@ -550,6 +572,8 @@ export function buildModel(scene: THREE.Scene): Model {
     tarsusMat.emissiveIntensity = tipGlow;
     antennaMat.emissiveIntensity = tipGlow;
     ultimateMat.emissiveIntensity = tipGlow;
+    antennaPulse.uPulseTime.value = time;
+    antennaPulse.uPulseGlow.value = lerp(0, 1, night);
   };
   scene.add(tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head);
   return { tergites, sternites, core, coxa, femur, tibia, tarsus, joints, antennae, ultimate, head, forcipules, setGlow };

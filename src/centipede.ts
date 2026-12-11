@@ -288,9 +288,9 @@ export class Centipede {
     });
   }
 
-  /** Update the body and leg bioluminescent emissive highlights for the dusk-to-night phase. */
-  setGlow(night: number): void {
-    this.m.setGlow(night);
+  /** Update the body/leg bioluminescent highlights and traveling antenna circlets. */
+  setGlow(night: number, time = 0): void {
+    this.m.setGlow(night, time);
   }
 
   /**
