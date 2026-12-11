@@ -244,15 +244,15 @@ describe("larger glowing butterflies, wider forgiving capture, and multi-followe
       expect(b.scale).toBeGreaterThanOrEqual(COMPANION_SCALE);
     }
 
-    // A wild butterfly just ahead of the head (beyond catch reach, within antenna probe reach) is probed as ProbeKind.Butterfly.
+    // A wild butterfly ahead to the right (beyond catch reach, within antenna probe reach) is probed by the right antenna and skipped by the left.
     const probeWild = held(g.flock.wild[0], 0, g.flock.wild.length);
     const hp = g.bug.headPose;
-    probeWild.pos.set(hp.x + hp.fwd.x * 2.55, hp.y + 0.25, hp.z + hp.fwd.z * 2.55);
+    probeWild.pos.set(hp.x + hp.fwd.x * 2.1 + hp.right.x * 1.3, hp.y + 0.25, hp.z + hp.fwd.z * 2.1 + hp.right.z * 1.3);
     probeWild.home.copy(probeWild.pos);
     probeWild.state = Flight.Roam;
     probeWild.timer = 10;
     g.tick(DT);
-    expect(g.bug.sensing.probeKinds).toContain(ProbeKind.Butterfly);
+    expect(g.bug.sensing.probeKinds).toStrictEqual([ProbeKind.None, ProbeKind.Butterfly]);
 
     // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
     const released = held(extras[0], 0, extras.length);
