@@ -6,8 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LINUX_CHROMIUM_ARGS, chromiumLaunchArgs } from "../../scripts/chromium-launch.js";
-import { requireRecord } from "../../src/validation/predicates.js";
-import { requireArrayOf, requireString } from "../../src/validation/require.js";
+import { requireRecord } from "../../scripts/coverage-focus.js";
 import configuration from "../../vitest.config.js";
 
 /** Every platform Node can report, so the refusal is pinned for each one with no flags. */
@@ -49,7 +48,10 @@ describe("vitest.config.ts", () => {
     expect(provider.name).toBe("playwright");
     const options = requireRecord(provider.options, "provider.options");
     const launch = requireRecord(options["launchOptions"], "provider.options.launchOptions");
-    const args = requireArrayOf(launch["args"], "provider.options.launchOptions.args", requireString);
-    expect(args).toStrictEqual([...chromiumLaunchArgs(process.platform)]);
+    const rawArgs = launch["args"];
+    if (!Array.isArray(rawArgs) || !rawArgs.every((v): v is string => typeof v === "string")) {
+      throw new Error("TEST_BROWSER_ARGS: provider.options.launchOptions.args must be string[]");
+    }
+    expect(rawArgs).toStrictEqual([...chromiumLaunchArgs(process.platform)]);
   });
 });
