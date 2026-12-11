@@ -99,7 +99,7 @@ function chromium(): BrowserConfigOptions {
  * game's assets are vite.config.ts's, so a test imports a scanned trunk as the game does.
  */
 export default defineConfig({
-  assetsInclude: ASSETS_INCLUDE,
+  assetsInclude: [...ASSETS_INCLUDE],
   test: {
     testTimeout: 120_000,
     hookTimeout: 120_000,
@@ -117,6 +117,7 @@ export default defineConfig({
         test: {
           name: "node",
           isolate: false,
+          setupFiles: ["tests/boot/_node-setup.ts"],
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/browser/**", "tests/**/*.browser.test.ts"],
           environment: "node",
