@@ -16,7 +16,8 @@ import { box } from "../tree-fixtures.js";
 describe("MossGuide", () => {
   test("tracks the nearest wild butterfly on floor and canopy bark, fades when close or empty, shifts, resets, and disposes", () => {
     const scene = new THREE.Scene();
-    const layout = new TreeLayout([{ i: 0, j: 0, x: 14, y: 0, z: 0, shape: standTree(box(), 4.2, 0) }]);
+    // At SCALE=4.2 a box half-width is 28 units, so placing it at x=42 puts its vertical west bark face right at x=14.
+    const layout = new TreeLayout([{ i: 0, j: 0, x: 42, y: 0, z: 0, shape: standTree(box(), 4.2, 0) }]);
     const ground = new Ground(layout);
     const guide = new MossGuide(scene);
     const head = newPose();
