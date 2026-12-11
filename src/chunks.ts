@@ -123,6 +123,10 @@ interface ChunkTemplates {
 let templates: ChunkTemplates | null = null;
 
 /** Build the fixed CPU shapes and litter pixels once; placements never mutate these inputs. */
+export function warmChunkTemplates(): void {
+  chunkTemplates();
+}
+
 function chunkTemplates(): ChunkTemplates {
   if (templates !== null) return templates;
   const rng = seededRandom(20261126), noise = makeNoise3(7);

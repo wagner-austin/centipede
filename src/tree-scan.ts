@@ -9,98 +9,12 @@
  * as little-endian 32-bit floats, then the indices as little-endian unsigned 32-bit integers.
  */
 import * as THREE from "three";
-import { held } from "./util.js";
+import { held } from "./held.js";
+import {
+  BURIED, SOIL_LINE, TREE_SCAN_IDS, dataUrlBytes, decodeTrunk, encodeTrunk, type TrunkMesh,
+} from "./trunk-codec.js";
 
-/** A trunk mesh, in the scan's metres. */
-export interface TrunkMesh {
-  readonly positions: Float32Array;
-  readonly normals: Float32Array;
-  readonly uvs: Float32Array;
-  readonly indices: Uint32Array;
-}
-
-const MAGIC = [0x54, 0x52, 0x4e, 0x4b] as const;
-const HEADER = 12;
-
-/**
- * The binary for a trunk mesh.
- *
- * Args:
- *   mesh (TrunkMesh): positions, normals and texture coordinates for the same vertices, and whole
- *     triangles of indices into them.
- *
- * Returns:
- *   Uint8Array: the bytes.
- *
- * Raises:
- *   Error: TRUNK_SHAPE when the arrays disagree on the vertex count, the indices are not whole
- *     triangles, or an index names no vertex.
- */
-export function encodeTrunk(mesh: TrunkMesh): Uint8Array {
-  const n = mesh.positions.length / 3, m = mesh.indices.length;
-  requireShape(mesh, n, m);
-  const out = new Uint8Array(HEADER + n * 32 + m * 4), view = new DataView(out.buffer);
-  out.set(MAGIC, 0);
-  view.setUint32(4, n, true);
-  view.setUint32(8, m, true);
-  let o = HEADER;
-  for (const list of [mesh.positions, mesh.normals, mesh.uvs]) for (const v of list) { view.setFloat32(o, v, true); o += 4; }
-  for (const i of mesh.indices) { view.setUint32(o, i, true); o += 4; }
-  return out;
-}
-
-/**
- * The trunk mesh a binary holds.
- *
- * Args:
- *   bytes (Uint8Array): what encodeTrunk wrote.
- *
- * Returns:
- *   TrunkMesh: its arrays.
- *
- * Raises:
- *   Error: TRUNK_MAGIC when it does not open "TRNK"; TRUNK_LENGTH when its length is not what its
- *     counts say; TRUNK_SHAPE when its indices are not whole triangles or name no vertex.
- */
-export function decodeTrunk(bytes: Uint8Array): TrunkMesh {
-  if (bytes.length < HEADER || MAGIC.some((b, k) => bytes[k] !== b)) throw new Error("TRUNK_MAGIC: the bytes are not a trunk mesh");
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const n = view.getUint32(4, true), m = view.getUint32(8, true), want = HEADER + n * 32 + m * 4;
-  if (bytes.length !== want) throw new Error(`TRUNK_LENGTH: ${n} vertices and ${m} indices take ${want} bytes, not ${bytes.length}`);
-  let o = HEADER;
-  const floats = (count: number): Float32Array => {
-    const a = new Float32Array(count);
-    for (let k = 0; k < count; k++) { a[k] = view.getFloat32(o, true); o += 4; }
-    return a;
-  };
-  const positions = floats(n * 3), normals = floats(n * 3), uvs = floats(n * 2), indices = new Uint32Array(m);
-  for (let k = 0; k < m; k++) { indices[k] = view.getUint32(o, true); o += 4; }
-  const mesh = { positions, normals, uvs, indices };
-  requireShape(mesh, n, m);
-  return mesh;
-}
-
-/**
- * Decode a base64 data URL (as Vite's ?inline import gives a binary asset).
- *
- * Args:
- *   url (string): "data:<type>;base64,<data>".
- *
- * Returns:
- *   Uint8Array: the bytes.
- *
- * Raises:
- *   Error: TRUNK_DATA_URL when it is not a base64 data URL.
- */
-export function dataUrlBytes(url: string): Uint8Array {
-  const data = /^data:[^;,]*;base64,(.*)$/.exec(url)?.[1];
-  if (data === undefined) throw new Error("TRUNK_DATA_URL: not a base64 data URL");
-  const text = atob(data), bytes = new Uint8Array(text.length);
-  // a plain loop: Uint8Array.from with a mapping function costs a call a byte, a fifth of a second here.
-  // It runs to the length and no further: a typed array drops a write past its end without a word
-  for (let k = 0; k !== text.length; k++) bytes[k] = text.charCodeAt(k);
-  return bytes;
-}
+export { BURIED, SOIL_LINE, TREE_SCAN_IDS, dataUrlBytes, decodeTrunk, encodeTrunk, type TrunkMesh };
 
 /**
  * A trunk stood in the soil to its soil line: lowered so the line is at y = 0, with every triangle
@@ -262,12 +176,4 @@ export function closeCut(mesh: TrunkMesh, depth: number): TrunkMesh {
     uvs: grow(mesh.uvs, 2, (v, a) => value(mesh.uvs, 2, v, a)),
     indices,
   };
-}
-
-function requireShape(mesh: TrunkMesh, n: number, m: number): void {
-  if (!Number.isInteger(n) || mesh.normals.length !== n * 3 || mesh.uvs.length !== n * 2) {
-    throw new Error(`TRUNK_SHAPE: ${mesh.positions.length} position, ${mesh.normals.length} normal and ${mesh.uvs.length} uv values are not one vertex count`);
-  }
-  if (m % 3 !== 0) throw new Error(`TRUNK_SHAPE: ${m} indices are not whole triangles`);
-  for (const i of mesh.indices) if (i >= n) throw new Error(`TRUNK_SHAPE: index ${i} names no vertex of ${n}`);
 }

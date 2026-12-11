@@ -49,52 +49,63 @@ export function rockGeometry(noise: Noise3, rng: Uniform,radius: number, detail:
   const worn = shape.worn === true;
   const g = new THREE.IcosahedronGeometry(1, detail);
   const pos = g.getAttribute("position");
+  const posArr = pos.array;
   const sx = 0.8 + rng() * 0.5, sz = 0.8 + rng() * 0.5, sy = 0.42 + rng() * 0.3;
   const o = rng() * 100;
-  const n = new THREE.Vector3();
   const rough = worn ? 0.55 : 1;
   for (let i = 0; i < pos.count; i++) {
-    n.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
-    let d = 1 + 0.24 * noise(n.x * 1.2 + o, n.y * 1.2, n.z * 1.2)
-      + rough * (0.1 * noise(n.x * 3.1 + o, n.y * 3.1 + 7, n.z * 3.1)
-      + 0.045 * noise(n.x * 7 + o, n.y * 7, n.z * 7 + 3)
-      + 0.018 * noise(n.x * 17 + o, n.y * 17 + 5, n.z * 17));
+    const k = i * 3;
+    const rx = held(posArr[k], k, posArr.length), ry = held(posArr[k + 1], k + 1, posArr.length), rz = held(posArr[k + 2], k + 2, posArr.length);
+    const inv = 1 / Math.hypot(rx, ry, rz);
+    const nx = rx * inv, ny = ry * inv, nz = rz * inv;
+    let d = 1 + 0.24 * noise(nx * 1.2 + o, ny * 1.2, nz * 1.2)
+      + rough * (0.1 * noise(nx * 3.1 + o, ny * 3.1 + 7, nz * 3.1)
+      + 0.045 * noise(nx * 7 + o, ny * 7, nz * 7 + 3)
+      + 0.018 * noise(nx * 17 + o, ny * 17 + 5, nz * 17));
     if (!worn) {
       // sharp-edged strata: quantise a little of the radius into ledges
-      d += 0.03 * (Math.round(n.y * 6 + noise(n.x * 2, n.z * 2, o) * 2) / 6 - n.y);
+      d += 0.03 * (Math.round(ny * 6 + noise(nx * 2, nz * 2, o) * 2) / 6 - ny);
       // a couple of flat fracture faces
-      d = Math.min(d, 1.05 - 0.25 * Math.max(0, n.x * 0.7 + n.y * 0.7));
+      d = Math.min(d, 1.05 - 0.25 * Math.max(0, nx * 0.7 + ny * 0.7));
     }
-    const x = n.x * d * sx, z = n.z * d * sz;
-    let y = n.y * d * sy;
+    const x = nx * d * sx, z = nz * d * sz;
+    let y = ny * d * sy;
     if (y < -0.1) y = -0.1 + (y + 0.1) * 0.25;           // flattened base
-    pos.setXYZ(i, x * radius, y * radius, z * radius);
+    posArr[k] = x * radius; posArr[k + 1] = y * radius; posArr[k + 2] = z * radius;
   }
+  pos.needsUpdate = true;
   if (shape.height !== undefined) {
     let top = -Infinity, bottom = Infinity;
-    for (let i = 0; i < pos.count; i++) { top = Math.max(top, pos.getY(i)); bottom = Math.min(bottom, pos.getY(i)); }
+    for (let i = 0; i < pos.count; i++) {
+      const y = held(posArr[i * 3 + 1], i * 3 + 1, posArr.length);
+      if (y > top) top = y;
+      if (y < bottom) bottom = y;
+    }
     const k = shape.height / (top - bottom);
-    for (let i = 0; i < pos.count; i++) pos.setY(i, (pos.getY(i) - bottom) * k);
+    for (let i = 0; i < pos.count; i++) posArr[i * 3 + 1] = (held(posArr[i * 3 + 1], i * 3 + 1, posArr.length) - bottom) * k;
   }
   g.rotateY(rng() * Math.PI * 2);
   if (worn) weld(g);          // shared vertices, so the normals are smooth: a water-worn surface
   g.computeVertexNormals();
   // vertex colours: mineral grain, darker crevices, lichen on the upper faces
   const p = g.getAttribute("position"), nrm = g.getAttribute("normal");
+  const pArr = p.array, nArr = nrm.array;
   const col = new Float32Array(p.count * 3);
   // colours worked in sRGB (setHSL's default is the linear working space, which washes rock out to white)
   const hue = 0.06 + rng() * 0.06, sat = 0.05 + rng() * 0.1, light = (worn ? 0.26 : 0.22) + rng() * 0.12;
   const lichenCol = new THREE.Color(0x5d6236);
   const c = new THREE.Color();
+  const invR = 1 / radius, lichenScale = worn ? 0.25 : 0.45;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) / radius, y = p.getY(i) / radius, z = p.getZ(i) / radius;
+    const k = i * 3;
+    const x = held(pArr[k], k, pArr.length) * invR, y = held(pArr[k + 1], k + 1, pArr.length) * invR, z = held(pArr[k + 2], k + 2, pArr.length) * invR;
     const grain = noise(x * 9 + o, y * 9, z * 9) * 0.5 + noise(x * 23, y * 23 + o, z * 23) * 0.25;
     const crev = noise(x * 2.5, y * 2.5, z * 2.5 + o);
     c.setHSL(hue, sat, clamp(light + grain * 0.12 - Math.max(0, -crev) * 0.14, 0.06, 0.55), THREE.SRGBColorSpace);
-    const lichen = smoothstep(0.6, 0.9, nrm.getY(i)) * smoothstep(0.25, 0.5, noise(x * 5 + 9, y * 5, z * 5 + o));
-    c.lerp(lichenCol, lichen * (worn ? 0.25 : 0.45));
+    const lichen = smoothstep(0.6, 0.9, held(nArr[k + 1], k + 1, nArr.length)) * smoothstep(0.25, 0.5, noise(x * 5 + 9, y * 5, z * 5 + o));
+    c.lerp(lichenCol, lichen * lichenScale);
     if (y < -0.05) c.multiplyScalar(0.7);               // damp soil-stained base
-    col.set([c.r, c.g, c.b], i * 3);
+    col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
   }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   return g;

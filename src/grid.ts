@@ -3,7 +3,7 @@
  * a mesh: the low stones (stones.ts) and the scanned trees (tree-shape.ts). Each grid is n x n
  * cell-centred samples at (ox, oz) with cells res across, row by row along z.
  */
-import { held } from "./util.js";
+import { held } from "./held.js";
 
 /** A cell no triangle covers. */
 export const NONE = -1e9;
@@ -50,79 +50,75 @@ export function cellHeight(cell: GridCell, u: number, w: number): number {
  *   Float32Array: n * n heights, row by row along z; NONE where no triangle covers a cell centre.
  */
 export function rasterTop(tris: Float32Array, ox: number, oz: number, n: number, res: number): Float32Array {
-  const out = new Float32Array(n * n).fill(NONE), corner = (k: number): number => held(tris[k], k, tris.length);
+  const out = new Float32Array(n * n).fill(NONE);
+  const tView = new DataView(tris.buffer, tris.byteOffset, tris.byteLength);
+  const oView = new DataView(out.buffer);
+  const invRes = 1 / res;
   for (let t = 0; t < tris.length; t += 9) {
-    const ax = corner(t), ay = corner(t + 1), az = corner(t + 2);
-    const bx = corner(t + 3), by = corner(t + 4), bz = corner(t + 5);
-    const cx = corner(t + 6), cy = corner(t + 7), cz = corner(t + 8);
-    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    const ax = tView.getFloat32(t << 2, LITTLE_ENDIAN);
+    const ay = tView.getFloat32((t + 1) << 2, LITTLE_ENDIAN);
+    const az = tView.getFloat32((t + 2) << 2, LITTLE_ENDIAN);
+    const bx = tView.getFloat32((t + 3) << 2, LITTLE_ENDIAN);
+    const by = tView.getFloat32((t + 4) << 2, LITTLE_ENDIAN);
+    const bz = tView.getFloat32((t + 5) << 2, LITTLE_ENDIAN);
+    const cx = tView.getFloat32((t + 6) << 2, LITTLE_ENDIAN);
+    const cy = tView.getFloat32((t + 7) << 2, LITTLE_ENDIAN);
+    const cz = tView.getFloat32((t + 8) << 2, LITTLE_ENDIAN);
+    const bzCz = bz - cz, cxBx = cx - bx, czAz = cz - az, axCx = ax - cx;
+    const det = bzCz * axCx + cxBx * (az - cz);
     // seen exactly edge-on from above it has no footprint (and its weights would divide by 0); one
     // standing nearly on edge still covers the centres along its thin footprint, at its own heights
     if (det === 0) continue;
     // the cell centres inside the triangle's box: from the first at or past its near side to one
     // past the last at or before its far side, clipped to the grid
-    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - ox) / res - 0.5));
-    const iEnd = Math.min(n, Math.floor((Math.max(ax, bx, cx) - ox) / res + 0.5));
-    const j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - oz) / res - 0.5));
-    const jEnd = Math.min(n, Math.floor((Math.max(az, bz, cz) - oz) / res + 0.5));
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - ox) * invRes - 0.5));
+    const iEnd = Math.min(n, Math.floor((Math.max(ax, bx, cx) - ox) * invRes + 0.5));
+    const j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - oz) * invRes - 0.5));
+    const jEnd = Math.min(n, Math.floor((Math.max(az, bz, cz) - oz) * invRes + 0.5));
+    const byAy = by - ay, cyAy = cy - ay;
     for (let j = j0; j < jEnd; j++) {
-      const pz = oz + (j + 0.5) * res;
+      const pz = oz + (j + 0.5) * res, dz = pz - cz, row = j * n;
       for (let i = i0; i < iEnd; i++) {
-        const px = ox + (i + 0.5) * res;
-        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det;
-        const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det;
+        const px = ox + (i + 0.5) * res, dx = px - cx;
+        const l1 = (bzCz * dx + cxBx * dz) / det;
+        const l2 = (czAz * dx + axCx * dz) / det;
         const l3 = 1 - l1 - l2;
         if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
         // the plane taken from a, so a level triangle's height is its corners' exactly
-        const y = ay + l2 * (by - ay) + l3 * (cy - ay), k = j * n + i;
-        out[k] = Math.max(held(out[k], k, out.length), y);
+        const y = ay + l2 * byAy + l3 * cyAy, k = row + i;
+        if (y > oView.getFloat32(k << 2, LITTLE_ENDIAN)) out[k] = y;
       }
     }
   }
   return out;
 }
 
-/**
- * Raise each cell of an n x n grid at (ox, oz) that a triangle's edge crosses, in plan, to the edge's
- * highest point inside it. A face standing upright covers no cell centre in plan, so rasterTop leaves
- * it out; its edges still pass through every cell it stands in. Each edge is walked cell by cell
- * (Amanatides and Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing", 1987), its height linear
- * along it, so its highest point in a cell is at the cell's entry or exit. An edge through a grid
- * corner exactly touches all four cells round it, and raises the two it does not pass into to its
- * height at the corner.
- *
- * Args:
- *   tris (Float32Array): 9 floats per triangle.
- *   ox (number): the grid's x origin.
- *   oz (number): the grid's z origin.
- *   n (number): cells per side.
- *   res (number): cell size.
- *   out (Float32Array): n * n heights, raised in place.
- */
 export function raiseEdges(tris: Float32Array, ox: number, oz: number, n: number, res: number, out: Float32Array): void {
-  // cell (i, j), where it is on the grid, raised to the higher of two heights
+  const tView = new DataView(tris.buffer, tris.byteOffset, tris.byteLength);
+  const oView = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const raise = (i: number, j: number, a: number, b: number): void => {
-    const k = j * n + i;
-    if (i >= 0 && j >= 0 && i < n && j < n) out[k] = Math.max(held(out[k], k, out.length), a, b);
+    if (i >= 0 && j >= 0 && i < n && j < n) {
+      const k = j * n + i;
+      const hi = a > b ? a : b;
+      if (hi > oView.getFloat32(k << 2, LITTLE_ENDIAN)) out[k] = hi;
+    }
   };
-  const corner = (k: number): number => held(tris[k], k, tris.length);
   for (let t = 0; t < tris.length; t += 9) for (const [p, q] of EDGES) {
     const a = t + p, b = t + q;
-    const gx = (corner(a) - ox) / res, gz = (corner(a + 2) - oz) / res, ya = corner(a + 1);
-    const dx = (corner(b) - ox) / res - gx, dz = (corner(b + 2) - oz) / res - gz, dy = corner(b + 1) - ya;
+    const gx = (tView.getFloat32(a << 2, LITTLE_ENDIAN) - ox) / res;
+    const ya = tView.getFloat32((a + 1) << 2, LITTLE_ENDIAN);
+    const gz = (tView.getFloat32((a + 2) << 2, LITTLE_ENDIAN) - oz) / res;
+    const dx = (tView.getFloat32(b << 2, LITTLE_ENDIAN) - ox) / res - gx;
+    const dy = tView.getFloat32((b + 1) << 2, LITTLE_ENDIAN) - ya;
+    const dz = (tView.getFloat32((b + 2) << 2, LITTLE_ENDIAN) - oz) / res - gz;
     let i = Math.floor(gx), j = Math.floor(gz), from = 0;
     const si = Math.sign(dx), sj = Math.sign(dz), di = Math.abs(1 / dx), dj = Math.abs(1 / dz);
-    // the edge's parameter where it next crosses a column line, and a row line (never, along neither)
     let nextI = si === 0 ? Infinity : (si === 1 ? i + 1 - gx : gx - i) * di;
     let nextJ = sj === 0 ? Infinity : (sj === 1 ? j + 1 - gz : gz - j) * dj;
     for (;;) {
       const to = Math.min(nextI, nextJ, 1), y = ya + dy * to;
       raise(i, j, ya + dy * from, y);
       if (to >= 1) break;
-      // the line it crosses next: a column's, or a row's. Through a corner it crosses both at once and
-      // touches the two cells beside the corner as well: it raises the one across the row line here, steps
-      // across the column line, and the next turn, the row line crossed at that same parameter, raises the
-      // other on its way into the cell across the corner
       if (nextI === nextJ) raise(i, j + sj, y, y);
       if (nextI <= nextJ) { i += si; nextI += di; } else { j += sj; nextJ += dj; }
       from = to;
@@ -135,16 +131,53 @@ const EDGES = [[0, 3], [3, 6], [6, 0]] as const;
 
 /** A square max filter of half-width r cells over an n x n grid, as two separable passes. */
 export function dilate(src: Float32Array, n: number, r: number): Float32Array {
-  // the highest of the cells within r of `centre` along one line, cell(m) reading its m-th cell
-  const most = (centre: number, cell: (m: number) => number): number => {
-    let m = NONE;
-    for (let k = Math.max(0, centre - r); k <= Math.min(n - 1, centre + r); k++) m = Math.max(m, cell(k));
-    return m;
-  };
-  const fromSrc = (k: number): number => held(src[k], k, src.length);
-  const rows = Float32Array.from({ length: n * n }, (_, k) => most(k % n, i => fromSrc(k - k % n + i)));
-  const fromRows = (k: number): number => held(rows[k], k, rows.length);
-  return Float32Array.from({ length: n * n }, (_, k) => most(Math.floor(k / n), j => fromRows(j * n + k % n)));
+  const size = n * n;
+  const rows = new Float32Array(size).fill(NONE);
+  const out = new Float32Array(size).fill(NONE);
+  const sView = new DataView(src.buffer, src.byteOffset, src.byteLength);
+  const rView = new DataView(rows.buffer);
+  let minCol = n, maxCol = -1, minRow = n, maxRow = -1;
+  for (let j = 0; j < n; j++) {
+    const start = j * n;
+    let first = -1, last = -1;
+    for (let i = 0; i < n; i++) {
+      if (sView.getFloat32((start + i) << 2, LITTLE_ENDIAN) > NONE) { if (first === -1) first = i; last = i; }
+    }
+    if (first === -1) continue;
+    if (j < minRow) minRow = j;
+    maxRow = j;
+    const i0 = first > r ? first - r : 0, i1 = last + r < n ? last + r : n - 1;
+    if (i0 < minCol) minCol = i0;
+    if (i1 > maxCol) maxCol = i1;
+    for (let i = i0; i <= i1; i++) {
+      const a = i - r > first ? i - r : first, b = i + r < last ? i + r : last;
+      let m = NONE;
+      for (let k = start + a, end = start + b; k <= end; k++) {
+        const v = sView.getFloat32(k << 2, LITTLE_ENDIAN);
+        if (v > m) m = v;
+      }
+      rows[start + i] = m;
+    }
+  }
+  if (minRow > maxRow) return out;
+  for (let col = minCol; col <= maxCol; col++) {
+    let first = -1, last = -1;
+    for (let j = minRow; j <= maxRow; j++) {
+      if (rView.getFloat32((j * n + col) << 2, LITTLE_ENDIAN) > NONE) { if (first === -1) first = j; last = j; }
+    }
+    if (first === -1) continue;
+    const j0 = first > r ? first - r : 0, j1 = last + r < n ? last + r : n - 1;
+    for (let j = j0; j <= j1; j++) {
+      const a = j - r > first ? j - r : first, b = j + r < last ? j + r : last;
+      let m = NONE;
+      for (let k = a * n + col, end = b * n + col; k <= end; k += n) {
+        const v = rView.getFloat32(k << 2, LITTLE_ENDIAN);
+        if (v > m) m = v;
+      }
+      out[j * n + col] = m;
+    }
+  }
+  return out;
 }
 
 /**
@@ -163,25 +196,37 @@ export function dilate(src: Float32Array, n: number, r: number): Float32Array {
  */
 export function slopeLimit<T extends Float32Array | Float64Array>(h: T, n: number, res: number, slope: number): T {
   const a = slope * res, d = slope * res * Math.SQRT2;
-  const lift = (k: number, from: number, drop: number): void => {
-    h[k] = Math.max(held(h[k], k, h.length), held(h[from], from, h.length) - drop);
-  };
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i;
-    if (i > 0) lift(k, k - 1, a);
-    if (j > 0) {
-      lift(k, k - n, a);
-      if (i > 0) lift(k, k - n - 1, d);
-      if (i < n - 1) lift(k, k - n + 1, d);
+  const view = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const isF64 = h instanceof Float64Array;
+  const read = isF64
+    ? (k: number): number => view.getFloat64(k << 3, LITTLE_ENDIAN)
+    : (k: number): number => view.getFloat32(k << 2, LITTLE_ENDIAN);
+  for (let j = 0; j < n; j++) {
+    const row = j * n;
+    for (let i = 0; i < n; i++) {
+      const k = row + i;
+      let v = read(k);
+      if (i > 0) { const c = read(k - 1) - a; if (c > v) v = c; }
+      if (j > 0) {
+        const up = read(k - n) - a; if (up > v) v = up;
+        if (i > 0) { const ul = read(k - n - 1) - d; if (ul > v) v = ul; }
+        if (i < n - 1) { const ur = read(k - n + 1) - d; if (ur > v) v = ur; }
+      }
+      h[k] = v;
     }
   }
-  for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) {
-    const k = j * n + i;
-    if (i < n - 1) lift(k, k + 1, a);
-    if (j < n - 1) {
-      lift(k, k + n, a);
-      if (i < n - 1) lift(k, k + n + 1, d);
-      if (i > 0) lift(k, k + n - 1, d);
+  for (let j = n - 1; j >= 0; j--) {
+    const row = j * n;
+    for (let i = n - 1; i >= 0; i--) {
+      const k = row + i;
+      let v = read(k);
+      if (i < n - 1) { const c = read(k + 1) - a; if (c > v) v = c; }
+      if (j < n - 1) {
+        const dn = read(k + n) - a; if (dn > v) v = dn;
+        if (i < n - 1) { const dr = read(k + n + 1) - d; if (dr > v) v = dr; }
+        if (i > 0) { const dl = read(k + n - 1) - d; if (dl > v) v = dl; }
+      }
+      h[k] = v;
     }
   }
   return h;

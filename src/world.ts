@@ -6,9 +6,9 @@
  * (terrain.ts).
  */
 import * as THREE from "three";
-import { boulderMaterials, placeBoulders } from "./boulders.js";
+import { boulderMaterials, boulderScans, placeBoulders, rockNormalData } from "./boulders.js";
 import { canvasTexture, paint } from "./canvas.js";
-import { CHUNK, ChunkField } from "./chunks.js";
+import { CHUNK, ChunkField, warmChunkTemplates } from "./chunks.js";
 import { Ground } from "./ground.js";
 import { groundGeometry } from "./ground-mesh.js";
 import type { Obstacle } from "./rocks.js";
@@ -18,7 +18,7 @@ import { SOIL_SHADE_GLSL, SOIL_TILE, SOIL_TINT_GLSL } from "./soil.js";
 import { TERRAIN_GLSL } from "./terrain.js";
 import { barkSet } from "./tree-bark.js";
 import { TreeField } from "./tree-field.js";
-import { SCANS, TreeLayout, placeTrees } from "./tree-layout.js";
+import { TREE_SCAN_IDS, TreeLayout, placeTrees } from "./tree-layout.js";
 import { seededRandom } from "./world/random.js";
 
 export const WORLD_SEED = 0;           // the one world the game is played in: every chunk's layout is drawn from it
@@ -123,6 +123,14 @@ export interface World {
   /** Drop the baked reflection environment so the next rendered frame re-bakes it after WebGL context restoration. */
   resetEnvironment(): void;
   disposeBark(): void;
+}
+
+/** Warm fixed main-thread procedural world assets while Web Workers build tree ScanModels. */
+export function warmWorldAssets(): void {
+  soilCanvas();
+  warmChunkTemplates();
+  boulderScans();
+  rockNormalData();
 }
 
 /** Build the world's authoritative tree and climbable boulder layout for WORLD_SEED around ORIGIN_START. */
@@ -263,7 +271,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const ground = new Ground(layout);
   const chunks = new ChunkField(scene, rocks, clearance, bumpTex, WORLD_SEED, ground, start);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const bark = barkSet(SCANS.map(s => s.id), assets, renderer, soilTex);
+  const bark = barkSet(TREE_SCAN_IDS, assets, renderer, soilTex);
   const materials = new Map<string, THREE.MeshStandardMaterial>([
     ...bark.materials.entries(),
     ...boulderMaterials(anisotropy).entries(),

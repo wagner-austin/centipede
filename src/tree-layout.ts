@@ -9,22 +9,20 @@
  * the wrap edge is the one tree, never two, whatever chunks or meshes happen to exist. The drawn
  * meshes (tree-field.ts) are cut from the same shapes.
  */
-import islandTree01 from "./assets/trees/island_tree_01.trunk.bin?inline";
-import islandTree02 from "./assets/trees/island_tree_02.trunk.bin?inline";
-import islandTree03 from "./assets/trees/island_tree_03.trunk.bin?inline";
-import quiverTree01 from "./assets/trees/quiver_tree_01.trunk.bin?inline";
 import { SignedBallCache } from "./signed-balls.js";
 import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
-import { closeCut, dataUrlBytes, decodeTrunk, standInSoil } from "./tree-scan.js";
+import { BURIED, SOIL_LINE, TREE_SCAN_IDS } from "./tree-scan.js";
 import { barkColumnReach, barkNearest, barkSegmentClear, deepInWood, newBarkHit, type BarkHit } from "./bark-nearest.js";
 import { SEAM_GAP, type FieldAtFoot } from "./bark-seam.js";
 import {
-  HASH_CELL, START_CLEAR, WOOD_REACH, barkTop, buildScan, mayHoldWood, nearestWall, newWallHit, planFromScan, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
+  HASH_CELL, START_CLEAR, WOOD_REACH, barkTop, mayHoldWood, nearestWall, newWallHit, standOff, standTree, type ScanModel, type TreeShape, type WallHit,
 } from "./tree-shape.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
 import { held } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
+
+export { BURIED, SOIL_LINE, TREE_SCAN_IDS };
 
 /** The side of a cell of the trees' grove grid: sixteen 3-tree groves (48 trees) across the world, leaving wide open clearings between groves. */
 export const TREE_CELL = 500;
@@ -72,31 +70,18 @@ export const LAST_BARK_SLACK = 1e-9;
 const NO_TREES: readonly PlacedTree[] = [];
 
 /**
- * Each scan's soil line, metres above its cut: where the ground baked into its foot gives way to bark.
+ * Each scan's contact data, populated asynchronously by loadTreeScans (tree-loader.ts) from the
+ * offline-processed static trunk binaries so module evaluation runs zero preprocessing. Ordered so
+ * the start grove pairs three distinct species (island_tree_01, quiver_tree_01, island_tree_03) and
+ * neighboring groves mix all four.
  */
-export const SOIL_LINE = {
-  island_tree_01: 0.05,
-  island_tree_02: 0.06,
-  island_tree_03: 0.03,
-  quiver_tree_01: 0.05,
-} as const;
-/**
- * How far under its soil line a scan's bark is kept, in metres: >= 0.68 units at the smaller sapling
- * scale so every trunk's cut floor lies below the lowest drawn terrain everywhere in the world.
- */
-export const BURIED = 0.02;
+export const SCANS: ScanModel[] = [];
 
-/**
- * Each scan's contact data, stood in the soil to its soil line with its cut closed BURIED under its
- * lowest bark (closeCut), built once when the module loads. Ordered so the start grove pairs three
- * distinct species (island_tree_01, quiver_tree_01, island_tree_03) and neighboring groves mix all four.
- */
-export const SCANS: readonly ScanModel[] = [
-  buildScan("island_tree_01", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree01)), SOIL_LINE.island_tree_01, BURIED), BURIED)),
-  buildScan("quiver_tree_01", closeCut(standInSoil(decodeTrunk(dataUrlBytes(quiverTree01)), SOIL_LINE.quiver_tree_01, BURIED), BURIED)),
-  buildScan("island_tree_03", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree03)), SOIL_LINE.island_tree_03, BURIED), BURIED)),
-  buildScan("island_tree_02", closeCut(standInSoil(decodeTrunk(dataUrlBytes(islandTree02)), SOIL_LINE.island_tree_02, BURIED), BURIED)),
-];
+/** Replace the loaded tree scan registry in place so every consumer sees the loaded ScanModels. */
+export function setTreeScans(scans: readonly ScanModel[]): readonly ScanModel[] {
+  SCANS.splice(0, SCANS.length, ...scans);
+  return SCANS;
+}
 
 /** A tree in the world: its cell (its identity), where its foot stands, the soil's height there, and its shape. */
 export interface PlacedTree {
@@ -132,6 +117,7 @@ const SIGNED_RING_MIN = 0.015;
  *   Error: TREE_START_BLOCKED when some other tree's footprint comes within START_CLEAR of the start.
  */
 export function placeTrees(seed: number, start: StartPose): PlacedTree[] {
+  if (SCANS.length === 0) throw new Error("TREE_SCANS_UNLOADED: call loadTreeScans before placing trees");
   const trees: PlacedTree[] = [], gap = startGap(start);
   for (const dj of FROM_START) for (const di of FROM_START) {
     const ci = di + START_CELL, cj = dj + START_CELL;
@@ -171,6 +157,8 @@ export function placeTrees(seed: number, start: StartPose): PlacedTree[] {
 export function blocksStart(foot: number, footprint: number): boolean {
   return foot < START_CLEAR + footprint;
 }
+
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 export class TreeLayout {
   readonly trees: readonly PlacedTree[];
@@ -213,24 +201,33 @@ export class TreeLayout {
     this.woodReach = Math.min(Infinity, ...trees.map(t => WOOD_REACH * t.shape.k));
     this.ground = Array.from({ length: REACH_N * REACH_N }, () => []);
     this.wood = Array.from({ length: REACH_N * REACH_N }, () => []);
-    const plan = { x: NaN, z: NaN };
+    const stamp = new Uint32Array(REACH_N * REACH_N);
+    const invCell = 1 / REACH_CELL;
+    let mark = 0;
     for (const t of this.trees) {
-      this.list(this.ground, t, t.x, t.z, t.shape.ground);
-      const c = t.shape.scan.columns, r = WOOD_SPAN * t.shape.k;
+      mark++;
+      this.list(this.ground, t, t.x, t.z, t.shape.ground, stamp, mark, invCell);
+      mark++;
+      const c = t.shape.scan.columns, cView = new DataView(c.buffer, c.byteOffset, c.byteLength);
+      const r = WOOD_SPAN * t.shape.k, cosK = t.shape.cos * t.shape.k, sinK = t.shape.sin * t.shape.k;
       for (let q = 0; q < c.length; q += 2) {
-        const v = q + 1;
-        planFromScan(t.shape, held(c[q], q, c.length), held(c[v], v, c.length), plan);
-        this.list(this.wood, t, t.x + plan.x, t.z + plan.z, r);
+        const u = cView.getFloat32(q << 2, LITTLE_ENDIAN), v = cView.getFloat32((q + 1) << 2, LITTLE_ENDIAN);
+        this.list(this.wood, t, t.x + cosK * u - sinK * v, t.z + sinK * u + cosK * v, r, stamp, mark, invCell);
       }
     }
   }
 
   /** List tree t in every cell of grid that the square of half-side r round (x, z) overlaps. */
-  private list(grid: PlacedTree[][], t: PlacedTree, x: number, z: number, r: number): void {
-    for (let cj = Math.floor((z - r) / REACH_CELL); cj <= Math.floor((z + r) / REACH_CELL); cj++) {
-      for (let ci = Math.floor((x - r) / REACH_CELL); ci <= Math.floor((x + r) / REACH_CELL); ci++) {
-        const r = this.reachIndex(ci, cj), cell = held(grid[r], r, grid.length);
-        if (!cell.includes(t)) cell.push(t);
+  private list(grid: PlacedTree[][], t: PlacedTree, x: number, z: number, r: number, stamp: Uint32Array, mark: number, invCell: number): void {
+    const ci0 = Math.floor((x - r) * invCell), ci1 = Math.floor((x + r) * invCell);
+    const cj0 = Math.floor((z - r) * invCell), cj1 = Math.floor((z + r) * invCell);
+    for (let cj = cj0; cj <= cj1; cj++) {
+      const wj = ((cj % REACH_N) + REACH_N) % REACH_N, row = wj * REACH_N;
+      for (let ci = ci0; ci <= ci1; ci++) {
+        const idx = row + (((ci % REACH_N) + REACH_N) % REACH_N);
+        if (stamp[idx] === mark) continue;
+        stamp[idx] = mark;
+        held(grid[idx], idx, grid.length).push(t);
       }
     }
   }

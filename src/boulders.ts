@@ -12,10 +12,10 @@ import { WALL_CLEARANCE } from "./steering.js";
 import { WORLD_SIZE, terrainHeight, wrapCoord } from "./terrain.js";
 import { LOAD_MARGIN } from "./tree-field.js";
 import {
-  START_CELL, TREE_CELL, TreeLayout, blocksStart, type PlacedTree,
+  START_CELL, TREE_CELL, blocksStart, type PlacedTree,
 } from "./tree-layout.js";
 import type { TrunkMesh } from "./tree-scan.js";
-import { buildScan, newWallHit, standTree, type ScanModel } from "./tree-shape.js";
+import { buildScan, nearestWall, newWallHit, standTree, type ScanModel } from "./tree-shape.js";
 import { held, makeNoise3 } from "./util.js";
 import { fnv1a32 } from "./world/hash.js";
 import { seededRandom } from "./world/random.js";
@@ -167,8 +167,15 @@ export function boulderMesh(spec: BoulderSpec): TrunkMesh {
   return { positions, normals, uvs, indices };
 }
 
-/** Authoritative ScanModels for all four climbable boulder archetypes, built once at module load. */
-export const BOULDER_SCANS: readonly ScanModel[] = BOULDER_SPECS.map(spec => buildScan(spec.id, boulderMesh(spec)));
+let cachedBoulderScans: readonly ScanModel[] | null = null;
+
+/** Authoritative ScanModels for all four climbable boulder archetypes, built lazily on first use. */
+export function boulderScans(): readonly ScanModel[] {
+  if (cachedBoulderScans === null) {
+    cachedBoulderScans = BOULDER_SPECS.map(spec => buildScan(spec.id, boulderMesh(spec)));
+  }
+  return cachedBoulderScans;
+}
 
 /** Whether a candidate boulder at (x, z) with footprint r keeps clear of every fixed route and open clearing. */
 function clearsRoutes(x: number, z: number, r: number): boolean {
@@ -205,16 +212,27 @@ const START_BOULDERS: readonly { readonly specIndex: number; readonly scale: num
  *   PlacedTree[]: placed climbable boulders ready to join TreeLayout.
  */
 export function placeBoulders(seed: number, start: StartPose, trees: readonly PlacedTree[]): PlacedTree[] {
-  const treeLayout = new TreeLayout(trees);
+  const scans = boulderScans();
   const gap = startGap(start);
   const hit = newWallHit();
   const placed: PlacedTree[] = [];
   const perSide = WORLD_SIZE / TREE_CELL;
 
+  const clearsTrees = (x: number, z: number, minDist: number): boolean => {
+    hit.dist = Infinity;
+    for (const t of trees) {
+      const lx = wrapCoord(x - t.x), lz = wrapCoord(z - t.z);
+      if (Math.hypot(lx, lz) > t.shape.ground + minDist) continue;
+      nearestWall(t.shape, lx, lz, false, hit);
+      if (hit.dist < minDist) return false;
+    }
+    return true;
+  };
+
   const fits = (x: number, z: number, r: number): boolean => {
     if (blocksStart(gap(x, z), r)) return false;
     if (!clearsRoutes(x, z, r)) return false;
-    if (treeLayout.wall(x, z, false, hit).dist < r + TREE_GAP) return false;
+    if (!clearsTrees(x, z, r + TREE_GAP)) return false;
     for (const b of placed) {
       if (Math.hypot(wrapCoord(x - b.x), wrapCoord(z - b.z)) < r + b.shape.footprint + BOULDER_GAP) return false;
     }
@@ -224,7 +242,7 @@ export function placeBoulders(seed: number, start: StartPose, trees: readonly Pl
   let idSeq = 0;
   // Showcase boulders framing the start clearing (visible immediately from ORIGIN_START)
   for (const spot of START_BOULDERS) {
-    const scan = held(BOULDER_SCANS[spot.specIndex], spot.specIndex, BOULDER_SCANS.length);
+    const scan = held(scans[spot.specIndex], spot.specIndex, scans.length);
     const shape = standTree(scan, spot.scale, spot.turn);
     const x = wrapCoord(start.x + Math.sin(start.heading + spot.angle) * spot.dist);
     const z = wrapCoord(start.z + Math.cos(start.heading + spot.angle) * spot.dist);
@@ -238,8 +256,8 @@ export function placeBoulders(seed: number, start: StartPose, trees: readonly Pl
     if (primary.i >= perSide || (primary.i === START_CELL && primary.j === START_CELL)) continue;
     const rng = seededRandom(fnv1a32(`boulder:${primary.i}:${primary.j}`) ^ seed);
     for (let slot = 0; slot < 2; slot++) {
-      const which = (primary.i * 3 + primary.j * 5 + slot * 2) % BOULDER_SCANS.length;
-      const scan = held(BOULDER_SCANS[which], which, BOULDER_SCANS.length);
+      const which = (primary.i * 3 + primary.j * 5 + slot * 2) % scans.length;
+      const scan = held(scans[which], which, scans.length);
       const scale = BOULDER_SCALE.lo + rng() * (BOULDER_SCALE.hi - BOULDER_SCALE.lo);
       const shape = standTree(scan, scale, rng() * Math.PI * 2);
       const baseAngle = rng() * Math.PI * 2;
@@ -311,18 +329,18 @@ export const ROCK_NORMAL_SIZE = 256;
 const ROCK_NORMAL_STRENGTH = 4.2;
 let cachedRockNormalBytes: Uint8Array<ArrayBuffer> | null = null;
 
-/** Periodic 2D value noise over an integer lattice of `period` cells, wrapping seamlessly at edges. */
-function periodicNoise2(x: number, y: number, period: number, seed: number): number {
-  const gx = Math.floor(x), gy = Math.floor(y);
-  const fx = x - gx, fy = y - gy;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const x0 = ((gx % period) + period) % period, x1 = (x0 + 1) % period;
-  const y0 = ((gy % period) + period) % period, y1 = (y0 + 1) % period;
-  const lattice = (ix: number, iy: number): number =>
-    (fnv1a32(`${seed}:${ix}:${iy}`) >>> 0) / 0x100000000;
-  const a = lattice(x0, y0), b = lattice(x1, y0);
-  const c = lattice(x0, y1), d = lattice(x1, y1);
-  return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/** Precompute one period x period periodic hash lattice for periodicNoise2 (bit-identical to fnv1a32 per cell). */
+function noiseLattice(period: number, seed: number): Float64Array {
+  const table = new Float64Array(period * period);
+  for (let iy = 0; iy < period; iy++) {
+    const row = iy * period;
+    for (let ix = 0; ix < period; ix++) {
+      table[row + ix] = (fnv1a32(`${seed}:${ix}:${iy}`) >>> 0) / 0x100000000;
+    }
+  }
+  return table;
 }
 
 /**
@@ -338,23 +356,41 @@ export function rockNormalData(): Uint8Array<ArrayBuffer> {
   const octaves: readonly (readonly [number, number, number])[] = [
     [8, 0.50, 9101], [16, 0.28, 9202], [32, 0.14, 9303], [64, 0.08, 9404],
   ];
+  const lattices = octaves.map(([period, weight, seed]) => {
+    const table = noiseLattice(period, seed);
+    return { period, weight, view: new DataView(table.buffer) };
+  });
   for (let y = 0; y < n; y++) {
+    const yRow = y * n;
     for (let x = 0; x < n; x++) {
       let h = 0;
-      for (const [period, weight, seed] of octaves) {
-        h += periodicNoise2((x / n) * period, (y / n) * period, period, seed) * weight;
+      for (let o = 0; o < lattices.length; o++) {
+        const lat = held(lattices[o], o, lattices.length);
+        const period = lat.period, view = lat.view;
+        const px = (x / n) * period, py = (y / n) * period;
+        const gx = Math.floor(px), gy = Math.floor(py);
+        const fx = px - gx, fy = py - gy;
+        const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+        const x0 = gx % period, x1 = (x0 + 1) % period;
+        const y0 = (gy % period) * period, y1 = ((gy + 1) % period) * period;
+        const a = view.getFloat64((y0 + x0) << 3, LITTLE_ENDIAN);
+        const b = view.getFloat64((y0 + x1) << 3, LITTLE_ENDIAN);
+        const c = view.getFloat64((y1 + x0) << 3, LITTLE_ENDIAN);
+        const d = view.getFloat64((y1 + x1) << 3, LITTLE_ENDIAN);
+        h += ((a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy) * lat.weight;
       }
-      heights[y * n + x] = h;
+      heights[yRow + x] = h;
     }
   }
+  const hView = new DataView(heights.buffer);
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
     const yPrev = ((y - 1) & mask) * n, yRow = y * n, yNext = ((y + 1) & mask) * n;
     for (let x = 0; x < n; x++) {
-      const hL = held(heights[yRow + ((x - 1) & mask)], 0, heights.length);
-      const hR = held(heights[yRow + ((x + 1) & mask)], 0, heights.length);
-      const hD = held(heights[yPrev + x], 0, heights.length);
-      const hU = held(heights[yNext + x], 0, heights.length);
+      const hL = hView.getFloat32((yRow + ((x - 1) & mask)) << 2, LITTLE_ENDIAN);
+      const hR = hView.getFloat32((yRow + ((x + 1) & mask)) << 2, LITTLE_ENDIAN);
+      const hD = hView.getFloat32((yPrev + x) << 2, LITTLE_ENDIAN);
+      const hU = hView.getFloat32((yNext + x) << 2, LITTLE_ENDIAN);
       const dx = (hR - hL) * 0.5 * ROCK_NORMAL_STRENGTH;
       const dy = (hU - hD) * 0.5 * ROCK_NORMAL_STRENGTH;
       const len = Math.hypot(dx, dy, 1);

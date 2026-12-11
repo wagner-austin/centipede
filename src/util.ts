@@ -2,8 +2,11 @@
  * Small math and geometry helpers shared by the world, the model and the simulation.
  */
 import * as THREE from "three";
+import { held } from "./held.js";
 import { clamp } from "./overlay/CursorState.js";
 import { seededRandom } from "./world/random.js";
+
+export { held };
 
 /** The point a share t of the way from a to b. */
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -18,26 +21,6 @@ export const fract = (v: number): number => v - Math.floor(v);
 export const wrapHalf = (v: number): number => v - Math.round(v);
 /** The signed angle from b to a, in (-pi, pi]. */
 export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-
-/**
- * The element a caller read at index i of a list of n, checked. Array access stays at the caller,
- * where the engine sees the array kind at that site; this function owns the undefined-element check.
- *
- * Args:
- *   v (T | undefined): list[i], as the caller read it.
- *   i (number): the index read.
- *   n (number): the list's length.
- *
- * Returns:
- *   T: the element.
- *
- * Raises:
- *   RangeError: INDEX_OUT_OF_RANGE when i names no element, so the read gave undefined.
- */
-export function held<T>(v: T | undefined, i: number, n: number): T {
-  if (v === undefined) throw new RangeError(`INDEX_OUT_OF_RANGE: index ${i} of a list of ${n}`);
-  return v;
-}
 
 /**
  * The first index among a list's first n at which it holds s or more, by binary search, or n when none
@@ -73,7 +56,6 @@ export interface Uniform { (): number }
 /** Gradient noise over 3D space. */
 export interface Noise3 { (x: number, y: number, z: number): number }
 
-const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 const grad = (h: number, x: number, y: number, z: number): number => {
   const k = h & 15;
   const u = k < 8 ? x : y;
@@ -104,19 +86,31 @@ export function makeNoise3(seed: number): Noise3 {
   }
   // the shuffled 256 twice over, so an index up to 511 needs no wrap
   const p = Uint8Array.from([...base, ...base]);
-  const perm = (k: number): number => held(p[k], k, p.length);
+  const pv = new DataView(p.buffer);
   return (x, y, z) => {
-    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
-    x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
-    const u = fade(x), v = fade(y), w = fade(z);
-    const A = perm(X) + Y, AA = perm(A) + Z, AB = perm(A + 1) + Z;
-    const B = perm(X + 1) + Y, BA = perm(B) + Z, BB = perm(B + 1) + Z;
-    return lerp(
-      lerp(lerp(grad(perm(AA), x, y, z), grad(perm(BA), x - 1, y, z), u),
-        lerp(grad(perm(AB), x, y - 1, z), grad(perm(BB), x - 1, y - 1, z), u), v),
-      lerp(lerp(grad(perm(AA + 1), x, y, z - 1), grad(perm(BA + 1), x - 1, y, z - 1), u),
-        lerp(grad(perm(AB + 1), x, y - 1, z - 1), grad(perm(BB + 1), x - 1, y - 1, z - 1), u), v),
-      w);
+    const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+    const X = fx & 255, Y = fy & 255, Z = fz & 255;
+    const dx = x - fx, dy = y - fy, dz = z - fz;
+    const u = dx * dx * dx * (dx * (dx * 6 - 15) + 10);
+    const v = dy * dy * dy * (dy * (dy * 6 - 15) + 10);
+    const w = dz * dz * dz * (dz * (dz * 6 - 15) + 10);
+    const A = pv.getUint8(X) + Y, AA = pv.getUint8(A) + Z, AB = pv.getUint8(A + 1) + Z;
+    const B = pv.getUint8(X + 1) + Y, BA = pv.getUint8(B) + Z, BB = pv.getUint8(B + 1) + Z;
+    const x1 = grad(pv.getUint8(AA), dx, dy, dz);
+    const x2 = grad(pv.getUint8(BA), dx - 1, dy, dz);
+    const y1 = x1 + (x2 - x1) * u;
+    const x3 = grad(pv.getUint8(AB), dx, dy - 1, dz);
+    const x4 = grad(pv.getUint8(BB), dx - 1, dy - 1, dz);
+    const y2 = x3 + (x4 - x3) * u;
+    const z1 = y1 + (y2 - y1) * v;
+    const x5 = grad(pv.getUint8(AA + 1), dx, dy, dz - 1);
+    const x6 = grad(pv.getUint8(BA + 1), dx - 1, dy, dz - 1);
+    const y3 = x5 + (x6 - x5) * u;
+    const x7 = grad(pv.getUint8(AB + 1), dx, dy - 1, dz - 1);
+    const x8 = grad(pv.getUint8(BB + 1), dx - 1, dy - 1, dz - 1);
+    const y4 = x7 + (x8 - x7) * u;
+    const z2 = y3 + (y4 - y3) * v;
+    return z1 + (z2 - z1) * w;
   };
 }
 

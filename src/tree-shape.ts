@@ -18,9 +18,18 @@
  *   coarse grid is laid from.
  */
 import { NONE, raiseEdges, rasterTop, sample } from "./grid.js";
+import {
+  columnMarks, enclose, isMarked, nearestSquare, newSquareHit, type ColumnMarks, type SquareHit,
+} from "./grid-marks.js";
+import { held } from "./held.js";
 import { intTable, type IntTable } from "./int-table.js";
-import type { TrunkMesh } from "./tree-scan.js";
-import { held } from "./util.js";
+import type { TrunkMesh } from "./trunk-codec.js";
+
+export { columnMarks, enclose, isMarked, nearestSquare, newSquareHit, type ColumnMarks, type SquareHit };
+
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+const _f32 = new Float32Array(1);
+const _u32 = new Uint32Array(_f32.buffer);
 
 /** Game units in a metre: 1 unit is 0.75 cm, so a centipede of 4 units is 3 cm long. */
 export const METRE = 400 / 3;
@@ -119,21 +128,31 @@ export function edgeSide(au: number, av: number, bu: number, bv: number, pu: num
  */
 function columnCrossings(tris: Float32Array, columns: ReadonlyMap<number, { readonly u: number; readonly v: number; readonly tris: readonly number[] }>): Pick<ScanModel, "crossings" | "heights"> {
   const runs = new Map<number, number[]>();
+  const tView = new DataView(tris.buffer, tris.byteOffset, tris.byteLength);
   for (const [key, c] of columns) {
     const met: number[] = [];
-    for (const t of c.tris) {
-      const q = (corner: number, axis: number): number => held(tris[t * 9 + corner * 3 + axis], t * 9 + corner * 3 + axis, tris.length);
-      const ab = edgeSide(q(0, 0), q(0, 2), q(1, 0), q(1, 2), c.u, c.v), bc = edgeSide(q(1, 0), q(1, 2), q(2, 0), q(2, 2), c.u, c.v);
-      if (ab === 0 || ab !== bc || bc !== edgeSide(q(2, 0), q(2, 2), q(0, 0), q(0, 2), c.u, c.v)) continue;
+    const cu = c.u, cv = c.v, list = c.tris;
+    for (let idx = 0; idx < list.length; idx++) {
+      const base = held(list[idx], idx, list.length) * 9;
+      const ax = tView.getFloat32(base << 2, LITTLE_ENDIAN), ay = tView.getFloat32((base + 1) << 2, LITTLE_ENDIAN), az = tView.getFloat32((base + 2) << 2, LITTLE_ENDIAN);
+      const bx = tView.getFloat32((base + 3) << 2, LITTLE_ENDIAN), by = tView.getFloat32((base + 4) << 2, LITTLE_ENDIAN), bz = tView.getFloat32((base + 5) << 2, LITTLE_ENDIAN);
+      const cx = tView.getFloat32((base + 6) << 2, LITTLE_ENDIAN), cy = tView.getFloat32((base + 7) << 2, LITTLE_ENDIAN), cz = tView.getFloat32((base + 8) << 2, LITTLE_ENDIAN);
+      const ab = edgeSide(ax, az, bx, bz, cu, cv), bc = edgeSide(bx, bz, cx, cz, cu, cv);
+      if (ab === 0 || ab !== bc || bc !== edgeSide(cx, cz, ax, az, cu, cv)) continue;
       // the plane's height on the line: each corner weighted by the plan area the line cuts off opposite it
-      const wa = (q(2, 0) - q(1, 0)) * (c.v - q(1, 2)) - (q(2, 2) - q(1, 2)) * (c.u - q(1, 0));
-      const wb = (q(0, 0) - q(2, 0)) * (c.v - q(2, 2)) - (q(0, 2) - q(2, 2)) * (c.u - q(2, 0));
-      const wc = (q(1, 0) - q(0, 0)) * (c.v - q(0, 2)) - (q(1, 2) - q(0, 2)) * (c.u - q(0, 0));
-      met.push((wa * q(0, 1) + wb * q(1, 1) + wc * q(2, 1)) / (wa + wb + wc));
+      const wa = (cx - bx) * (cv - bz) - (cz - bz) * (cu - bx);
+      const wb = (ax - cx) * (cv - cz) - (az - cz) * (cu - cx);
+      const wc = (bx - ax) * (cv - az) - (bz - az) * (cu - ax);
+      met.push((wa * ay + wb * by + wc * cy) / (wa + wb + wc));
     }
     if (met.length === 0) continue;
     met.sort((x, y) => x - y);
-    runs.set(key, Array.from(new Uint32Array(Float32Array.from(met).buffer)));
+    const bits: number[] = [];
+    for (let k = 0; k < met.length; k++) {
+      _f32[0] = held(met[k], k, met.length);
+      bits.push(held(_u32[0], 0, 1));
+    }
+    runs.set(key, bits);
   }
   const crossings = intTable(runs);
   return { crossings, heights: new Float32Array(crossings.items.buffer, crossings.items.byteOffset, crossings.items.length) };
@@ -169,132 +188,6 @@ export const HASH_REACH = (HASH_BIAS - Math.ceil(WOOD_REACH / HASH_CELL)) * HASH
 export const hashKey = (i: number, j: number, k: number): number => ((i + HASH_BIAS) * 2 * HASH_BIAS + (j + HASH_BIAS)) * 2 * HASH_BIAS + (k + HASH_BIAS);
 
 /**
- * Along each column of an n x n mask (cell k = j n + i, column i, row j), the marked rows nearest each
- * cell: before[k] the last marked row at or before j, after[k] the first at or after it, -1 for none.
- */
-export interface ColumnMarks {
-  readonly before: Int32Array;
-  readonly after: Int32Array;
-}
-
-/**
- * A mask's ColumnMarks: down each column the last marked row seen, then up it the next.
- *
- * Args:
- *   mask (Uint8Array): 1 where a cell is marked.
- *   n (number): cells per side.
- *
- * Returns:
- *   ColumnMarks: each cell's nearest marked rows in its column.
- */
-export function columnMarks(mask: Uint8Array, n: number): ColumnMarks {
-  const before = new Int32Array(n * n), after = new Int32Array(n * n);
-  const marked = (k: number): boolean => held(mask[k], k, mask.length) === 1;
-  for (let i = 0; i < n; i++) {
-    let last = -1, next = -1;
-    for (let j = 0; j < n; j++) { const k = j * n + i; if (marked(k)) last = j; before[k] = last; }
-    for (let j = n - 1; j >= 0; j--) { const k = j * n + i; if (marked(k)) next = j; after[k] = next; }
-  }
-  return { before, after };
-}
-
-/** Whether cell k is marked: its own row is the last marked at or before it in its column. */
-export const isMarked = (marks: ColumnMarks, n: number, k: number): boolean => held(marks.before[k], k, marks.before.length) === Math.floor(k / n);
-
-/**
- * The nearest marked cell's square to a point, in cell units: d the distance to it (0 on one), x and z
- * its point nearest, and columns how many of the mask's columns the search read.
- */
-export interface SquareHit { d: number; x: number; z: number; columns: number }
-
-/** A SquareHit holding no square yet: no point (read only once d is finite), no column read. */
-export const newSquareHit = (): SquareHit => ({ d: Infinity, x: NaN, z: NaN, columns: 0 });
-
-/** The square of cell (i, r), its gap in x to the point gx, taken into hit if nearer than what it holds. */
-function consider(hit: SquareHit, i: number, r: number, x: number, z: number, gx: number): void {
-  if (r === -1) return;
-  const d = Math.hypot(gx, Math.max(0, r - z, z - r - 1));
-  if (d < hit.d) { hit.d = d; hit.x = Math.min(Math.max(x, i), i + 1); hit.z = Math.min(Math.max(z, r), r + 1); }
-}
-
-/**
- * The exact distance from a point to the nearest marked cell's square, the square of cell (i, j)
- * covering [i, i + 1] x [j, j + 1]. Its square is d^2 = gx^2 + gz^2, gx and gz the point's gaps to the
- * square along x and along z, so in each column the nearest square is that of the marked row nearest
- * the point's own, the one before it or the one after (ColumnMarks). The point's column is read, then
- * the columns outward on each side, each side until a column lies at least as far off in x as the
- * nearest square found so far, since no square in it or beyond can be nearer. Of squares as near, the
- * first read is kept, and in a column the row before the point's comes first. Distance to a set, the
- * answer is 1-Lipschitz: two points t apart read distances at most t apart.
- *
- * Args:
- *   marks (ColumnMarks): the mask's.
- *   n (number): cells per side.
- *   x, z (number): the point, in cells from the grid's corner, within [0, n).
- *   hit (SquareHit): written and returned; d Infinity when nothing is marked.
- *
- * Returns:
- *   SquareHit: hit.
- */
-export function nearestSquare(marks: ColumnMarks, n: number, x: number, z: number, hit: SquareHit): SquareHit {
-  const j = Math.floor(z), i0 = Math.floor(x), { before, after } = marks;
-  hit.d = Infinity; hit.columns = 0;
-  for (const side of [-1, 1]) {
-    // the point's column is read once, going left
-    for (let i = side === -1 ? i0 : i0 + 1; i >= 0 && i < n; i += side) {
-      const gx = Math.max(0, i - x, x - i - 1);
-      if (gx >= hit.d) break;
-      const k = j * n + i;
-      hit.columns++;
-      consider(hit, i, held(before[k], k, before.length), x, z, gx);
-      consider(hit, i, held(after[k], k, after.length), x, z, gx);
-    }
-  }
-  return hit;
-}
-
-/**
- * Mark as bark and wall every cell no foot can walk to from the open soil. A trunk's walls are
- * upright, so in plan they cover only a ring round their own outline: the soil inside that ring is
- * the hollow of a closed solid, and a bulge's flat top ringed by steep cells is a ledge up the bark
- * that no foot reaches, neither of them floor. Every cell that cannot be reached from the grid's
- * edge, stepping between edge neighbours over cells that are not walls, is made bark and wall, so
- * whatever keeps off walls (steering, feelers, butterflies) keeps off it, and nothing stands on it.
- *
- * Args:
- *   bark (Uint8Array): 1 where a cell is bark; written.
- *   wall (Uint8Array): 1 where a cell is a wall; written.
- *   n (number): cells per side.
- */
-export function enclose(bark: Uint8Array, wall: Uint8Array, n: number): void {
-  // the grid as rows, so a cell or a row off its edge reads as none and no bound is checked
-  const walls = Array.from({ length: n }, (_, j) => wall.slice(j * n, j * n + n));
-  // the cells still to spread from, k = j n + i: each is marked outside as it enters, so enters once,
-  // and the n * n slots hold them all (a cell entering twice is refused, by TypedArray.set's RangeError)
-  const outside = Array.from({ length: n }, () => new Uint8Array(n)), stack = new Int32Array(n * n);
-  let top = 0;
-  const reach = (i: number, j: number): void => {
-    if (walls[j]?.[i] === 0 && outside[j]?.[i] === 0) { held(outside[j], j, n)[i] = 1; stack.set([j * n + i], top++); }
-  };
-  // a cell with a side on the grid's edge has the open soil beyond it
-  const edge = (row: Uint8Array, i: number, j: number): boolean =>
-    row[i - 1] === undefined || row[i + 1] === undefined || walls[j - 1] === undefined || walls[j + 1] === undefined;
-  for (const [j, row] of walls.entries()) for (const i of row.keys()) if (edge(row, i, j)) reach(i, j);
-  while (top > 0) {
-    top--;
-    const c = held(stack[top], top, stack.length), i = c % n, j = Math.floor(c / n);
-    reach(i - 1, j); reach(i + 1, j); reach(i, j - 1); reach(i, j + 1);
-  }
-  for (const [j, row] of outside.entries()) for (const [i, o] of row.entries()) if (o !== 1) { bark[j * n + i] = 1; wall[j * n + i] = 1; }
-}
-
-/**
- * The integers from a to b, both included, for a no more than b: counted out before they are walked, so
- * the walk ends however its bounds are read.
- */
-const span = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, d) => a + d);
-
-/**
  * A scan's contact data from its trunk mesh.
  *
  * Args:
@@ -306,104 +199,122 @@ const span = (a: number, b: number): number[] => Array.from({ length: b - a + 1 
  */
 export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
   const p = mesh.positions, ix = mesh.indices, nTri = ix.length / 3;
-  const position = (k: number): number => held(p[k], k, p.length), corner = (k: number): number => held(ix[k], k, ix.length);
-  // each triangle's three corners, x y z each, in the order its indices name them
-  const tris = Float32Array.from({ length: ix.length * 3 }, (_, q) => position(corner(Math.floor(q / 3)) * 3 + (q % 3)));
-  const tri = (k: number): number => held(tris[k], k, tris.length);
+  const pView = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  const iView = new DataView(ix.buffer, ix.byteOffset, ix.byteLength);
+  const tris = new Float32Array(nTri * 9);
   const normals = new Float32Array(nTri * 3);
-  const lo: [number, number, number] = [Infinity, Infinity, Infinity], hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  let lo0 = Infinity, lo1 = Infinity, lo2 = Infinity;
+  let hi0 = -Infinity, hi1 = -Infinity, hi2 = -Infinity;
   let lx0 = Infinity, lx1 = -Infinity, lz0 = Infinity, lz1 = -Infinity;
   const low: number[] = [];
   for (let t = 0; t < nTri; t++) {
-    let minY = Infinity;
-    for (let c = 0; c < 3; c++) {
-      const v = corner(t * 3 + c);
-      for (let a = 0; a < 3; a++) { const x = position(v * 3 + a); lo[a] = Math.min(held(lo[a], a, lo.length), x); hi[a] = Math.max(held(hi[a], a, hi.length), x); }
-      minY = Math.min(minY, position(v * 3 + 1));
-    }
-    const ax = tri(t * 9), ay = tri(t * 9 + 1), az = tri(t * 9 + 2);
-    const ux = tri(t * 9 + 3) - ax, uy = tri(t * 9 + 4) - ay, uz = tri(t * 9 + 5) - az;
-    const wx = tri(t * 9 + 6) - ax, wy = tri(t * 9 + 7) - ay, wz = tri(t * 9 + 8) - az;
+    const ti = t * 3, tb = t * 9;
+    const va = iView.getUint32(ti << 2, LITTLE_ENDIAN) * 3;
+    const vb = iView.getUint32((ti + 1) << 2, LITTLE_ENDIAN) * 3;
+    const vc = iView.getUint32((ti + 2) << 2, LITTLE_ENDIAN) * 3;
+    const ax = pView.getFloat32(va << 2, LITTLE_ENDIAN), ay = pView.getFloat32((va + 1) << 2, LITTLE_ENDIAN), az = pView.getFloat32((va + 2) << 2, LITTLE_ENDIAN);
+    const bx = pView.getFloat32(vb << 2, LITTLE_ENDIAN), by = pView.getFloat32((vb + 1) << 2, LITTLE_ENDIAN), bz = pView.getFloat32((vb + 2) << 2, LITTLE_ENDIAN);
+    const cx = pView.getFloat32(vc << 2, LITTLE_ENDIAN), cy = pView.getFloat32((vc + 1) << 2, LITTLE_ENDIAN), cz = pView.getFloat32((vc + 2) << 2, LITTLE_ENDIAN);
+    tris[tb] = ax; tris[tb + 1] = ay; tris[tb + 2] = az;
+    tris[tb + 3] = bx; tris[tb + 4] = by; tris[tb + 5] = bz;
+    tris[tb + 6] = cx; tris[tb + 7] = cy; tris[tb + 8] = cz;
+    const minX = ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx);
+    const maxX = ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx);
+    const minY = ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy);
+    const maxY = ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy);
+    const minZ = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);
+    const maxZ = az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz);
+    if (minX < lo0) lo0 = minX; if (maxX > hi0) hi0 = maxX;
+    if (minY < lo1) lo1 = minY; if (maxY > hi1) hi1 = maxY;
+    if (minZ < lo2) lo2 = minZ; if (maxZ > hi2) hi2 = maxZ;
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const wx = cx - ax, wy = cy - ay, wz = cz - az;
     const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, len = Math.hypot(nx, ny, nz);
-    if (len > 0) { normals[t * 3] = nx / len; normals[t * 3 + 1] = ny / len; normals[t * 3 + 2] = nz / len; }
+    if (len > 0) { normals[ti] = nx / len; normals[ti + 1] = ny / len; normals[ti + 2] = nz / len; }
     if (minY < CONTACT_CAP) {
       low.push(t);
-      const xs = [tri(t * 9), tri(t * 9 + 3), tri(t * 9 + 6)], zs = [tri(t * 9 + 2), tri(t * 9 + 5), tri(t * 9 + 8)];
-      lx0 = Math.min(lx0, ...xs); lx1 = Math.max(lx1, ...xs); lz0 = Math.min(lz0, ...zs); lz1 = Math.max(lz1, ...zs);
+      if (minX < lx0) lx0 = minX; if (maxX > lx1) lx1 = maxX;
+      if (minZ < lz0) lz0 = minZ; if (maxZ > lz1) lz1 = maxZ;
     }
   }
+  const lo: [number, number, number] = [lo0, lo1, lo2], hi: [number, number, number] = [hi0, hi1, hi2];
   // the contact grid: a square round the low bark and its margin
   const ox = Math.min(lx0, lz0) - GRID_MARGIN, oz = ox, n = Math.ceil((Math.max(lx1, lz1) + GRID_MARGIN - ox) / GRID_RES);
   const lowTris = new Float32Array(low.length * 9);
-  low.forEach((t, q) => { lowTris.set(tris.subarray(t * 9, t * 9 + 9), q * 9); });
-  // what a foot stands on: the highest bark over each cell centre, above the soil. Upright bark covers no
-  // centre in plan, so the highest point of every edge through each cell is found too: on bark a foot
-  // can stand on, an edge stands at most ROOT_SLOPE_MAX times half the cell's diagonal above the centre,
-  // and bark rising more than that inside a cell is a wall there. Without it the trunk's wall ring has
-  // gaps a foot could walk into the hollow by.
+  for (let q = 0; q < low.length; q++) {
+    const t = held(low[q], q, low.length) * 9;
+    lowTris.set(tris.subarray(t, t + 9), q * 9);
+  }
   const centre = rasterTop(lowTris, ox, oz, n, GRID_RES), edges = new Float32Array(n * n).fill(NONE);
   raiseEdges(lowTris, ox, oz, n, GRID_RES, edges);
-  const wall = new Uint8Array(n * n), bark = new Uint8Array(n * n);
-  // the rises past which bark is a wall, as float32s like the grids' heights so a rise can be exactly
-  // one: ROOT_SLOPE_MAX over a cell to its neighbour, and over half a cell's diagonal inside it
+  const size = n * n;
+  const wall = new Uint8Array(size), bark = new Uint8Array(size);
   const steep = Math.fround(ROOT_SLOPE_MAX * GRID_RES), upright = Math.fround(ROOT_SLOPE_MAX * GRID_RES * Math.SQRT1_2);
-  // each cell's height above the foot's soil, for judging walls: bark under that level is judged as
-  // level with it, since the soil round a trunk lies within a fraction of a unit of the foot's
-  // (tree-layout.ts's BURIED) and no wall stands under the soil. The margin keeps all bark GRID_MARGIN
-  // from the grid's edge, so every bark cell's four neighbours are in its row and the rows beside it
-  const soil = new Float32Array(n * n);
-  for (const [k, c] of centre.entries()) soil[k] = Math.max(0, c);
+  const soil = new Float32Array(size);
+  const cView = new DataView(centre.buffer), eView = new DataView(edges.buffer), sView = new DataView(soil.buffer);
+  for (let k = 0; k < size; k++) {
+    const c = cView.getFloat32(k << 2, LITTLE_ENDIAN);
+    soil[k] = c > 0 ? c : 0;
+  }
   let footprint = 0;
-  const soilAt = (c: number): number => held(soil[c], c, soil.length);
-  for (const [k, h] of soil.entries()) {
-    const e = held(edges[k], k, edges.length);
+  for (let k = 0; k < size; k++) {
+    const h = sView.getFloat32(k << 2, LITTLE_ENDIAN), e = eView.getFloat32(k << 2, LITTLE_ENDIAN);
     if (h <= 0 && e <= 0) continue;
     bark[k] = 1;
-    // the slope is the steepest rise to a neighbour along x and along z, together
-    const sx = Math.max(Math.abs(h - soilAt(k - 1)), Math.abs(h - soilAt(k + 1)));
-    const sz = Math.max(Math.abs(h - soilAt(k - n)), Math.abs(h - soilAt(k + n)));
-    wall[k] = Number(Math.max(h, e) > CONTACT_CAP || Math.hypot(sx, sz) > steep || e - h > upright);
-    footprint = Math.max(footprint, Math.hypot(ox + ((k % n) + 0.5) * GRID_RES, oz + (Math.floor(k / n) + 0.5) * GRID_RES));
+    const sx = Math.max(Math.abs(h - sView.getFloat32((k - 1) << 2, LITTLE_ENDIAN)), Math.abs(h - sView.getFloat32((k + 1) << 2, LITTLE_ENDIAN)));
+    const sz = Math.max(Math.abs(h - sView.getFloat32((k - n) << 2, LITTLE_ENDIAN)), Math.abs(h - sView.getFloat32((k + n) << 2, LITTLE_ENDIAN)));
+    wall[k] = (h > CONTACT_CAP || e > CONTACT_CAP || Math.hypot(sx, sz) > steep || e - h > upright) ? 1 : 0;
+    const i = k % n, j = (k - i) / n;
+    const d = Math.hypot(ox + (i + 0.5) * GRID_RES, oz + (j + 0.5) * GRID_RES);
+    if (d > footprint) footprint = d;
   }
   enclose(bark, wall, n);
   // the cubes' triangles by key, and each column's middle and triangles by columnKey
   const hash = new Map<number, number[]>(), columns = new Map<number, { readonly u: number; readonly v: number; readonly tris: number[] }>();
-  // the corners are float32s: the float32 at or past HASH_REACH is the first refused, and the one
-  // before it the last taken
-  if ([...lo, ...hi].some(q => Math.abs(q) >= Math.fround(HASH_REACH))) throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
+  const reachLim = Math.fround(HASH_REACH);
+  if (Math.abs(lo0) >= reachLim || Math.abs(lo1) >= reachLim || Math.abs(lo2) >= reachLim
+    || Math.abs(hi0) >= reachLim || Math.abs(hi1) >= reachLim || Math.abs(hi2) >= reachLim) {
+    throw new RangeError(`TREE_SCAN_TOO_LARGE: ${id} reaches past ${HASH_REACH} m of its foot`);
+  }
+  const tView = new DataView(tris.buffer);
+  const invCell = 1 / HASH_CELL;
   for (let t = 0; t < nTri; t++) {
-    const cell = (a: number, f: (q: number, r: number, s: number) => number): number =>
-      Math.floor(f(tri(t * 9 + a), tri(t * 9 + 3 + a), tri(t * 9 + 6 + a)) / HASH_CELL);
-    for (const i of span(cell(0, Math.min), cell(0, Math.max))) for (const k of span(cell(2, Math.min), cell(2, Math.max))) {
-      const column = columns.get(columnKey(i, k));
-      if (column) column.tris.push(t); else columns.set(columnKey(i, k), { u: Math.fround((i + 0.5) * HASH_CELL), v: Math.fround((k + 0.5) * HASH_CELL), tris: [t] });
-      for (const j of span(cell(1, Math.min), cell(1, Math.max))) {
-        const list = hash.get(hashKey(i, j, k));
-        if (list) list.push(t); else hash.set(hashKey(i, j, k), [t]);
+    const tb = t * 9;
+    const ax = tView.getFloat32(tb << 2, LITTLE_ENDIAN), ay = tView.getFloat32((tb + 1) << 2, LITTLE_ENDIAN), az = tView.getFloat32((tb + 2) << 2, LITTLE_ENDIAN);
+    const bx = tView.getFloat32((tb + 3) << 2, LITTLE_ENDIAN), by = tView.getFloat32((tb + 4) << 2, LITTLE_ENDIAN), bz = tView.getFloat32((tb + 5) << 2, LITTLE_ENDIAN);
+    const cx = tView.getFloat32((tb + 6) << 2, LITTLE_ENDIAN), cy = tView.getFloat32((tb + 7) << 2, LITTLE_ENDIAN), cz = tView.getFloat32((tb + 8) << 2, LITTLE_ENDIAN);
+    const i0 = Math.floor(Math.min(ax, bx, cx) * invCell), i1 = Math.floor(Math.max(ax, bx, cx) * invCell);
+    const j0 = Math.floor(Math.min(ay, by, cy) * invCell), j1 = Math.floor(Math.max(ay, by, cy) * invCell);
+    const k0 = Math.floor(Math.min(az, bz, cz) * invCell), k1 = Math.floor(Math.max(az, bz, cz) * invCell);
+    for (let i = i0; i <= i1; i++) {
+      for (let k = k0; k <= k1; k++) {
+        const cKey = columnKey(i, k);
+        const column = columns.get(cKey);
+        if (column) column.tris.push(t); else columns.set(cKey, { u: Math.fround((i + 0.5) * HASH_CELL), v: Math.fround((k + 0.5) * HASH_CELL), tris: [t] });
+        for (let j = j0; j <= j1; j++) {
+          const hKey = hashKey(i, j, k);
+          const list = hash.get(hKey);
+          if (list) list.push(t); else hash.set(hKey, [t]);
+        }
       }
     }
   }
-  // the floor is the walkable bark's top at its own height, below the foot's soil too: the tree stands
-  // where the soil may lie lower than at its foot, and the bark runs on down into it, so a foot steps
-  // from the soil onto the bark where the two meet. A wall is no floor, and neither is bare soil: the
-  // soil beside a trunk is sampled from the soil, never raised to the wall's top. A triangle meets a
-  // cell in plan only by covering its centre, by an edge through it, or by lying wholly inside it, edges
-  // and all; and what those cells ring round is a trunk's open base seen from above, the wood over it.
-  // The cells its edges pass through (grid.ts's raiseEdges, both cells beside a corner it crosses
-  // included) ring round every cell whose centre it covers with no gap between edge neighbours, and the
-  // margin keeps them off the grid's edge, so enclose takes those cells in and the edges alone are read
-  const free = new Uint8Array(n * n), floor = new Float32Array(n * n), woodCells = new Uint8Array(n * n);
-  for (const [k, w] of wall.entries()) {
-    const open = w === 0;
-    free[k] = Number(open);
-    floor[k] = open ? held(centre[k], k, centre.length) : NONE;
-    woodCells[k] = Number(held(edges[k], k, edges.length) > NONE);
+  const free = new Uint8Array(size), floor = new Float32Array(size), woodCells = new Uint8Array(size);
+  const wView = new DataView(wall.buffer);
+  for (let k = 0; k < size; k++) {
+    const open = wView.getUint8(k) === 0;
+    free[k] = open ? 1 : 0;
+    floor[k] = open ? cView.getFloat32(k << 2, LITTLE_ENDIAN) : NONE;
+    woodCells[k] = eView.getFloat32(k << 2, LITTLE_ENDIAN) > NONE ? 1 : 0;
   }
   const corners = [[ox, oz], [ox + n * GRID_RES, oz], [ox, oz + n * GRID_RES], [ox + n * GRID_RES, oz + n * GRID_RES]] as const;
   enclose(woodCells, woodCells, n);
+  const colArr = new Float32Array(columns.size * 2);
+  let colPos = 0;
+  for (const col of columns.values()) { colArr[colPos++] = col.u; colArr[colPos++] = col.v; }
   return { id, mesh, normals, ox, oz, n, floor, wallMarks: columnMarks(wall, n), barkMarks: columnMarks(bark, n), freeMarks: columnMarks(free, n), woodCells, footprint,
     ground: Math.max(...corners.map(([cx, cz]) => Math.hypot(cx, cz))), lo, hi,
-    hash: intTable(hash), corners: tris, spheres: boundingSpheres(tris), columns: Float32Array.from([...columns.values()].flatMap(c => [c.u, c.v])),
+    hash: intTable(hash), corners: tris, spheres: boundingSpheres(tris), columns: colArr,
     ...columnCrossings(tris, columns) };
 }
 
@@ -417,11 +328,20 @@ export function buildScan(id: string, mesh: TrunkMesh): ScanModel {
  *   Float64Array: centre x, y, z and radius, 4 a triangle.
  */
 export function boundingSpheres(tris: Float32Array): Float64Array {
-  const out = new Float64Array((tris.length / 9) * 4), corner = (k: number): number => held(tris[k], k, tris.length);
-  for (let t = 0; t < tris.length / 9; t++) {
-    const b = t * 9, c = [0, 1, 2].map(a => (corner(b + a) + corner(b + 3 + a) + corner(b + 6 + a)) / 3);
-    const r = Math.max(...[0, 3, 6].map(q => Math.hypot(...c.map((m, a) => corner(b + q + a) - m))));
-    out.set([...c, r], t * 4);
+  const nTri = tris.length / 9;
+  const out = new Float64Array(nTri * 4);
+  const tView = new DataView(tris.buffer, tris.byteOffset, tris.byteLength);
+  for (let t = 0; t < nTri; t++) {
+    const b = t * 9, o = t * 4;
+    const ax = tView.getFloat32(b << 2, LITTLE_ENDIAN), ay = tView.getFloat32((b + 1) << 2, LITTLE_ENDIAN), az = tView.getFloat32((b + 2) << 2, LITTLE_ENDIAN);
+    const bx = tView.getFloat32((b + 3) << 2, LITTLE_ENDIAN), by = tView.getFloat32((b + 4) << 2, LITTLE_ENDIAN), bz = tView.getFloat32((b + 5) << 2, LITTLE_ENDIAN);
+    const cx = tView.getFloat32((b + 6) << 2, LITTLE_ENDIAN), cy = tView.getFloat32((b + 7) << 2, LITTLE_ENDIAN), cz = tView.getFloat32((b + 8) << 2, LITTLE_ENDIAN);
+    const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
+    const ra = Math.hypot(ax - mx, ay - my, az - mz);
+    const rb = Math.hypot(bx - mx, by - my, bz - mz);
+    const rc = Math.hypot(cx - mx, cy - my, cz - mz);
+    out[o] = mx; out[o + 1] = my; out[o + 2] = mz;
+    out[o + 3] = ra > rb ? (ra > rc ? ra : rc) : (rb > rc ? rb : rc);
   }
   return out;
 }

@@ -5,8 +5,10 @@
  * bark search makes some 27 look-ups for every point a leg is posed through, hundreds of times a frame.
  * The slots are at least twice the keys, so an absent key's probe meets an empty slot within a few.
  */
-import { held } from "./util.js";
+import { held } from "./held.js";
 import { avalanche32 } from "./world/hash.js";
+
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 /** The largest key a table holds: keys are int32s, an empty slot -1. */
 export const TABLE_KEY_MAX = 2 ** 31 - 1;
@@ -37,13 +39,20 @@ export function intTable(lists: ReadonlyMap<number, readonly number[]>): IntTabl
   let size = 1;
   while (size < 2 * lists.size) size *= 2;
   const mask = size - 1, keys = new Int32Array(size).fill(-1), start = new Uint32Array(size), end = new Uint32Array(size);
-  const items = Uint32Array.from([...lists.values()].flat());
+  let total = 0;
+  for (const list of lists.values()) total += list.length;
+  const items = new Uint32Array(total);
+  const kView = new DataView(keys.buffer);
   let next = 0;
   for (const [key, list] of lists) {
     if (!Number.isInteger(key) || key < 0 || key > TABLE_KEY_MAX) throw new RangeError(`TABLE_KEY_RANGE: key ${key} is not an integer in [0, ${TABLE_KEY_MAX}]`);
     let s = avalanche32(key) & mask;
-    while (held(keys[s], s, keys.length) !== -1) s = (s + 1) & mask;
-    keys[s] = key; start[s] = next; next += list.length; end[s] = next;
+    while (kView.getInt32(s << 2, LITTLE_ENDIAN) !== -1) s = (s + 1) & mask;
+    keys[s] = key;
+    start[s] = next;
+    items.set(list, next);
+    next += list.length;
+    end[s] = next;
   }
   return { mask, keys, start, end, items };
 }
