@@ -1,8 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-  CYCLE_SECONDS,
-  DUSK_BLOOM,
-  DUSK_SKY,
   NIGHT_BLOOM,
   NIGHT_SKY,
   newSkyState,
@@ -10,24 +7,24 @@ import {
   sampleSky,
 } from "../src/sky-cycle.js";
 
-describe("dusk-to-night cycle", () => {
-  test("nightFactor cycles smoothly from dusk (0) to peak starlit night (1) and back to dusk", () => {
-    expect(nightFactor(0)).toBeCloseTo(0, 9);
-    expect(nightFactor(CYCLE_SECONDS / 4)).toBeCloseTo(0.5, 9);
-    expect(nightFactor(CYCLE_SECONDS / 2)).toBeCloseTo(1, 9);
-    expect(nightFactor(CYCLE_SECONDS)).toBeCloseTo(0, 9);
+describe("permanent starlit moonlit night", () => {
+  test("nightFactor is permanently 1 across all times", () => {
+    expect(nightFactor()).toBe(1);
+    expect(nightFactor(0)).toBe(1);
+    expect(nightFactor(45)).toBe(1);
+    expect(nightFactor(180)).toBe(1);
   });
 
-  test("sampleSky mutates its buffer in place across dusk and starlit night lighting", () => {
+  test("sampleSky mutates its buffer in place with starlit moonlit night lighting at every time", () => {
     const state = newSkyState();
-    expect(state.night).toBe(0);
-    expect(state.keyIntensity).toBeCloseTo(DUSK_SKY.keyIntensity, 9);
-    expect(state.hemiIntensity).toBeCloseTo(DUSK_SKY.hemiIntensity, 9);
-    expect(state.bloomStrength).toBeCloseTo(DUSK_BLOOM, 9);
+    expect(state.night).toBe(1);
+    expect(state.keyIntensity).toBeCloseTo(NIGHT_SKY.keyIntensity, 9);
+    expect(state.hemiIntensity).toBeCloseTo(NIGHT_SKY.hemiIntensity, 9);
+    expect(state.bloomStrength).toBeCloseTo(NIGHT_BLOOM, 9);
 
-    const same = sampleSky(CYCLE_SECONDS / 2, state);
+    const same = sampleSky(90, state);
     expect(same).toBe(state);
-    expect(state.night).toBeCloseTo(1, 9);
+    expect(state.night).toBe(1);
     expect(state.keyIntensity).toBeCloseTo(NIGHT_SKY.keyIntensity, 9);
     expect(state.hemiIntensity).toBeCloseTo(NIGHT_SKY.hemiIntensity, 9);
     expect(state.bloomStrength).toBeCloseTo(NIGHT_BLOOM, 9);
