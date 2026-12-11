@@ -196,7 +196,7 @@ describe("the frame loop", () => {
     routed.stop();
   });
 
-  test("?telemetry HUD, window.__centipedeTelemetry, Stuck? reset button, error/fault capture, and ?telemetryEndpoint beacon", async () => {
+  test("?telemetry HUD, window.__centipedeTelemetry, Home reset button, error/fault capture, and ?telemetryEndpoint beacon", async () => {
     history.replaceState(null, "", "?telemetryEndpoint=not-a-url");
     expect(() => start(window, document)).toThrow(/^TELEMETRY_ENDPOINT_INVALID:/);
     expect(canvases()).toBe(0);
@@ -217,7 +217,7 @@ describe("the frame loop", () => {
       if (handle === undefined) throw new Error("NO_TELEMETRY_HANDLE");
       expect(handle.report().reason).toBe(TelemetryReason.Manual);
 
-      // Move off spawn, save a pose, read driven telemetry snapshot, then trigger page fault and Stuck? reset
+      // Move off spawn, save a pose, read driven telemetry snapshot, then trigger page fault and Home reset
       loop.game.carry(18, -14);
       loop.game.tick(1 / 60);
       loop.game.bug.steer.drive = { x: 0.2, y: -0.9, mag: 0.92, up: { x: 0, y: 1, z: 0 }, ahead: { x: 0, y: 0, z: 1 } };
@@ -226,7 +226,10 @@ describe("the frame loop", () => {
       loop.game.showFault("SYNTHETIC_FAULT");
       expect(loop.telemetry.summary().errors).toBe(1);
 
-      find(document, "#stuck", HTMLButtonElement).click();
+      const home = find(document, "#stuck", HTMLButtonElement);
+      expect(home.textContent).toBe("Home");
+      expect(home.getAttribute("aria-label")).toBe("Home: reset to spawn");
+      home.click();
       expect(loop.game.bug.trail.head.x).toBeCloseTo(ORIGIN_START.x, 3);
       expect(loop.game.bug.trail.head.z).toBeCloseTo(ORIGIN_START.z, 3);
       expect(new BrowserPoseStore(localStorage).load()).toBeNull();
@@ -243,7 +246,7 @@ describe("the frame loop", () => {
     expect(window.__centipedeTelemetry).toBeUndefined();
   });
 
-  test("catches throws from Game.tick and Game.render through showFault and telemetry, stays paused without silent retry, and revives on Stuck?", async () => {
+  test("catches throws from Game.tick and Game.render through showFault and telemetry, stays paused without silent retry, and revives on Home", async () => {
     history.replaceState(null, "", "?telemetry");
     const loop = start(window, document);
     try {
@@ -267,7 +270,7 @@ describe("the frame loop", () => {
       await frames(3);
       expect(loop.frames()).toBe(frozenAfterTick);
 
-      // Clicking Stuck? clears the fault, resets to spawn, and resumes drawing frames
+      // Clicking Home clears the fault, resets to spawn, and resumes drawing frames
       stuck.click();
       expect(loop.game.fault).toBeNull();
       expect(hint.style.opacity).toBe("0");
@@ -290,7 +293,7 @@ describe("the frame loop", () => {
       await frames(3);
       expect(loop.frames()).toBe(frozenAfterRender);
 
-      // Removing the faulting mesh and clicking Stuck? revives rendering cleanly
+      // Removing the faulting mesh and clicking Home revives rendering cleanly
       loop.game.scene.remove(faultMesh);
       faultMesh.geometry.dispose();
       faultMesh.material.dispose();
