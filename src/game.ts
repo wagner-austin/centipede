@@ -18,7 +18,9 @@ import { HapticPatternName } from "./services/HapticPatterns.js";
 import { find } from "./dom.js";
 import { ANTENNA_REACH, FEELER_RATE, Feelers } from "./feeler-motion.js";
 import { Flock } from "./flock.js";
+import { FootprintTrail } from "./footprints.js";
 import { FramePipeline } from "./frame-pipeline.js";
+import { MossGuide } from "./moss-guide.js";
 import { renderRatio } from "./render-budget.js";
 import { buildModel } from "./model.js";
 import { BODY_BACK, ORIGIN_START, type StartPose } from "./start.js";
@@ -65,6 +67,8 @@ export class Game {
   readonly world: World;
   readonly bug: Centipede;
   readonly flock: Flock;
+  readonly footprints: FootprintTrail;
+  readonly mossGuide: MossGuide;
   readonly collection: CollectionUI;
   readonly cam: OrbitCam;
   readonly held = new HeldKeys();
@@ -134,6 +138,9 @@ export class Game {
     this.world.chunks.fill(midX, midZ);
     this.world.trees.fill(midX, midZ);
     this.bug = new Centipede(buildModel(this.scene), this.world.ground, this.world.rocks, start, new Feelers(FEELER_RATE, ANTENNA_REACH));
+    this.footprints = new FootprintTrail(this.scene);
+    this.mossGuide = new MossGuide(this.scene);
+    this.bug.gait.onStep = (pos, normal, fwd): void => { this.footprints.stamp(pos, normal, fwd, this.t); };
     this.collection = new CollectionUI(find(doc, "#collection", HTMLElement), find(doc, "#toast", HTMLElement), deps.haptics);
     this.flock = new Flock(this.scene, this.bug, this.world, deps.store, (sp, n, isNew) => {
       this.hideHint();
@@ -193,6 +200,8 @@ export class Game {
     this.events.abort();
     for (const dispose of this.inputDisposers.splice(0)) dispose();
     this.cam.dispose();
+    this.footprints.dispose();
+    this.mossGuide.dispose();
     this.pipeline.dispose();
     this.world.disposeBark();
     this.renderer.dispose();
@@ -234,6 +243,8 @@ export class Game {
     this.world.chunks.fill(midX, midZ);
     this.world.trees.fill(midX, midZ);
     this.bug.reset(target);
+    this.footprints.clear();
+    this.mossGuide.reset();
     this.lastSafePose = target;
     this.idle = 0;
     this.bug.centre(this.cam.target);
@@ -266,10 +277,12 @@ export class Game {
     steer.dash = dash;
   }
 
-  /** Carry the centipede, the butterflies and the camera by (dx, dz). */
+  /** Carry the centipede, the butterflies, trails and the camera by (dx, dz). */
   carry(dx: number, dz: number): void {
     this.bug.shift(dx, dz);
     this.flock.shift(dx, dz);
+    this.footprints.shift(dx, dz);
+    this.mossGuide.shift(dx, dz);
     this.cam.target.x += dx; this.cam.target.z += dz;
     this.lastSafePose = { x: this.lastSafePose.x + dx, z: this.lastSafePose.z + dz, heading: this.lastSafePose.heading };
   }
@@ -302,6 +315,8 @@ export class Game {
     this.bug.draw();
     this.lastTimings.bugMs = perf.now() - tBug0;
     this.flock.update(dt);
+    this.footprints.update(this.t);
+    this.mossGuide.update(this.bug.headPose, this.flock.wild, this.world.ground, dt, this.t);
     // keep the chunks and trees round the body's middle, and build one queued piece of each
     const c = this.bug.centre(this.centreV);
     const tChunk0 = perf.now();
@@ -327,7 +342,7 @@ export class Game {
     const sky = this.world.sky;
     this.world.sun.position.copy(target).add(sky.keyOffset);
     this.world.sun.target.position.copy(target);
-    this.bug.setGlow(sky.night);
+    this.bug.setGlow(sky.night, this.t);
     this.pipeline.setBloom(sky.bloomStrength);
     const grass = this.world.chunks.grass;
     grass.sway(this.t);

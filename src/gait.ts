@@ -118,6 +118,8 @@ export class Gait {
   private readonly reswings = new WeakMap<Swinging, number>();
   /** Per-leg deferred swing arc state for intermediate sub-steps whose visual foot pose is unseen (fff7b690). */
   private readonly deferred: DeferredArc[] = [];
+  /** Optional listener fired on every leg touchdown with the foot position, surface normal, and segment forward. */
+  onStep: ((pos: THREE.Vector3, normal: THREE.Vector3, forward: THREE.Vector3) => void) | null = null;
 
   /**
    * Every leg standing, wave-ordered, as for a body at rest: each foot where a step p cycles into its
@@ -511,6 +513,7 @@ export class Gait {
         d.sw = null;
         leg.foot.copy(_target);
         leg.step = { kind: "planted", cycle: Math.floor(sw.end + 1e-9) };
+        if (this.onStep !== null) this.onStep(leg.foot, footUp(leg.contact, this.body.stance(leg.i), _stand), this.body.seg(leg.i).fwd);
         return;
       }
       if (leg.p >= sw.end) {
