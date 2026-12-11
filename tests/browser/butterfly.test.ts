@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { ProbeKind } from "../../src/antenna-sensing.js";
 import { newBarkHit } from "../../src/bark-nearest.js";
 import {
   BODY_REACH, CATCH_ANTENNA, CATCH_BODY, CATCH_HEAD, COMPANION_SCALE, Flight, ROAM_SPEED, WARY, WILD_SCALE,
@@ -242,6 +243,16 @@ describe("larger glowing butterflies, wider forgiving capture, and multi-followe
       expect(b.scale).toBeLessThan(COMPANION_SCALE + 0.05);
       expect(b.scale).toBeGreaterThanOrEqual(COMPANION_SCALE);
     }
+
+    // A wild butterfly just ahead of the head (beyond catch reach, within antenna probe reach) is probed as ProbeKind.Butterfly.
+    const probeWild = held(g.flock.wild[0], 0, g.flock.wild.length);
+    const hp = g.bug.headPose;
+    probeWild.pos.set(hp.x + hp.fwd.x * 2.55, hp.y + 0.25, hp.z + hp.fwd.z * 2.55);
+    probeWild.home.copy(probeWild.pos);
+    probeWild.state = Flight.Roam;
+    probeWild.timer = 10;
+    g.tick(DT);
+    expect(g.bug.sensing.probeKinds).toContain(ProbeKind.Butterfly);
 
     // A released leaving butterfly carried past LET_GO * 0.6 is dropped from the flock
     const released = held(extras[0], 0, extras.length);
