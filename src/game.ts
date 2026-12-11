@@ -316,7 +316,7 @@ export class Game {
     this.lastTimings.bugMs = perf.now() - tBug0;
     this.flock.update(dt);
     this.footprints.update(this.t);
-    this.mossGuide.update(this.bug.headPose, this.flock.wild, this.world.ground, dt, this.t);
+    this.mossGuide.update(this.bug.headPose, this.flock.wild, this.world.ground, this.t);
     // keep the chunks and trees round the body's middle, and build one queued piece of each
     const c = this.bug.centre(this.centreV);
     const tChunk0 = perf.now();
