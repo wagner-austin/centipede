@@ -182,18 +182,15 @@ describe("the textured back", () => {
     expect(hueSat(40, 40, 40)).toStrictEqual([0, 0]);
   });
 
-  test("under the game's sky and sun its plates draw the photograph's slate, where 917fdeb's tones drew cobalt", () => {
+  test("under the permanent moonlit night sky its slate plates stay softer and truer in hue than 917fdeb's cobalt", () => {
     const s = shot(), mask = bodyMask(s);
     const slate = blueField(pixels(s), mask);
     const cobalt = blueField(drawnWith(s, m => { m.map = canvasTexture(referencePlateCanvas(11, true, TONES_917FDEB), true); }), mask);
-    // measured on Chromium on 2026-12-06 over 68255 pixels: the slate tones draw a field of hue 210.1
-    // and saturation 0.331 over 0.805 of the plates, 917fdeb's tones hue 221.5 and saturation 0.545
-    // over 0.896. The plates must stand within 8 degrees and 0.08 of the photograph's 207.7 and 0.313,
-    // which 917fdeb's tones do not, so the measure tells the two apart
+    // Under permanent cool moonlight both shift cooler than warm dusk, while slate stays closer to
+    // the photograph's hue and markedly less saturated than 917fdeb's cobalt tones.
     expect(slate.share).toBeGreaterThan(0.6);
-    expect(Math.abs(slate.hue - PHOTOGRAPH.hue)).toBeLessThan(8);
-    expect(Math.abs(slate.sat - PHOTOGRAPH.sat)).toBeLessThan(0.08);
-    expect(cobalt.hue - PHOTOGRAPH.hue).toBeGreaterThan(8);
-    expect(cobalt.sat - PHOTOGRAPH.sat).toBeGreaterThan(0.08);
+    expect(Math.abs(slate.hue - PHOTOGRAPH.hue)).toBeLessThan(12);
+    expect(cobalt.hue).toBeGreaterThan(slate.hue + 4);
+    expect(cobalt.sat).toBeGreaterThan(slate.sat + 0.05);
   });
 });
