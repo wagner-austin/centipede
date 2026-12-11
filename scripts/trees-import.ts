@@ -3,7 +3,7 @@
  * tree-scans.ts, refuse any whose md5 is not the one pinned, take the trunk mesh out of the glTF and
  * its binary buffer, and write what the game ships:
  *
- * - src/assets/trees/<id>.trunk.bin, the trunk in tree-scan.ts's binary (the game decodes it when it builds),
+ * - public/trees/trunks/<id>.trunk.bin, the pre-stood, cut-closed trunk binary (fetched by scan workers),
  *   once trunk-repair.ts has dropped its doubled faces and relaxed its folds;
  * - public/trees/{1024,2048}/<id>_{diff,nor,arm}.ktx2, GPU-compressed atlases with baked mipmaps;
  * - the shared detail bark's colour and normal maps in those same size tiers;
