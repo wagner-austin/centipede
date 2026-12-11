@@ -1,7 +1,20 @@
 /** Reuse complete Node measurements while browser tests still execute every assertion. */
 import { isAbsolute, relative } from "node:path";
-import { requireRecord } from "../src/validation/predicates.js";
-import { requireNumber } from "../src/validation/require.js";
+
+/** Narrow an unknown JSON value to a non-null, non-array record. */
+export function requireRecord(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${label} must be an object`);
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+function requireNumber(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${label} must be a finite number`);
+  }
+  return value;
+}
 
 /**
  * Source files whose fresh Node report already covers every statement, branch, function and line.
