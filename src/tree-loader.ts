@@ -26,7 +26,6 @@ export interface ScanWorkerClient {
 export interface LoadTreeScansOptions {
   readonly fetchBytes?: (url: string) => Promise<Uint8Array>;
   readonly makeWorker?: () => ScanWorkerClient;
-  readonly inline?: boolean;
 }
 
 function workerErrorText(data: unknown): string | null {
@@ -93,23 +92,20 @@ export async function loadTreeScans(assets: string, opts?: LoadTreeScansOptions)
   if (opts === undefined) {
     if (SCANS.length === TREE_SCAN_IDS.length) return SCANS;
     if (pendingDefault !== null) return pendingDefault;
-    pendingDefault = runLoad(assets, fetchTrunkBytes, defaultWorker, false).finally(() => { pendingDefault = null; });
+    pendingDefault = runLoad(assets, undefined, defaultWorker).finally(() => { pendingDefault = null; });
     return pendingDefault;
   }
-  const get = opts.fetchBytes ?? fetchTrunkBytes;
-  const make = opts.makeWorker ?? defaultWorker;
-  return runLoad(assets, get, make, opts.inline === true);
+  return runLoad(assets, opts.fetchBytes, opts.makeWorker ?? defaultWorker);
 }
 
 async function runLoad(
   assets: string,
-  get: (url: string) => Promise<Uint8Array>,
+  readBytes: ((url: string) => Promise<Uint8Array>) | undefined,
   makeWorker: () => ScanWorkerClient,
-  inline: boolean,
 ): Promise<readonly ScanModel[]> {
   const loaded = await Promise.all(TREE_SCAN_IDS.map(async (id): Promise<ScanModel> => {
     const url = resolveTrunkUrl(assets, id);
-    if (inline) return buildScanFromBytes(id, await get(url));
+    if (readBytes !== undefined) return buildScanFromBytes(id, await readBytes(url));
     return buildScanInWorker(id, url, makeWorker);
   }));
   const ordered = TREE_SCAN_IDS.map((_, k) => held(loaded[k], k, loaded.length));

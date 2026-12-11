@@ -18,11 +18,12 @@ export interface ScanWorkerScope {
   addEventListener(type: "message", listener: (ev: MessageEvent<unknown>) => void): void;
   removeEventListener(type: "message", listener: (ev: MessageEvent<unknown>) => void): void;
   postMessage(message: unknown, options?: { readonly transfer: Transferable[] }): void;
+  readonly fetch: (input: string) => Promise<Response>;
 }
 
-/** Fetch one trunk binary asset over HTTP, refusing any non-2xx response by name. */
-export async function fetchTrunkBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url);
+/** Fetch one trunk binary asset through the worker scope, refusing any non-2xx response by name. */
+export async function fetchTrunkBytes(url: string, scope: Pick<ScanWorkerScope, "fetch">): Promise<Uint8Array> {
+  const res = await scope.fetch(url);
   if (!res.ok) throw new Error(`TRUNK_FETCH: ${url} answered ${String(res.status)}`);
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -75,19 +76,20 @@ export function isScanModel(data: unknown): data is ScanModel {
  *
  * Args:
  *   scope (ScanWorkerScope): the worker's global scope (`self`).
- *   get ((url: string) => Promise<Uint8Array>): byte fetcher (defaults to fetchTrunkBytes).
+ *   get ((url: string) => Promise<Uint8Array>): optional byte reader (defaults to scope.fetch).
  *
  * Returns:
  *   () => void: detaches the registered message listener from `scope`.
  */
-export function attachScanWorker(scope: ScanWorkerScope, get: (url: string) => Promise<Uint8Array> = fetchTrunkBytes): () => void {
+export function attachScanWorker(scope: ScanWorkerScope, get?: (url: string) => Promise<Uint8Array>): () => void {
+  const read = get ?? ((url: string): Promise<Uint8Array> => fetchTrunkBytes(url, scope));
   const onMessage = (ev: MessageEvent<unknown>): void => {
     if (!isWorkerRequest(ev.data)) {
       scope.postMessage({ error: "SCAN_WORKER_REQUEST: expected { id: string, url: string }" });
       return;
     }
     const { id, url } = ev.data;
-    void get(url)
+    void read(url)
       .then(bytes => {
         const scan = buildScanFromBytes(id, bytes);
         scope.postMessage(scan, { transfer: transferablesOf(scan) });
