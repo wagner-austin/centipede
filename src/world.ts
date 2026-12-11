@@ -266,7 +266,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, cl
   const bark = barkSet(SCANS.map(s => s.id), assets, renderer, soilTex);
   const materials = new Map<string, THREE.MeshStandardMaterial>([
     ...bark.materials.entries(),
-    ...boulderMaterials(anisotropy, bumpTex).entries(),
+    ...boulderMaterials(anisotropy).entries(),
   ]);
   const trees = new TreeField(scene, layout, materials);
 

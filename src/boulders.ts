@@ -4,6 +4,7 @@
  * climbing, contact, steering, camera, prop-exclusion, and streaming pipeline as tree bark.
  */
 import * as THREE from "three";
+import { boulderShader } from "./boulder-shader.js";
 import { canvasTexture, paint } from "./canvas.js";
 import { ROUTES } from "./routes.js";
 import { BODY_BACK, BODY_FRONT, startGap, type StartPose } from "./start.js";
@@ -114,11 +115,7 @@ export function boulderMesh(spec: BoulderSpec): TrunkMesh {
   for (let v = 0; v < vertCount; v++) {
     const ry = held(rawY[v], v, rawY.length);
     const y = ry >= 0 ? (ry / maxAbove) * spec.height : ry * BOULDER_BURIAL;
-    const px = held(positions[v * 3], v * 3, positions.length);
-    const pz = held(positions[v * 3 + 2], v * 3 + 2, positions.length);
     positions[v * 3 + 1] = y;
-    uvs[v * 2] = (px + y * 0.5) * 7;
-    uvs[v * 2 + 1] = (pz + y * 0.5) * 7;
   }
 
   const indices = Uint32Array.from(indicesList);
@@ -148,9 +145,24 @@ export function boulderMesh(spec: BoulderSpec): TrunkMesh {
     const ny = held(normals[v * 3 + 1], v * 3 + 1, normals.length);
     const nz = held(normals[v * 3 + 2], v * 3 + 2, normals.length);
     const len = Math.hypot(nx, ny, nz);
-    normals[v * 3] = nx / len;
-    normals[v * 3 + 1] = ny / len;
-    normals[v * 3 + 2] = nz / len;
+    const unx = nx / len, uny = ny / len, unz = nz / len;
+    normals[v * 3] = unx;
+    normals[v * 3 + 1] = uny;
+    normals[v * 3 + 2] = unz;
+    const px = held(positions[v * 3], v * 3, positions.length);
+    const py = held(positions[v * 3 + 1], v * 3 + 1, positions.length);
+    const pz = held(positions[v * 3 + 2], v * 3 + 2, positions.length);
+    const ax = Math.abs(unx), ay = Math.abs(uny), az = Math.abs(unz);
+    if (ax >= ay && ax >= az) {
+      uvs[v * 2] = pz * 7;
+      uvs[v * 2 + 1] = py * 7;
+    } else if (ay >= az) {
+      uvs[v * 2] = px * 7;
+      uvs[v * 2 + 1] = pz * 7;
+    } else {
+      uvs[v * 2] = px * 7;
+      uvs[v * 2 + 1] = py * 7;
+    }
   }
   return { positions, normals, uvs, indices };
 }
@@ -293,27 +305,99 @@ function rockCanvas(spec: BoulderSpec): HTMLCanvasElement {
   return canvas;
 }
 
+/** Side length (power of 2) of the procedural seamless boulder relief normal map. */
+export const ROCK_NORMAL_SIZE = 256;
+/** Slope scale converting periodic granite height differences into tangent-space normals. */
+const ROCK_NORMAL_STRENGTH = 4.2;
+let cachedRockNormalBytes: Uint8Array<ArrayBuffer> | null = null;
+
+/** Periodic 2D value noise over an integer lattice of `period` cells, wrapping seamlessly at edges. */
+function periodicNoise2(x: number, y: number, period: number, seed: number): number {
+  const gx = Math.floor(x), gy = Math.floor(y);
+  const fx = x - gx, fy = y - gy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const x0 = ((gx % period) + period) % period, x1 = (x0 + 1) % period;
+  const y0 = ((gy % period) + period) % period, y1 = (y0 + 1) % period;
+  const lattice = (ix: number, iy: number): number =>
+    (fnv1a32(`${seed}:${ix}:${iy}`) >>> 0) / 0x100000000;
+  const a = lattice(x0, y0), b = lattice(x1, y0);
+  const c = lattice(x0, y1), d = lattice(x1, y1);
+  return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+
 /**
- * Create rocky PBR materials for every climbable boulder archetype, sharing the world's bump map.
+ * Bake a seamless RGBA tangent-space normal map for granite pitting and micro-fractures once.
+ *
+ * Returns:
+ *   Uint8Array: ROCK_NORMAL_SIZE x ROCK_NORMAL_SIZE x 4 linear normal bytes packed as (n + 1) / 2.
+ */
+export function rockNormalData(): Uint8Array<ArrayBuffer> {
+  if (cachedRockNormalBytes !== null) return cachedRockNormalBytes;
+  const n = ROCK_NORMAL_SIZE, mask = n - 1;
+  const heights = new Float32Array(n * n);
+  const octaves: readonly (readonly [number, number, number])[] = [
+    [8, 0.50, 9101], [16, 0.28, 9202], [32, 0.14, 9303], [64, 0.08, 9404],
+  ];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      let h = 0;
+      for (const [period, weight, seed] of octaves) {
+        h += periodicNoise2((x / n) * period, (y / n) * period, period, seed) * weight;
+      }
+      heights[y * n + x] = h;
+    }
+  }
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    const yPrev = ((y - 1) & mask) * n, yRow = y * n, yNext = ((y + 1) & mask) * n;
+    for (let x = 0; x < n; x++) {
+      const hL = held(heights[yRow + ((x - 1) & mask)], 0, heights.length);
+      const hR = held(heights[yRow + ((x + 1) & mask)], 0, heights.length);
+      const hD = held(heights[yPrev + x], 0, heights.length);
+      const hU = held(heights[yNext + x], 0, heights.length);
+      const dx = (hR - hL) * 0.5 * ROCK_NORMAL_STRENGTH;
+      const dy = (hU - hD) * 0.5 * ROCK_NORMAL_STRENGTH;
+      const len = Math.hypot(dx, dy, 1);
+      const out = (yRow + x) * 4;
+      data[out] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      data[out + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+      data[out + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
+      data[out + 3] = 255;
+    }
+  }
+  cachedRockNormalBytes = data;
+  return data;
+}
+
+/**
+ * Create triplanar granite PBR materials for every climbable boulder archetype (board task 8d4f518b).
  *
  * Args:
  *   anisotropy (number): max texture anisotropy supported by the renderer.
- *   bumpTex (THREE.Texture): shared rocky bump map from world.ts.
  *
  * Returns:
- *   ReadonlyMap<string, THREE.MeshStandardMaterial>: one material per boulder scan ID.
+ *   ReadonlyMap<string, THREE.MeshStandardMaterial>: one triplanar material per boulder scan ID.
  */
 export function boulderMaterials(
   anisotropy: number,
-  bumpTex: THREE.Texture,
 ): ReadonlyMap<string, THREE.MeshStandardMaterial> {
+  const normalTex = new THREE.DataTexture(rockNormalData(), ROCK_NORMAL_SIZE, ROCK_NORMAL_SIZE, THREE.RGBAFormat);
+  normalTex.wrapS = normalTex.wrapT = THREE.RepeatWrapping;
+  normalTex.generateMipmaps = true;
+  normalTex.minFilter = THREE.LinearMipmapLinearFilter;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.anisotropy = anisotropy;
+  normalTex.needsUpdate = true;
+
   const map = new Map<string, THREE.MeshStandardMaterial>();
   for (const spec of BOULDER_SPECS) {
     const tex = canvasTexture(rockCanvas(spec), true, anisotropy);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     const mat = new THREE.MeshStandardMaterial({
-      map: tex, bumpMap: bumpTex, bumpScale: 1.8, roughness: 0.92, metalness: 0.03, side: THREE.FrontSide,
+      roughness: 0.92, metalness: 0.03, side: THREE.FrontSide,
     });
+    mat.onBeforeCompile = (shader): void => { boulderShader(shader, { color: tex, normal: normalTex }); };
+    mat.customProgramCacheKey = (): string => "boulder-triplanar";
     map.set(spec.id, mat);
   }
   return map;
