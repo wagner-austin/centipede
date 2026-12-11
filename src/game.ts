@@ -178,7 +178,7 @@ export class Game {
     if (this.onFault !== null) this.onFault(message);
   }
 
-  /** Clear a displayed page fault and hide the fault banner (used when recovering via Stuck?). */
+  /** Clear a displayed page fault and hide the fault banner (used when recovering via Home). */
   clearFault(): void {
     this.faultText = null;
     this.hint.textContent = "";
@@ -226,7 +226,7 @@ export class Game {
     };
   }
 
-  /** Reset the centipede and camera cleanly back to spawn (used by the "Stuck?" recovery button). */
+  /** Reset the centipede and camera cleanly back to spawn (used by the "Home" recovery button). */
   resetToSpawn(target: StartPose = ORIGIN_START): void {
     this.world.ground.trees.assertStartClear(target, CLEARANCE);
     const midX = target.x - Math.sin(target.heading) * 4, midZ = target.z - Math.cos(target.heading) * 4;

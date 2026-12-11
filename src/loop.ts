@@ -1,6 +1,6 @@
 /**
  * The frame loop: one tick and one render per animation frame, with the step capped so a stalled tab
- * does not leap the centipede ahead, live spike/error/stuck telemetry with a "Stuck?" spawn-reset
+ * does not leap the centipede ahead, live spike/error/stuck telemetry with a "Home" spawn-reset
  * button, and optional measured frame rate and frame-time readouts on screen.
  */
 import * as THREE from "three";
@@ -39,7 +39,7 @@ export interface Loop {
 }
 
 /**
- * Start the game on a page: build it, fade the hint after a while, wire telemetry and the "Stuck?"
+ * Start the game on a page: build it, fade the hint after a while, wire telemetry and the "Home"
  * recovery button, and draw every frame.
  *
  * Args:

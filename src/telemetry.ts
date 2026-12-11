@@ -1,7 +1,7 @@
 /**
  * Live lightweight telemetry collector: records a zero-allocation ring buffer of recent frames,
  * detects frame-spike bursts, sustained stuck states, clipping bursts, WebGL context losses, and
- * runtime errors automatically, and builds reproducible diagnostic bundles for the "Stuck?" button,
+ * runtime errors automatically, and builds reproducible diagnostic bundles for the "Home" button,
  * localStorage persistence, `?telemetry` HUD inspection, and optional navigator.sendBeacon delivery.
  */
 import {
@@ -266,10 +266,10 @@ export class Telemetry {
     this.pushEvent(nowMs, TelemetryEventKind.WebglContextRestored, "webglcontextrestored", ZERO_TIMINGS, snap);
   }
 
-  /** Record an explicit operator/player "Stuck?" click and flush immediately before resetting to spawn. */
+  /** Record an explicit operator/player "Home" click and flush immediately before resetting to spawn. */
   reportStuck(nowMs: number, snap: TelemetrySnapshot): TelemetryReport {
     this.stuckAlerts++;
-    this.pushEvent(nowMs, TelemetryEventKind.StuckButton, "player clicked Stuck? reset", ZERO_TIMINGS, snap);
+    this.pushEvent(nowMs, TelemetryEventKind.StuckButton, "player clicked Home reset", ZERO_TIMINGS, snap);
     this.zeroPlantedStreak = 0;
     this.drivenAnchorMs = -1;
     return this.flush(TelemetryReason.StuckButton, nowMs, snap, true);
