@@ -80,6 +80,28 @@ describe("the player driving", () => {
     expect(g.camera.aspect).toBe(2);
     expect(g.renderer.domElement.width).toBe(800 * g.renderer.getPixelRatio());
   });
+
+  test("phone resolution bounds scene and bloom targets together through rotation and desktop resize", () => {
+    const originalRatio = window.devicePixelRatio;
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 3 });
+    try {
+      const g = makeGame();
+      g.resize(412, 860);
+      expect([g.renderer.domElement.width, g.renderer.domElement.height]).toEqual([515, 1075]);
+      expect([g.pipeline.composer.renderTarget1.width, g.pipeline.composer.renderTarget1.height]).toEqual([515, 1075]);
+      expect(g.pipeline.bloom.renderTargetBright.width).toBe(258);
+      expect(g.camera.aspect).toBeCloseTo(412 / 860);
+      g.resize(860, 412);
+      expect([g.renderer.domElement.width, g.renderer.domElement.height]).toEqual([1075, 515]);
+      expect(g.pipeline.composer.renderTarget2.width).toBe(1075);
+      g.resize(1024, 800);
+      expect([g.renderer.domElement.width, g.renderer.domElement.height]).toEqual([2048, 1600]);
+      expect(g.pipeline.composer.renderTarget1.width).toBe(2048);
+      expect(g.pipeline.composer.renderTarget1.samples).toBe(2);
+    } finally {
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: originalRatio });
+    }
+  });
 });
 
 describe("catching butterflies", () => {

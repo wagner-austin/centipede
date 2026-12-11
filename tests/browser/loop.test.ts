@@ -65,7 +65,7 @@ describe("the frame loop", () => {
   });
 
   test("with ?frames=<seconds>, measures frame times after the warm-up and shows the report, and takes it away when stopped", async () => {
-    history.replaceState(null, "", "?frames=0.5");
+    history.replaceState(null, "", "?frames=0.5&warmup=5&still&pixelRatio=1.25");
     const loop = start(window, document);
     expect(loop.fps).toBeNull();
     const out = loop.frameTimes;
@@ -73,9 +73,12 @@ describe("the frame loop", () => {
     expect(out.parentElement).toBe(document.body);
     expect([out.style.position, out.style.top]).toStrictEqual(["fixed", "60px"]);
     expect(out.textContent).toBe("measuring frame times");
-    // 5 s of warm-up, half a second measured, and a little to spare
+    loop.game.idle = 10;
     await wait(6500);
-    const shown = /^frames (\d+) median (\d+\.\d) ms p95 (\d+\.\d) ms calls (\d+)\/(\d+) triangles (\d+)\/(\d+)$/.exec(out.textContent);
+    expect(loop.game.bug.steer.auto).toBe(false);
+    expect(out.textContent).toContain("CPU renderMs");
+    expect(out.textContent).toContain(`ratio ${Math.min(window.devicePixelRatio, 1.25)} ready`);
+    const shown = /^frames (\d+) median (\d+\.\d) ms p95 (\d+\.\d) ms calls (\d+)\/(\d+) triangles (\d+)\/(\d+)/.exec(out.textContent);
     if (shown === null) throw new Error(`the readout says "${out.textContent}"`);
     const [, n, median, p95, calls] = shown.map(Number);
     // the frames of half a second, each no shorter than a few ms, the 95th no faster than the median, and the scene drawn
