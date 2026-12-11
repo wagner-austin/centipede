@@ -16,7 +16,7 @@
  * column of the 0.03 cells, and a point 0.34 off it had no point where the normal, read across 0.01,
  * passed through it at its nearest: the nearest lay up to 2e-3 aside, and some 5e-5 nearer.
  */
-import { NONE, blur, dilate, maxPyramid, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope } from "./grid.js";
+import { NONE, blur, dilate, maxPyramid, pyramidMax, rasterTop, sample, slopeLimit, spline, splineBends, type FieldSlope, type GridBounds } from "./grid.js";
 import type { HeightParts } from "./height-parts.js";
 import type * as THREE from "three";
 import { castGrid, newGridHit, type GridHit } from "./grid-cast.js";
@@ -61,6 +61,7 @@ export interface StoneShape {
   readonly nB: number;
   readonly top: Float32Array;
   readonly ramped: Float64Array;
+  readonly rowMax: Float64Array;
   readonly peak: number;
 }
 
@@ -99,9 +100,19 @@ export function stoneShape(tris: Float32Array, r: number): StoneShape {
   // ramped in doubles, so neighbours differ by at most BODY_SLOPE of their distance, as
   // BODY_FIELD_SLOPE takes them to, to within a double's rounding
   const ramped = slopeLimit(Float64Array.from(widened), nB, BODY_RES, BODY_SLOPE);
+  const rowMax = new Float64Array(nB);
+  for (let j = 0; j < nB; j++) {
+    let m = -Infinity;
+    const row = j * nB;
+    for (let i = 0; i < nB; i++) {
+      const v = held(ramped[row + i], row + i, ramped.length);
+      if (v > m) m = v;
+    }
+    rowMax[j] = m;
+  }
   let peak = NONE;
   for (const v of top) peak = Math.max(peak, v);
-  return { r, half, nT, nB, top, ramped, peak };
+  return { r, half, nT, nB, top, ramped, rowMax, peak };
 }
 
 /** A stone placed in the field. */
@@ -187,6 +198,10 @@ export class StoneField implements HeightParts<Stone> {
   /** One stone's spline reading, and the field's for body(). */
   private readonly stoneSlope: FieldSlope = { y: 0, sx: 0, sz: 0 };
   private readonly slope: FieldSlope = { y: 0, sx: 0, sz: 0 };
+  /** Reused bucket-deduplication set for multi-bucket segment queries. */
+  private readonly crossedSet = new Set<Stone>();
+  /** Highest peak among all stones currently in this field, for O(1) elevated-segment skips. */
+  private maxPeak = -Infinity;
 
   /** Every bucket the stone's body grid's square overlaps: the field it adds lies within that square (spline). */
   private bucketsOf(s: Stone): (readonly [number, number])[] {
@@ -242,6 +257,11 @@ export class StoneField implements HeightParts<Stone> {
   remove(s: Stone): void {
     this.unindex(s);
     this.stones.splice(this.stones.indexOf(s), 1);
+    if (s.peak >= this.maxPeak) {
+      let best = -Infinity;
+      for (const other of this.stones) if (other.peak > best) best = other.peak;
+      this.maxPeak = best;
+    }
   }
 
   /** Move every stone by (dx, dz): the world wrapped round under the centipede. */
@@ -278,18 +298,44 @@ export class StoneField implements HeightParts<Stone> {
     const box = x - half, boz = z - half;
     const top = shape.top.map(v => (v > NONE ? v + y : NONE));
     // how far the ramp, lifted, stands over the soil at each cell centre; nothing where it is under
-    const over = new Float64Array(nB * nB);
-    for (let j = 0; j < nB; j++) for (let i = 0; i < nB; i++) {
-      const k = j * nB + i;
-      over[k] = Math.max(0, held(shape.ramped[k], k, shape.ramped.length) + y + LIFT - terrainHeight(box + (i + 0.5) * BODY_RES, boz + (j + 0.5) * BODY_RES));
+    const over = new Float64Array(nB * nB), baseLift = y + LIFT, ramped = shape.ramped, rampedLen = ramped.length, rowMax = shape.rowMax;
+    let minI = nB, maxI = -1, minJ = nB, maxJ = -1;
+    for (let j = 0; j < nB; j++) {
+      const rowPeak = held(rowMax[j], j, nB) + baseLift;
+      if (rowPeak <= -0.255) continue;
+      const pz = boz + (j + 0.5) * BODY_RES, dz = Math.abs(pz - z), row = j * nB;
+      for (let i = 0; i < nB; i++) {
+        const k = row + i, topVal = held(ramped[k], k, rampedLen) + baseLift;
+        if (topVal <= -0.255) continue;
+        const px = box + (i + 0.5) * BODY_RES;
+        if (topVal <= soil - TERRAIN_SLOPE * (Math.abs(px - x) + dz)) continue;
+        const h = topVal - terrainHeight(px, pz);
+        if (h > 0) {
+          over[k] = h;
+          if (i < minI) minI = i;
+          if (i > maxI) maxI = i;
+          if (j < minJ) minJ = j;
+          maxJ = j;
+        }
+      }
     }
-    const body = blur(blur(over, nB, BLUR_CELLS), nB, BLUR_CELLS);
-    const bodies = maxPyramid(body, nB);
-    const bends = splineBends(body, nB, BODY_RES), rises = maxPyramid(bends.rise, nB), falls = maxPyramid(bends.fall, nB);
+    const grow = (b: GridBounds, pad: number): GridBounds => (b.minI > b.maxI
+      ? b
+      : {
+          minI: Math.max(0, b.minI - pad), maxI: Math.min(nB - 1, b.maxI + pad),
+          minJ: Math.max(0, b.minJ - pad), maxJ: Math.min(nB - 1, b.maxJ + pad),
+        });
+    const b0: GridBounds = { minI, maxI, minJ, maxJ };
+    const b1 = grow(b0, BLUR_CELLS), b2 = grow(b1, BLUR_CELLS), b3 = grow(b2, 1);
+    const body = blur(blur(over, nB, BLUR_CELLS, b0), nB, BLUR_CELLS, b1);
+    const bodies = maxPyramid(body, nB, b2);
+    const bends = splineBends(body, nB, BODY_RES, b2), rises = maxPyramid(bends.rise, nB, b3), falls = maxPyramid(bends.fall, nB, b3);
     // the top grid holds single floats, each point rounded from its height on the base, so the
     // highest it holds is the shape's peak on the base rounded the same way (rounding keeps order)
-    const stone: Stone = { x, z, r, half, peak: Math.fround(shape.peak + y), top, tox, toz, nT, body, bodies, rises, falls, box, boz, nB };
+    const peak = Math.fround(shape.peak + y);
+    const stone: Stone = { x, z, r, half, peak, top, tox, toz, nT, body, bodies, rises, falls, box, boz, nB };
     this.stones.push(stone);
+    if (peak > this.maxPeak) this.maxPeak = peak;
     this.index(stone);
     return stone;
   }
@@ -339,6 +385,7 @@ export class StoneField implements HeightParts<Stone> {
   clears(p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
     if (!terrainClears(p, d, len, gap)) return false;
     const low = Math.min(p.y, p.y + d.y * len);
+    if (low >= this.maxPeak + gap) return true;
     for (const s of this.crossed(p.x, p.z, p.x + d.x * len, p.z + d.z * len, gap)) {
       if (low >= s.peak + gap) continue;
       if (!gridClearsTube({ heights: s.top, ox: s.tox, oz: s.toz, n: s.nT, res: TOP_RES }, p, d, len, gap)) return false;
@@ -346,11 +393,15 @@ export class StoneField implements HeightParts<Stone> {
     return true;
   }
 
-  /** Every stone listed in the buckets of an expanded segment box, once in field order. */
-  private crossed(x: number, z: number, ex: number, ez: number, margin: number): Set<Stone> {
-    const near = new Set<Stone>();
-    for (let i = Math.floor((Math.min(x, ex) - margin) / CELL); i <= Math.floor((Math.max(x, ex) + margin) / CELL); i++) {
-      for (let j = Math.floor((Math.min(z, ez) - margin) / CELL); j <= Math.floor((Math.max(z, ez) + margin) / CELL); j++) {
+  /** Every stone listed in the buckets of an expanded segment box, once in field order without allocating per query. */
+  private crossed(x: number, z: number, ex: number, ez: number, margin: number): Iterable<Stone> {
+    const i0 = Math.floor((Math.min(x, ex) - margin) / CELL), i1 = Math.floor((Math.max(x, ex) + margin) / CELL);
+    const j0 = Math.floor((Math.min(z, ez) - margin) / CELL), j1 = Math.floor((Math.max(z, ez) + margin) / CELL);
+    if (i0 === i1 && j0 === j1) return this.bucket(i0, j0);
+    const near = this.crossedSet;
+    near.clear();
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
         for (const s of this.bucket(i, j)) near.add(s);
       }
     }
@@ -468,7 +519,9 @@ export class StoneField implements HeightParts<Stone> {
   castTop(ray: THREE.Ray, far: number, hit: StoneHit): StoneHit {
     hit.t = Infinity;
     hit.stone = null;
-    const o = ray.origin, ex = o.x + ray.direction.x * far, ez = o.z + ray.direction.z * far;
+    const o = ray.origin, dy = ray.direction.y;
+    if ((dy < 0 ? o.y + dy * far : o.y) > this.maxPeak) return hit;
+    const ex = o.x + ray.direction.x * far, ez = o.z + ray.direction.z * far;
     // every stone listed in a bucket the ray's plan box covers, each once however many it spans
     for (const s of this.crossed(o.x, o.z, ex, ez, 0)) {
       castGrid({ heights: s.top, ox: s.tox, oz: s.toz, n: s.nT, res: TOP_RES }, ray, far, this.one);

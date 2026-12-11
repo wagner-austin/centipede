@@ -176,6 +176,11 @@ export class Gait {
    *   Error: SURFACE_CAST_INSIDE from the set-down (Body.drop).
    */
   neutralFoot(i: number, side: number, s: number, out: THREE.Vector3, spread = 1): THREE.Vector3 {
+    this.neutralFootHit(i, side, s, out, spread);
+    return out;
+  }
+
+  private neutralFootHit(i: number, side: number, s: number, out: THREE.Vector3, spread: number): CastHit | null {
     const pose = this.body.trail.pose(s, _pose), up = stanceUp(pose.ground, _spotUp);
     const ls = legScale(i);
     // the longer rear legs spend their extra length reaching back more than out
@@ -187,8 +192,7 @@ export class Gait {
     _sr.crossVectors(up, _sf);
     out.set(pose.x, pose.y, pose.z).addScaledVector(_sr, lat).addScaledVector(_sf, fwd);
     this.body.offRocks(out, pose);
-    this.setDown(i, out, up);
-    return out;
+    return this.setDown(i, out, up);
   }
 
   /**
@@ -311,9 +315,10 @@ export class Gait {
   private spotAt(leg: Leg, remaining: number, S: number, D: number, shift: number, out: THREE.Vector3, contact: Contact): boolean {
     const s = segS(leg.i) - S * remaining - S * D * (0.5 + REACH_BIAS) + shift * S;
     for (const spread of [1, 0.4, 0.15]) {
-      this.neutralFoot(leg.i, leg.side, s, out, spread);
+      const firstHit = this.neutralFootHit(leg.i, leg.side, s, out, spread);
+      const px = out.x, py = out.y, pz = out.z;
       this.pullIn(leg, out, LAND_REACH);
-      const hit = this.setDown(leg.i, out, _spotUp);
+      const hit = out.x === px && out.y === py && out.z === pz ? firstHit : this.setDown(leg.i, out, _spotUp);
       if (hit !== null) {
         holdContact(hit, contact);
         return true;
@@ -369,8 +374,9 @@ export class Gait {
     const stand = footUp(contact, up, _stand);
     if (this.reachFrom(leg, hip, stand, foot) > STRAIN_REACH) return false;
     const ls = legScale(leg.i), a = LEG.femur * ls, b = LEG.tibia * ls, folded = Math.abs(a - b);
-    const dist = poseLegJudged(this.body, leg.i, hip, foot, up, stand, _trial, _verdict);
-    if ((dist - folded) / (a + b - folded) < minFold) return false;
+    placeTarsus(leg.i, hip, foot, stand, _trial);
+    if ((_trial.ankle.distanceTo(hip) - folded) / (a + b - folded) < minFold) return false;
+    poseLegJudged(this.body, leg.i, hip, foot, up, stand, _trial, _verdict);
     return !_verdict.inside;
   }
 

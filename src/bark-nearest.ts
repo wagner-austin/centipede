@@ -46,6 +46,36 @@ const cell = (q: number): number => Math.floor(q / HASH_CELL);
 const MACRO_RATIO = Math.max(1, Math.round(WOOD_REACH / HASH_CELL));
 const macroCell = (c: number): number => Math.floor(c / MACRO_RATIO);
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/** Cached DataView handles over a ScanModel's typed arrays for zero-overhead scalar reads in jitless engines. */
+export interface ScanViews {
+  readonly spheres: DataView;
+  readonly corners: DataView;
+  readonly normals: DataView;
+  readonly start: DataView;
+  readonly end: DataView;
+  readonly items: DataView;
+}
+
+const _viewsCache = new WeakMap<ScanModel, ScanViews>();
+
+/** Return cached DataView handles for scan `m`'s geometry and hash tables. */
+export function scanViewsOf(m: ScanModel): ScanViews {
+  const cached = _viewsCache.get(m);
+  if (cached !== undefined) return cached;
+  const views: ScanViews = {
+    spheres: new DataView(m.spheres.buffer, m.spheres.byteOffset, m.spheres.byteLength),
+    corners: new DataView(m.corners.buffer, m.corners.byteOffset, m.corners.byteLength),
+    normals: new DataView(m.normals.buffer, m.normals.byteOffset, m.normals.byteLength),
+    start: new DataView(m.hash.start.buffer, m.hash.start.byteOffset, m.hash.start.byteLength),
+    end: new DataView(m.hash.end.buffer, m.hash.end.byteOffset, m.hash.end.byteLength),
+    items: new DataView(m.hash.items.buffer, m.hash.items.byteOffset, m.hash.items.byteLength),
+  };
+  _viewsCache.set(m, views);
+  return views;
+}
+
 /** Occupied WOOD_REACH macro-cubes per scan, so wide-reach queries skip empty air in O(1). */
 const _macroCache = new WeakMap<ScanModel, Set<number>>();
 function macroOf(m: ScanModel): Set<number> {
@@ -86,14 +116,60 @@ function resetSeen(tris: number): void {
   if (_seen.length < tris) _seen = new Uint8Array(tris);
 }
 
-/** closest's triangle, the point it is asked about, and its answer; a triangle's sphere and normal. */
-const _tri = new THREE.Triangle(), _from = new THREE.Vector3(), _q = new THREE.Vector3(), _sphere = new THREE.Vector4(), _face = new THREE.Vector3();
+/** closest's answer and reference point, in scan coordinates. */
+const _from = new THREE.Vector3(), _q = new THREE.Vector3();
 
 /** The point asked about, in the scan's plan. */
 const _uv = { u: NaN, v: NaN };
 
 /** A triangle's corners and its seam point, and its point nearest the point, units from the foot. */
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _seam = new THREE.Vector3(), _w = new THREE.Vector3();
+
+/**
+ * Closest point on triangle (a, b, c) to point p written to out (Ericson, Real-Time Collision
+ * Detection, 5.1.5): pure scalar equivalent of THREE.Triangle.closestPointToPoint, preserving exact
+ * vertex copies on corner regions.
+ */
+function closestPointOnTri(
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+  px: number, py: number, pz: number,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const acx = cx - ax, acy = cy - ay, acz = cz - az;
+  const apx = px - ax, apy = py - ay, apz = pz - az;
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) return out.set(ax, ay, az);
+  const bpx = px - bx, bpy = py - by, bpz = pz - bz;
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return out.set(bx, by, bz);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    return out.set(ax + abx * v, ay + aby * v, az + abz * v);
+  }
+  const cpx = px - cx, cpy = py - cy, cpz = pz - cz;
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return out.set(cx, cy, cz);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    return out.set(ax + acx * w, ay + acy * w, az + acz * w);
+  }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+    return out.set(bx + (cx - bx) * w, by + (cy - by) * w, bz + (cz - bz) * w);
+  }
+  const denom = 1 / (va + vb + vc);
+  const v = vb * denom, w = vc * denom;
+  return out.set(ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w);
+}
 
 /**
  * Where a triangle's point nearest the point lies under the field, the point of it nearest the point
@@ -113,17 +189,6 @@ function exposedOf<P>(s: TreeShape, m: ScanModel, t: number, x: number, y: numbe
   toScan(s, _seam.x, _seam.z, _uv);
   _q.set(_uv.u, _seam.y / s.k, _uv.v);
   return _q.distanceTo(_from);
-}
-
-/**
- * The point of triangle t of a scan nearest (px, py, pz), written to _q: three.js's own closest point
- * (Ericson, Real-Time Collision Detection, 5.1.5), which the renderer already carries.
- */
-function closest(m: ScanModel, t: number, px: number, py: number, pz: number): void {
-  _tri.a.fromArray(m.corners, t * 9);
-  _tri.b.fromArray(m.corners, t * 9 + 3);
-  _tri.c.fromArray(m.corners, t * 9 + 6);
-  _tri.closestPointToPoint(_from.set(px, py, pz), _q);
 }
 
 /**
@@ -175,11 +240,13 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
   // where it is and the way out, and its triangle and that triangle's face
   let best = r, side = NaN, square = -Infinity, bu = NaN, bh = NaN, bv = NaN, ou = NaN, oh = NaN, ov = NaN;
   let tri = -1, wu = NaN, wh = NaN, wv = NaN;
-  const { start, end, items } = m.hash;
-  resetSeen(m.spheres.length / 4);
+  const views = scanViewsOf(m);
+  const spV = views.spheres, cV = views.corners, nV = views.normals, startV = views.start, endV = views.end, itemV = views.items;
   const i0 = cell(u), j0 = cell(h), k0 = cell(v);
   const ilo = cell(u - r), ihi = cell(u + r), jlo = cell(h - r), jhi = cell(h + r), klo = cell(v - r), khi = cell(v + r);
   const maxShell = Math.max(i0 - ilo, ihi - i0, j0 - jlo, jhi - j0, k0 - klo, khi - k0);
+  const multiShell = maxShell > 0;
+  if (multiShell) resetSeen(m.spheres.length / 4);
   // search outward shell by shell so nearby queries never look up far cubes past the nearest triangle found
   for (let shell = 0; shell <= maxShell; shell++) {
     let cubes = 0;
@@ -222,32 +289,50 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
     }
     for (let c = 0; c < cubes; c++) {
       if (held(_cubeDist[c], c, _cubeDist.length) > best + HASH_TIE) break;
-      const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = held(end[cube], cube, end.length);
+      const cube = held(_cubeSlot[c], c, _cubeSlot.length), last = endV.getUint32(cube << 2, LITTLE_ENDIAN);
       hit.read++;
       // A triangle gives its best answer on its first (nearest-cube) encounter because best only
       // tightens monotonically and seamNearest searches the whole triangle; skip later cube duplicates.
       // A bounding sphere farther off than the nearest found cannot offer a nearer point.
-      for (let n = held(start[cube], cube, start.length); n < last; n++) {
-        const t = held(items[n], n, items.length);
-        if (_seen[t] === 1) continue;
-        _seen[t] = 1;
-        _touched[_touchedCount++] = t;
-        _sphere.fromArray(m.spheres, t * 4);
-        const sx = u - _sphere.x, sy = h - _sphere.y, sz = v - _sphere.z;
-        if (Math.sqrt(sx * sx + sy * sy + sz * sz) - _sphere.w > best + HASH_TIE) continue;
-        closest(m, t, u, h, v);
+      for (let n = startV.getUint32(cube << 2, LITTLE_ENDIAN); n < last; n++) {
+        const t = itemV.getUint32(n << 2, LITTLE_ENDIAN);
+        if (multiShell) {
+          if (_seen[t] === 1) continue;
+          _seen[t] = 1;
+          _touched[_touchedCount++] = t;
+        }
+        const sp = t << 5;
+        const sr = spV.getFloat64(sp + 24, LITTLE_ENDIAN);
+        const lim = best + HASH_TIE + sr;
+        const sx = u - spV.getFloat64(sp, LITTLE_ENDIAN);
+        if (sx > lim || sx < -lim) continue;
+        const sy = h - spV.getFloat64(sp + 8, LITTLE_ENDIAN);
+        if (sy > lim || sy < -lim) continue;
+        const sz = v - spV.getFloat64(sp + 16, LITTLE_ENDIAN);
+        if (sz > lim || sz < -lim || sx * sx + sy * sy + sz * sz > lim * lim) continue;
+        const c0 = t * 36, n0 = t * 12;
+        const ax = cV.getFloat32(c0, LITTLE_ENDIAN), ay = cV.getFloat32(c0 + 4, LITTLE_ENDIAN), az = cV.getFloat32(c0 + 8, LITTLE_ENDIAN);
+        const fu = nV.getFloat32(n0, LITTLE_ENDIAN), fh = nV.getFloat32(n0 + 4, LITTLE_ENDIAN), fv = nV.getFloat32(n0 + 8, LITTLE_ENDIAN);
+        // Point-to-plane distance is a lower bound on point-to-triangle distance; pad for float32 normals.
+        if (Math.abs((u - ax) * fu + (h - ay) * fh + (v - az) * fv) > best + 1e-5 * (best + sr + 1)) continue;
+        closestPointOnTri(
+          ax, ay, az,
+          cV.getFloat32(c0 + 12, LITTLE_ENDIAN), cV.getFloat32(c0 + 16, LITTLE_ENDIAN), cV.getFloat32(c0 + 20, LITTLE_ENDIAN),
+          cV.getFloat32(c0 + 24, LITTLE_ENDIAN), cV.getFloat32(c0 + 28, LITTLE_ENDIAN), cV.getFloat32(c0 + 32, LITTLE_ENDIAN),
+          u, h, v, _q,
+        );
         hit.measured++;
-        const distance = _q.distanceTo(_from);
+        const dx0 = u - _q.x, dy0 = h - _q.y, dz0 = v - _q.z;
+        const distance = Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0);
         if (distance > best + HASH_TIE) continue;
         // under a field, only what stands over it is bark the point may find, its seam included
-        const d = under === null ? distance : exposedOf(s, m, t, x, y, z, under, best);
+        const d = under === null ? distance : (_from.set(u, h, v), exposedOf(s, m, t, x, y, z, under, best));
         if (d > r || d > best + HASH_TIE) continue;
         const dx = u - _q.x, dy = h - _q.y, dz = v - _q.z;
         // how squarely the point faces it (|cos|): shared-edge projections from opposite vertex
         // orders can differ by 1-2 float64 ULPs (~1e-15), so distances within HASH_TIE break by
         // largest |cos| rather than letting a grazing back-face win by rounding noise
-        _face.fromArray(m.normals, t * 3);
-        const fu = _face.x, fh = _face.y, fv = _face.z, facing = dx * fu + dy * fh + dz * fv;
+        const facing = dx * fu + dy * fh + dz * fv;
         const cos = d > 0 ? Math.abs(facing) / d : 1;
         if (d < best - HASH_TIE || cos > square) {
           best = Math.min(best, d); side = facing < 0 ? -1 : 1; square = cos; bu = _q.x; bh = _q.y; bv = _q.z;
@@ -273,7 +358,6 @@ export function barkNearest<P>(s: TreeShape, x: number, y: number, z: number, re
 }
 
 const _bark = newBarkHit();
-const _segA = new THREE.Vector3(), _segB = new THREE.Vector3(), _segRay = new THREE.Ray(), _segHit = new THREE.Vector3();
 const _uvB = { u: NaN, v: NaN };
 
 /** Squared distance between non-degenerate segment [a, b] and triangle edge [c, d] (Ericson 5.1.9). */
@@ -298,65 +382,114 @@ function segSegDistSq(
   return rx * rx + ry * ry + rz * rz;
 }
 
+/** Whether segment [a, b] crosses triangle (v0, v1, v2) at parameter t in [0, 1] (Moller-Trumbore). */
+function segCrossesTri(
+  ax: number, ay: number, az: number, du: number, dh: number, dv: number,
+  v0x: number, v0y: number, v0z: number,
+  v1x: number, v1y: number, v1z: number,
+  v2x: number, v2y: number, v2z: number,
+): boolean {
+  const e1x = v1x - v0x, e1y = v1y - v0y, e1z = v1z - v0z;
+  const e2x = v2x - v0x, e2y = v2y - v0y, e2z = v2z - v0z;
+  const px = dh * e2z - dv * e2y, py = dv * e2x - du * e2z, pz = du * e2y - dh * e2x;
+  const det = e1x * px + e1y * py + e1z * pz;
+  if (det === 0) return false;
+  const inv = 1 / det;
+  const tx = ax - v0x, ty = ay - v0y, tz = az - v0z;
+  const u = (tx * px + ty * py + tz * pz) * inv;
+  if (u < 0 || u > 1) return false;
+  const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+  const v = (du * qx + dh * qy + dv * qz) * inv;
+  if (v < 0 || u + v > 1) return false;
+  const s = (e2x * qx + e2y * qy + e2z * qz) * inv;
+  return s >= 0 && s <= 1;
+}
+
 /** Whether segment [a, b] in scan coordinates comes strictly within sqrt(r2) of triangle t. */
-function segTriCloserThan(m: ScanModel, t: number, a: THREE.Vector3, b: THREE.Vector3, len2: number, r2: number): boolean {
-  _tri.a.fromArray(m.corners, t * 9);
-  _tri.b.fromArray(m.corners, t * 9 + 3);
-  _tri.c.fromArray(m.corners, t * 9 + 6);
-  if (_tri.closestPointToPoint(a, _q).distanceToSquared(a) < r2) return true;
+function segTriCloserThan(
+  ax: number, ay: number, az: number, bx: number, by: number, bz: number,
+  du: number, dh: number, dv: number, len2: number, r2: number,
+  v0x: number, v0y: number, v0z: number,
+  v1x: number, v1y: number, v1z: number,
+  v2x: number, v2y: number, v2z: number,
+): boolean {
+  closestPointOnTri(v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, ax, ay, az, _q);
+  const dax = _q.x - ax, day = _q.y - ay, daz = _q.z - az;
+  if (dax * dax + day * day + daz * daz < r2) return true;
   if (len2 <= 1e-24) return false;
-  if (_tri.closestPointToPoint(b, _q).distanceToSquared(b) < r2) return true;
-  _segRay.origin.copy(a);
-  _segRay.direction.subVectors(b, a);
-  if (_segRay.intersectTriangle(_tri.a, _tri.b, _tri.c, false, _segHit) !== null) {
-    if (_segHit.sub(a).dot(_segRay.direction) / len2 <= 1) return true;
-  }
-  if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.a.x, _tri.a.y, _tri.a.z, _tri.b.x, _tri.b.y, _tri.b.z) < r2) return true;
-  if (segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.b.x, _tri.b.y, _tri.b.z, _tri.c.x, _tri.c.y, _tri.c.z) < r2) return true;
-  return segSegDistSq(a.x, a.y, a.z, b.x, b.y, b.z, _tri.c.x, _tri.c.y, _tri.c.z, _tri.a.x, _tri.a.y, _tri.a.z) < r2;
+  closestPointOnTri(v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, bx, by, bz, _q);
+  const dbx = _q.x - bx, dby = _q.y - by, dbz = _q.z - bz;
+  if (dbx * dbx + dby * dby + dbz * dbz < r2) return true;
+  if (segCrossesTri(ax, ay, az, du, dh, dv, v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z)) return true;
+  if (segSegDistSq(ax, ay, az, bx, by, bz, v0x, v0y, v0z, v1x, v1y, v1z) < r2) return true;
+  if (segSegDistSq(ax, ay, az, bx, by, bz, v1x, v1y, v1z, v2x, v2y, v2z) < r2) return true;
+  return segSegDistSq(ax, ay, az, bx, by, bz, v2x, v2y, v2z, v0x, v0y, v0z) < r2;
 }
 
 /**
  * Whether every triangle of tree s stands at least `gap` (units) away from segment [a, b], given in
  * units from the tree's foot. Checks every hash cube overlapped by the capsule's bounding box in one
- * pass, deduplicating shared triangles and pre-rejecting by each triangle's bounding sphere.
+ * pass, deduplicating shared triangles and pre-rejecting by each triangle's bounding sphere and plane slab.
  */
 export function barkSegmentClear(
   s: TreeShape, ax: number, ay: number, az: number, bx: number, by: number, bz: number, gap: number,
 ): boolean {
   const m = s.scan, r = gap / s.k, r2 = r * r;
   const ua = toScan(s, ax, az, _uv), ub = toScan(s, bx, bz, _uvB);
+  const au = ua.u, av = ua.v, bu = ub.u, bv = ub.v;
   const ha = ay / s.k, hb = by / s.k;
-  const minU = Math.min(ua.u, ub.u) - r, maxU = Math.max(ua.u, ub.u) + r;
+  const minU = Math.min(au, bu) - r, maxU = Math.max(au, bu) + r;
   const minH = Math.min(ha, hb) - r, maxH = Math.max(ha, hb) + r;
-  const minV = Math.min(ua.v, ub.v) - r, maxV = Math.max(ua.v, ub.v) + r;
+  const minV = Math.min(av, bv) - r, maxV = Math.max(av, bv) + r;
   const [lu, lh, lv] = m.lo, [hu, hh, hv] = m.hi;
   if (maxU < lu || minU > hu || maxH < lh || minH > hh || maxV < lv || minV > hv) return true;
-  _segA.set(ua.u, ha, ua.v);
-  _segB.set(ub.u, hb, ub.v);
-  const du = ub.u - ua.u, dh = hb - ha, dv = ub.v - ua.v, len2 = du * du + dh * dh + dv * dv;
-  const { start, end, items } = m.hash;
-  resetSeen(m.spheres.length / 4);
+  const du = bu - au, dh = hb - ha, dv = bv - av, len2 = du * du + dh * dh + dv * dv;
+  const views = scanViewsOf(m);
+  const spV = views.spheres, cV = views.corners, nV = views.normals, startV = views.start, endV = views.end, itemV = views.items;
   const ilo = cell(Math.max(minU, lu)), ihi = cell(Math.min(maxU, hu));
   const jlo = cell(Math.max(minH, lh)), jhi = cell(Math.min(maxH, hh));
   const klo = cell(Math.max(minV, lv)), khi = cell(Math.min(maxV, hv));
+  const multiCube = ilo !== ihi || jlo !== jhi || klo !== khi;
+  if (multiCube) resetSeen(m.spheres.length / 4);
   for (let i = ilo; i <= ihi; i++) for (let j = jlo; j <= jhi; j++) for (let k = klo; k <= khi; k++) {
     const slot = tableSlot(m.hash, hashKey(i, j, k));
     if (slot === -1) continue;
-    const last = held(end[slot], slot, end.length);
-    for (let n = held(start[slot], slot, start.length); n < last; n++) {
-      const t = held(items[n], n, items.length);
-      if (_seen[t] === 1) continue;
-      _seen[t] = 1;
-      _touched[_touchedCount++] = t;
-      _sphere.fromArray(m.spheres, t * 4);
+    const last = endV.getUint32(slot << 2, LITTLE_ENDIAN);
+    for (let n = startV.getUint32(slot << 2, LITTLE_ENDIAN); n < last; n++) {
+      const t = itemV.getUint32(n << 2, LITTLE_ENDIAN);
+      if (multiCube) {
+        if (_seen[t] === 1) continue;
+        _seen[t] = 1;
+        _touched[_touchedCount++] = t;
+      }
+      const sp = t << 5;
+      const sr = spV.getFloat64(sp + 24, LITTLE_ENDIAN);
+      const scx = spV.getFloat64(sp, LITTLE_ENDIAN);
+      if (scx + sr < minU || scx - sr > maxU) continue;
+      const scy = spV.getFloat64(sp + 8, LITTLE_ENDIAN);
+      if (scy + sr < minH || scy - sr > maxH) continue;
+      const scz = spV.getFloat64(sp + 16, LITTLE_ENDIAN);
+      if (scz + sr < minV || scz - sr > maxV) continue;
       const proj = len2 > 1e-24
-        ? Math.max(0, Math.min(1, ((_sphere.x - ua.u) * du + (_sphere.y - ha) * dh + (_sphere.z - ua.v) * dv) / len2))
+        ? Math.max(0, Math.min(1, ((scx - au) * du + (scy - ha) * dh + (scz - av) * dv) / len2))
         : 0;
-      const sx = ua.u + du * proj - _sphere.x, sy = ha + dh * proj - _sphere.y, sz = ua.v + dv * proj - _sphere.z;
-      const lim = _sphere.w + r;
+      const sx = au + du * proj - scx, sy = ha + dh * proj - scy, sz = av + dv * proj - scz;
+      const lim = sr + r;
       if (sx * sx + sy * sy + sz * sz >= lim * lim) continue;
-      if (segTriCloserThan(m, t, _segA, _segB, len2, r2)) return false;
+      const c0 = t * 36, n0 = t * 12;
+      const v0x = cV.getFloat32(c0, LITTLE_ENDIAN), v0y = cV.getFloat32(c0 + 4, LITTLE_ENDIAN), v0z = cV.getFloat32(c0 + 8, LITTLE_ENDIAN);
+      const nx = nV.getFloat32(n0, LITTLE_ENDIAN), ny = nV.getFloat32(n0 + 4, LITTLE_ENDIAN), nz = nV.getFloat32(n0 + 8, LITTLE_ENDIAN);
+      // Both segment endpoints on the same side of the triangle's plane past r (padded for float32 normals) certifies clearance.
+      const rPlane = r + 1e-5 * (r + sr + 1);
+      const da = (au - v0x) * nx + (ha - v0y) * ny + (av - v0z) * nz;
+      const db = (bu - v0x) * nx + (hb - v0y) * ny + (bv - v0z) * nz;
+      if ((da >= rPlane && db >= rPlane) || (da <= -rPlane && db <= -rPlane)) continue;
+      if (segTriCloserThan(
+        au, ha, av, bu, hb, bv, du, dh, dv, len2, r2,
+        v0x, v0y, v0z,
+        cV.getFloat32(c0 + 12, LITTLE_ENDIAN), cV.getFloat32(c0 + 16, LITTLE_ENDIAN), cV.getFloat32(c0 + 20, LITTLE_ENDIAN),
+        cV.getFloat32(c0 + 24, LITTLE_ENDIAN), cV.getFloat32(c0 + 28, LITTLE_ENDIAN), cV.getFloat32(c0 + 32, LITTLE_ENDIAN),
+      )) return false;
     }
   }
   return true;

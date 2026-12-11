@@ -309,23 +309,88 @@ export function mergePlaced(parts: readonly Placed[]): THREE.BufferGeometry {
   for (const p of parts) count += p.geo.index ? p.geo.index.count : p.geo.getAttribute("position").count;
   const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3);
   const col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
-  const v = new THREE.Vector3(), n = new THREE.Matrix3();
+  const n = new THREE.Matrix3();
   let o = 0;
   for (const { geo, matrix, color } of parts) {
     const P = geo.getAttribute("position"), N = geo.getAttribute("normal");
     const C = geo.hasAttribute("color") ? geo.getAttribute("color") : null;
     const U = geo.hasAttribute("uv") ? geo.getAttribute("uv") : null;
     const idx = geo.index, m = idx ? idx.count : P.count;
+    const me = matrix.elements;
+    const m0 = held(me[0], 0, 16), m1 = held(me[1], 1, 16), m2 = held(me[2], 2, 16), m3 = held(me[3], 3, 16);
+    const m4 = held(me[4], 4, 16), m5 = held(me[5], 5, 16), m6 = held(me[6], 6, 16), m7 = held(me[7], 7, 16);
+    const m8 = held(me[8], 8, 16), m9 = held(me[9], 9, 16), m10 = held(me[10], 10, 16), m11 = held(me[11], 11, 16);
+    const m12 = held(me[12], 12, 16), m13 = held(me[13], 13, 16), m14 = held(me[14], 14, 16), m15 = held(me[15], 15, 16);
     n.getNormalMatrix(matrix);
-    for (let k = 0; k < m; k++, o++) {
-      const i = idx ? idx.getX(k) : k;
-      v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(matrix);
-      pos[o * 3] = v.x; pos[o * 3 + 1] = v.y; pos[o * 3 + 2] = v.z;
-      v.set(N.getX(i), N.getY(i), N.getZ(i)).applyMatrix3(n).normalize();
-      nrm[o * 3] = v.x; nrm[o * 3 + 1] = v.y; nrm[o * 3 + 2] = v.z;
-      if (C) { col[o * 3] = C.getX(i); col[o * 3 + 1] = C.getY(i); col[o * 3 + 2] = C.getZ(i); }
-      else { col[o * 3] = color ? color.r : 1; col[o * 3 + 1] = color ? color.g : 1; col[o * 3 + 2] = color ? color.b : 1; }
-      if (U) { uv[o * 2] = U.getX(i); uv[o * 2 + 1] = U.getY(i); }
+    const ne = n.elements;
+    const n0 = held(ne[0], 0, 9), n1 = held(ne[1], 1, 9), n2 = held(ne[2], 2, 9);
+    const n3 = held(ne[3], 3, 9), n4 = held(ne[4], 4, 9), n5 = held(ne[5], 5, 9);
+    const n6 = held(ne[6], 6, 9), n7 = held(ne[7], 7, 9), n8 = held(ne[8], 8, 9);
+    const pureTranslate = m0 === 1 && m5 === 1 && m10 === 1 && m15 === 1
+      && m1 === 0 && m2 === 0 && m3 === 0 && m4 === 0 && m6 === 0 && m7 === 0 && m8 === 0 && m9 === 0 && m11 === 0;
+    const pArr = P.array, nArr = N.array, cArr = C ? C.array : null, uArr = U ? U.array : null;
+    const pLen = pArr.length, nLen = nArr.length;
+    const cr = color ? color.r : 1, cg = color ? color.g : 1, cb = color ? color.b : 1;
+    if (idx === null) {
+      if (pureTranslate) {
+        for (let k = 0, po = o * 3; k < pLen; k += 3, po += 3) {
+          pos[po] = held(pArr[k], k, pLen) + m12;
+          pos[po + 1] = held(pArr[k + 1], k + 1, pLen) + m13;
+          pos[po + 2] = held(pArr[k + 2], k + 2, pLen) + m14;
+        }
+        nrm.set(nArr, o * 3);
+      } else {
+        for (let k = 0, po = o * 3; k < pLen; k += 3, po += 3) {
+          const ax = held(pArr[k], k, pLen), ay = held(pArr[k + 1], k + 1, pLen), az = held(pArr[k + 2], k + 2, pLen);
+          const w = 1 / (m3 * ax + m7 * ay + m11 * az + m15);
+          pos[po] = (m0 * ax + m4 * ay + m8 * az + m12) * w;
+          pos[po + 1] = (m1 * ax + m5 * ay + m9 * az + m13) * w;
+          pos[po + 2] = (m2 * ax + m6 * ay + m10 * az + m14) * w;
+          const bx = held(nArr[k], k, nLen), by = held(nArr[k + 1], k + 1, nLen), bz = held(nArr[k + 2], k + 2, nLen);
+          const nx = n0 * bx + n3 * by + n6 * bz;
+          const ny = n1 * bx + n4 * by + n7 * bz;
+          const nz = n2 * bx + n5 * by + n8 * bz;
+          const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+          nrm[po] = nx * inv; nrm[po + 1] = ny * inv; nrm[po + 2] = nz * inv;
+        }
+      }
+      if (cArr !== null) col.set(cArr, o * 3);
+      else for (let k = o * 3, end = (o + m) * 3; k < end; k += 3) { col[k] = cr; col[k + 1] = cg; col[k + 2] = cb; }
+      if (uArr !== null) uv.set(uArr, o * 2);
+      o += m;
+    } else {
+      const iArr = idx.array, iLen = iArr.length;
+      const cLen = cArr ? cArr.length : 0, uLen = uArr ? uArr.length : 0;
+      for (let q = 0; q < iLen; q++) {
+        const i = held(iArr[q], q, iLen);
+        const i3 = i * 3, o3 = o * 3, o2 = o * 2;
+        const px = held(pArr[i3], i3, pLen), py = held(pArr[i3 + 1], i3 + 1, pLen), pz = held(pArr[i3 + 2], i3 + 2, pLen);
+        const nx0 = held(nArr[i3], i3, nLen), ny0 = held(nArr[i3 + 1], i3 + 1, nLen), nz0 = held(nArr[i3 + 2], i3 + 2, nLen);
+        if (pureTranslate) {
+          pos[o3] = px + m12; pos[o3 + 1] = py + m13; pos[o3 + 2] = pz + m14;
+          nrm[o3] = nx0; nrm[o3 + 1] = ny0; nrm[o3 + 2] = nz0;
+        } else {
+          const w = 1 / (m3 * px + m7 * py + m11 * pz + m15);
+          pos[o3] = (m0 * px + m4 * py + m8 * pz + m12) * w;
+          pos[o3 + 1] = (m1 * px + m5 * py + m9 * pz + m13) * w;
+          pos[o3 + 2] = (m2 * px + m6 * py + m10 * pz + m14) * w;
+          const nx = n0 * nx0 + n3 * ny0 + n6 * nz0;
+          const ny = n1 * nx0 + n4 * ny0 + n7 * nz0;
+          const nz = n2 * nx0 + n5 * ny0 + n8 * nz0;
+          const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+          nrm[o3] = nx * inv; nrm[o3 + 1] = ny * inv; nrm[o3 + 2] = nz * inv;
+        }
+        if (cArr !== null) {
+          col[o3] = held(cArr[i3], i3, cLen); col[o3 + 1] = held(cArr[i3 + 1], i3 + 1, cLen); col[o3 + 2] = held(cArr[i3 + 2], i3 + 2, cLen);
+        } else {
+          col[o3] = cr; col[o3 + 1] = cg; col[o3 + 2] = cb;
+        }
+        if (uArr !== null) {
+          const i2 = i * 2;
+          uv[o2] = held(uArr[i2], i2, uLen); uv[o2 + 1] = held(uArr[i2 + 1], i2 + 1, uLen);
+        }
+        o++;
+      }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -333,6 +398,25 @@ export function mergePlaced(parts: readonly Placed[]): THREE.BufferGeometry {
   g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  g.computeBoundingSphere();
+  if (count === 0) {
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 0);
+  } else {
+    const pTotal = count * 3;
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let k = 0; k < pTotal; k += 3) {
+      const x = held(pos[k], k, pTotal), y = held(pos[k + 1], k + 1, pTotal), z = held(pos[k + 2], k + 2, pTotal);
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const cx = 0.5 * (minX + maxX), cy = 0.5 * (minY + maxY), cz = 0.5 * (minZ + maxZ);
+    let maxR2 = 0;
+    for (let k = 0; k < pTotal; k += 3) {
+      const dx = held(pos[k], k, pTotal) - cx, dy = held(pos[k + 1], k + 1, pTotal) - cy, dz = held(pos[k + 2], k + 2, pTotal) - cz;
+      const r2 = dx * dx + dy * dy + dz * dz;
+      if (r2 > maxR2) maxR2 = r2;
+    }
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(maxR2));
+  }
   return g;
 }

@@ -30,7 +30,7 @@ import type { FieldSlope } from "./grid.js";
 import type { Ground } from "./ground.js";
 import { BODY_FIELD_SLOPE, newStoneHit, type Stone } from "./stones.js";
 import { FieldNearest, PROJECTION_STEPS } from "./field-nearest.js";
-import { TERRAIN_BEND, TERRAIN_SLOPE, terrainHeight, terrainRise } from "./terrain.js";
+import { TERRAIN_BEND, TERRAIN_MAX, TERRAIN_SLOPE, terrainHeight, terrainRise } from "./terrain.js";
 import type { PlacedTree } from "./tree-layout.js";
 import { newBarkHit } from "./bark-nearest.js";
 import { FieldAtFoot } from "./bark-seam.js";
@@ -310,19 +310,23 @@ export class Surface {
     if (this.ground.inside(o, 0)) throw inside(ray);
     withinHalfWorld(d, far);
     const stone = this.ground.stones.castTop(ray, far, this.stoneHit), wood = this.wood;
-    const woodFar = Math.min(stone.t, far), woodLow = trees.woodSignedLower(o.x, o.y, o.z);
-    const touchGap = trees.mayHoldWood(o.x, o.y, o.z, CAST_TOLERANCE) && !(woodLow > CAST_TOLERANCE)
-      ? trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark).gap : Infinity;
-    if (touchGap <= CAST_TOLERANCE) {
-      wood.t = 0; wood.tree = this.bark.tree; wood.tri = this.bark.tri; wood.fx = this.bark.fx; wood.fy = this.bark.fy; wood.fz = this.bark.fz;
-      wood.cubes = 0; wood.tested = 0;
-    } else if (woodLow > woodFar * d.length()) {
+    const woodFar = Math.min(stone.t, far), rayDist = woodFar * d.length();
+    if (trees.woodClearWithin(o.x, o.y, o.z, Math.max(rayDist, CAST_TOLERANCE) + 1e-12)) {
       wood.t = Infinity; wood.tree = null; wood.tri = -1; wood.cubes = 0; wood.tested = 0;
-    } else woodEntry(trees, ray, woodFar, wood);
+    } else {
+      const touchGap = !trees.woodClearWithin(o.x, o.y, o.z, CAST_TOLERANCE + 1e-12) && trees.mayHoldWood(o.x, o.y, o.z, CAST_TOLERANCE)
+        ? trees.woodNearest(o.x, o.y, o.z, CAST_TOLERANCE, null, this.bark).gap : Infinity;
+      if (touchGap <= CAST_TOLERANCE) {
+        wood.t = 0; wood.tree = this.bark.tree; wood.tri = this.bark.tri; wood.fx = this.bark.fx; wood.fy = this.bark.fy; wood.fz = this.bark.fz;
+        wood.cubes = 0; wood.tested = 0;
+      } else woodEntry(trees, ray, woodFar, wood);
+    }
     // the fastest the ray can close on the soil, for each unit of t: rising or level clear of it, never
     const plan = Math.hypot(d.x, d.z), closing = TERRAIN_SLOPE * plan - d.y, bend = TERRAIN_BEND * plan * plan;
     const bound = Math.min(stone.t, wood.t, far);
-    let soil = closing > 0 ? 0 : Infinity, soilAt = Infinity, steps = 0;
+    const minY = d.y < 0 ? o.y + d.y * bound : o.y;
+    const soilReachable = closing > 0 && minY <= TERRAIN_MAX + CAST_TOLERANCE;
+    let soil = soilReachable ? 0 : Infinity, soilAt = Infinity, steps = 0;
     while (soil <= bound) {
       if (steps++ === CAST_STEPS) throw this.unconverged(ray);
       const step = this.soilStep(ray, soil, closing, bend);

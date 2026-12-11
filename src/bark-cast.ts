@@ -6,6 +6,7 @@
  * the ray runs nearly along by ever shorter steps, and never settles beside a trunk.
  */
 import * as THREE from "three";
+import { scanViewsOf } from "./bark-nearest.js";
 import { tableSlot } from "./int-table.js";
 import type { PlacedTree, TreeLayout } from "./tree-layout.js";
 import { HASH_CELL, hashKey, type TreeShape } from "./tree-shape.js";
@@ -30,14 +31,7 @@ export interface WoodEntry {
 /** A WoodEntry with nothing entered yet. */
 export const newWoodEntry = (): WoodEntry => ({ t: Infinity, tree: null, tri: -1, fx: NaN, fy: NaN, fz: NaN, cubes: 0, tested: 0 });
 
-/** The ray in a scan's frame, a triangle's corners, and where the ray meets it. */
-const _scan = new THREE.Ray(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _met = new THREE.Vector3();
-
-/**
- * The twins of trees woodEntry has asked already, for one ray: each tree, and where its foot stands in
- * the ray's own coordinates (the twin toLocal gave, one WORLD_SIZE from the next). The t range of the
- * ray within a mesh's bounds.
- */
+/** The t range of the ray within a mesh's bounds. */
 const _asked: PlacedTree[] = [], _footX: number[] = [], _footZ: number[] = [];
 const _range = { lo: 0, hi: 0 };
 /** Reused triangle marks so a ray crossing adjacent cubes intersects each triangle at most once. */
@@ -98,22 +92,25 @@ const across = (d: number): number => d === 0 ? Infinity : HASH_CELL / Math.abs(
  * Returns:
  *   boolean: whether an entry nearer than out.t was found.
  */
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 function treeEntry(s: TreeShape, ox: number, oy: number, oz: number, d: THREE.Vector3, far: number, out: WoodEntry): boolean {
-  const m = s.scan, o = _scan.origin, sd = _scan.direction;
-  o.set((s.cos * ox + s.sin * oz) / s.k, oy / s.k, (-s.sin * ox + s.cos * oz) / s.k);
-  sd.set((s.cos * d.x + s.sin * d.z) / s.k, d.y / s.k, (-s.sin * d.x + s.cos * d.z) / s.k);
+  const m = s.scan, invK = 1 / s.k;
+  const rx = (s.cos * ox + s.sin * oz) * invK, ry = oy * invK, rz = (-s.sin * ox + s.cos * oz) * invK;
+  const sdx = (s.cos * d.x + s.sin * d.z) * invK, sdy = d.y * invK, sdz = (-s.sin * d.x + s.cos * d.z) * invK;
   const range = _range, [lu, lh, lv] = m.lo, [hu, hh, hv] = m.hi;
   range.lo = 0; range.hi = Math.min(far, out.t);
-  slab(o.x, sd.x, lu, hu, range);
-  slab(o.y, sd.y, lh, hh, range);
-  slab(o.z, sd.z, lv, hv, range);
+  slab(rx, sdx, lu, hu, range);
+  slab(ry, sdy, lh, hh, range);
+  slab(rz, sdz, lv, hv, range);
   if (range.lo > range.hi) return false;
   // the cube the ray is in where it comes within the bounds, held to the bounds' cubes against rounding
-  let i = cellWithin(o.x + sd.x * range.lo, lu, hu), j = cellWithin(o.y + sd.y * range.lo, lh, hh), k = cellWithin(o.z + sd.z * range.lo, lv, hv);
-  let ti = nextAt(o.x, sd.x, i), tj = nextAt(o.y, sd.y, j), tk = nextAt(o.z, sd.z, k);
-  const di = across(sd.x), dj = across(sd.y), dk = across(sd.z), len2 = sd.lengthSq(), hi = range.hi;
+  let i = cellWithin(rx + sdx * range.lo, lu, hu), j = cellWithin(ry + sdy * range.lo, lh, hh), k = cellWithin(rz + sdz * range.lo, lv, hv);
+  let ti = nextAt(rx, sdx, i), tj = nextAt(ry, sdy, j), tk = nextAt(rz, sdz, k);
+  const di = across(sdx), dj = across(sdy), dk = across(sdz), hi = range.hi;
+  const sx = Math.sign(sdx), sy = Math.sign(sdy), sz = Math.sign(sdz);
   let best = Infinity, tri = -1;
-  const { start, end, items } = m.hash;
+  const views = scanViewsOf(m), cV = views.corners, startV = views.start, endV = views.end, itemV = views.items;
   for (let q = 0; q < _castTouchedCount; q++) _castSeen[held(_castTouched[q], q, _castTouched.length)] = 0;
   _castTouchedCount = 0;
   if (_castSeen.length < m.spheres.length / 4) _castSeen = new Uint8Array(m.spheres.length / 4);
@@ -121,28 +118,39 @@ function treeEntry(s: TreeShape, ox: number, oy: number, oz: number, d: THREE.Ve
     const leave = Math.min(ti, tj, tk), slot = tableSlot(m.hash, hashKey(i, j, k));
     out.cubes++;
     if (slot !== -1) {
-      for (let n = held(start[slot], slot, start.length); n < held(end[slot], slot, end.length); n++) {
-        const t = held(items[n], n, items.length);
+      const last = endV.getUint32(slot << 2, LITTLE_ENDIAN);
+      for (let n = startV.getUint32(slot << 2, LITTLE_ENDIAN); n < last; n++) {
+        const t = itemV.getUint32(n << 2, LITTLE_ENDIAN);
         if (_castSeen[t] === 1) continue;
         _castSeen[t] = 1;
         _castTouched[_castTouchedCount++] = t;
-        _a.fromArray(m.corners, t * 9);
-        _b.fromArray(m.corners, t * 9 + 3);
-        _c.fromArray(m.corners, t * 9 + 6);
         out.tested++;
-        if (_scan.intersectTriangle(_a, _b, _c, false, _met) === null) continue;
-        const at = _met.sub(o).dot(sd) / len2;
-        if (at <= hi && at < best) { best = at; tri = t; }
+        const c0 = t * 36;
+        const ax = cV.getFloat32(c0, LITTLE_ENDIAN), ay = cV.getFloat32(c0 + 4, LITTLE_ENDIAN), az = cV.getFloat32(c0 + 8, LITTLE_ENDIAN);
+        const e1x = cV.getFloat32(c0 + 12, LITTLE_ENDIAN) - ax, e1y = cV.getFloat32(c0 + 16, LITTLE_ENDIAN) - ay, e1z = cV.getFloat32(c0 + 20, LITTLE_ENDIAN) - az;
+        const e2x = cV.getFloat32(c0 + 24, LITTLE_ENDIAN) - ax, e2y = cV.getFloat32(c0 + 28, LITTLE_ENDIAN) - ay, e2z = cV.getFloat32(c0 + 32, LITTLE_ENDIAN) - az;
+        const px = sdy * e2z - sdz * e2y, py = sdz * e2x - sdx * e2z, pz = sdx * e2y - sdy * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (det === 0) continue;
+        const inv = 1 / det;
+        const tx = rx - ax, ty = ry - ay, tz = rz - az;
+        const u = (tx * px + ty * py + tz * pz) * inv;
+        if (u < 0 || u > 1) continue;
+        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+        const v = (sdx * qx + sdy * qy + sdz * qz) * inv;
+        if (v < 0 || u + v > 1) continue;
+        const at = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (at >= 0 && at <= hi && at < best) { best = at; tri = t; }
       }
     }
     if (best <= leave || leave >= hi) break;
-    if (leave === ti) { i += Math.sign(sd.x); ti += di; } else if (leave === tj) { j += Math.sign(sd.y); tj += dj; } else { k += Math.sign(sd.z); tk += dk; }
+    if (leave === ti) { i += sx; ti += di; } else if (leave === tj) { j += sy; tj += dj; } else { k += sz; tk += dk; }
   }
   if (tri === -1) return false;
   out.t = best;
   out.tri = tri;
-  const normal = (a: number): number => { const k = tri * 3 + a; return held(m.normals[k], k, m.normals.length); };
-  const fu = normal(0), fh = normal(1), fv = normal(2);
+  const n0 = tri * 12, nV = views.normals;
+  const fu = nV.getFloat32(n0, LITTLE_ENDIAN), fh = nV.getFloat32(n0 + 4, LITTLE_ENDIAN), fv = nV.getFloat32(n0 + 8, LITTLE_ENDIAN);
   out.fx = s.cos * fu - s.sin * fv;
   out.fy = fh;
   out.fz = s.sin * fu + s.cos * fv;

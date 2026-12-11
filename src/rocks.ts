@@ -230,7 +230,11 @@ export function rockTopAt(rock: Obstacle, x: number, z: number): number {
  *   boolean: false where some point enters the enlarged obstacle, true otherwise.
  */
 export function rockClears(rock: Obstacle, p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number, radialGap: number): boolean {
-  const qx = p.x - rock.x, qz = p.z - rock.z, n = rock.env.length;
+  const qx = p.x - rock.x, qz = p.z - rock.z, ex = qx + d.x * len, ez = qz + d.z * len;
+  const rOut = rock.r + radialGap;
+  if ((qx > rOut && ex > rOut) || (qx < -rOut && ex < -rOut) || (qz > rOut && ez > rOut) || (qz < -rOut && ez < -rOut)) return true;
+  const n = rock.env.length;
+  if (Math.min(p.y, p.y + d.y * len) >= rock.y + held(rock.env[0], 0, n) + gap) return true;
   const a = d.x * d.x + d.z * d.z, b = 2 * (qx * d.x + qz * d.z), c = qx * qx + qz * qz;
   // from the outermost ring in: the discs lie one inside the next, so the part of the stretch over
   // each lies within the part over the one before (a smaller R gives a root no greater, so a lo no

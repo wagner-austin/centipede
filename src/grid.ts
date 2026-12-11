@@ -195,22 +195,83 @@ export function slopeLimit<T extends Float32Array | Float64Array>(h: T, n: numbe
  * its own window: subtracting departed samples from a rolling sum leaves signed roundoff in empty
  * windows, inventing support where the body's grid must be exactly zero (board task 8323859c).
  */
-export function blur(h: Float32Array | Float64Array, n: number, r: number): Float64Array {
-  const tmp = new Float64Array(n * n), out = new Float64Array(n * n);
-  const pass = (src: Float32Array | Float64Array, dst: Float64Array, lineStep: number, cellStep: number): void => {
-    for (let line = 0; line < n; line++) {
-      const start = line * lineStep;
-      for (let i = 0; i < n; i++) {
-        const lo = Math.max(0, i - r), hi = Math.min(n - 1, i + r);
-        let s = 0;
-        // Retain ascending summation order, including at clipped edges.
-        for (let k = start + lo * cellStep, end = start + hi * cellStep; k <= end; k += cellStep) s += held(src[k], k, src.length);
-        dst[start + i * cellStep] = s / (hi - lo + 1);
+/** Inclusive active index bounds of a sparse n x n grid; empty when minI > maxI. */
+export interface GridBounds {
+  readonly minI: number;
+  readonly maxI: number;
+  readonly minJ: number;
+  readonly maxJ: number;
+}
+
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+let _blurTmp = new Float64Array(0);
+let _blurTmpView = new DataView(_blurTmp.buffer);
+
+export function blur(h: Float32Array | Float64Array, n: number, r: number, bounds?: GridBounds): Float64Array {
+  const size = n * n;
+  if (_blurTmp.length < size) {
+    _blurTmp = new Float64Array(size);
+    _blurTmpView = new DataView(_blurTmp.buffer);
+  }
+  const tmp = _blurTmp, tmpView = _blurTmpView, out = new Float64Array(size);
+  const hView = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const isF64 = h instanceof Float64Array;
+  const rowLo = bounds ? bounds.minJ : 0, rowHi = bounds ? bounds.maxJ : n - 1;
+  const scanLo = bounds ? bounds.minI : 0, scanHi = bounds ? bounds.maxI : n - 1;
+  let minRow = n, maxRow = -1, minCol = n, maxCol = -1;
+  for (let line = rowLo; line <= rowHi; line++) {
+    const start = line * n;
+    let first = -1, last = -1;
+    if (isF64) {
+      for (let i = scanLo; i <= scanHi; i++) {
+        if (hView.getFloat64((start + i) << 3, LITTLE_ENDIAN) !== 0) { if (first === -1) first = i; last = i; }
+      }
+    } else {
+      for (let i = scanLo; i <= scanHi; i++) {
+        if (hView.getFloat32((start + i) << 2, LITTLE_ENDIAN) !== 0) { if (first === -1) first = i; last = i; }
       }
     }
-  };
-  pass(h, tmp, n, 1);
-  pass(tmp, out, 1, n);
+    if (first === -1) {
+      tmp.fill(0, start + Math.max(0, scanLo - r), start + Math.min(n, scanHi + r + 1));
+      continue;
+    }
+    if (line < minRow) minRow = line;
+    maxRow = line;
+    const i0 = first > r ? first - r : 0, i1 = last + r < n ? last + r : n - 1;
+    const clearLo = scanLo > r ? scanLo - r : 0, clearHi = scanHi + r < n ? scanHi + r : n - 1;
+    if (i0 > clearLo) tmp.fill(0, start + clearLo, start + i0);
+    if (i1 < clearHi) tmp.fill(0, start + i1 + 1, start + clearHi + 1);
+    if (i0 < minCol) minCol = i0;
+    if (i1 > maxCol) maxCol = i1;
+    for (let i = i0; i <= i1; i++) {
+      const lo = i > r ? i - r : 0, hi = i + r < n ? i + r : n - 1;
+      const a = lo > first ? lo : first, b = hi < last ? hi : last;
+      let s = 0;
+      // Retain ascending summation order, including at clipped edges.
+      if (isF64) {
+        for (let k = start + a, end = start + b; k <= end; k++) s += hView.getFloat64(k << 3, LITTLE_ENDIAN);
+      } else {
+        for (let k = start + a, end = start + b; k <= end; k++) s += hView.getFloat32(k << 2, LITTLE_ENDIAN);
+      }
+      tmp[start + i] = s / (hi - lo + 1);
+    }
+  }
+  if (minRow > maxRow) return out;
+  for (let col = minCol; col <= maxCol; col++) {
+    let first = -1, last = -1;
+    for (let j = minRow; j <= maxRow; j++) {
+      if (tmpView.getFloat64((j * n + col) << 3, LITTLE_ENDIAN) !== 0) { if (first === -1) first = j; last = j; }
+    }
+    if (first === -1) continue;
+    const j0 = first > r ? first - r : 0, j1 = last + r < n ? last + r : n - 1;
+    for (let j = j0; j <= j1; j++) {
+      const lo = j > r ? j - r : 0, hi = j + r < n ? j + r : n - 1;
+      const a = lo > first ? lo : first, b = hi < last ? hi : last;
+      let s = 0;
+      for (let k = col + a * n, end = col + b * n; k <= end; k += n) s += tmpView.getFloat64(k << 3, LITTLE_ENDIAN);
+      out[j * n + col] = s / (hi - lo + 1);
+    }
+  }
   return out;
 }
 
@@ -309,21 +370,47 @@ export interface SplineBends { readonly rise: Float64Array; readonly fall: Float
  * Returns:
  *   SplineBends: n * n bounds each, row by row along z.
  */
-export function splineBends(grid: Float64Array, n: number, res: number): SplineBends {
-  const v = (i: number, j: number): number => {
-    const k = j * n + i;
-    return i < 0 || j < 0 || i >= n || j >= n ? 0 : held(grid[k], k, grid.length);
-  };
+export function splineBends(grid: Float64Array, n: number, res: number, bounds?: GridBounds): SplineBends {
   const rise = new Float64Array(n * n), fall = new Float64Array(n * n), r2 = res * res;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i, c = held(grid[k], k, grid.length);
-    const left = v(i - 1, j), right = v(i + 1, j), above = v(i, j - 1), below = v(i, j + 1);
-    const upperLeft = v(i - 1, j - 1), upperRight = v(i + 1, j - 1), lowerLeft = v(i - 1, j + 1), lowerRight = v(i + 1, j + 1);
-    const xx = left - 2 * c + right, zz = above - 2 * c + below;
-    const across = Math.max(Math.abs(c - left - above + upperLeft), Math.abs(right - c - upperRight + above),
-      Math.abs(below - lowerLeft - c + left), Math.abs(lowerRight - below - right + c));
-    rise[k] = (Math.max(0, xx, zz) + across) / r2;
-    fall[k] = (Math.max(0, -xx, -zz) + across) / r2;
+  const gv = new DataView(grid.buffer, grid.byteOffset, grid.byteLength);
+  let minI = n, maxI = -1, minJ = n, maxJ = -1;
+  if (bounds !== undefined) {
+    minI = bounds.minI; maxI = bounds.maxI; minJ = bounds.minJ; maxJ = bounds.maxJ;
+  } else {
+    for (let j = 0; j < n; j++) {
+      const row = j * n;
+      for (let i = 0; i < n; i++) {
+        if (gv.getFloat64((row + i) << 3, LITTLE_ENDIAN) !== 0) {
+          if (i < minI) minI = i;
+          if (i > maxI) maxI = i;
+          if (j < minJ) minJ = j;
+          maxJ = j;
+        }
+      }
+    }
+  }
+  if (minJ > maxJ) return { rise, fall };
+  const j0 = minJ > 0 ? minJ - 1 : 0, j1 = maxJ + 1 < n ? maxJ + 1 : n - 1;
+  const i0 = minI > 0 ? minI - 1 : 0, i1 = maxI + 1 < n ? maxI + 1 : n - 1;
+  for (let j = j0; j <= j1; j++) {
+    const row = j * n, hasA = j > 0, hasB = j + 1 < n;
+    for (let i = i0; i <= i1; i++) {
+      const k = row + i, c = gv.getFloat64(k << 3, LITTLE_ENDIAN);
+      const hasL = i > 0, hasR = i + 1 < n;
+      const left = hasL ? gv.getFloat64((k - 1) << 3, LITTLE_ENDIAN) : 0;
+      const right = hasR ? gv.getFloat64((k + 1) << 3, LITTLE_ENDIAN) : 0;
+      const above = hasA ? gv.getFloat64((k - n) << 3, LITTLE_ENDIAN) : 0;
+      const below = hasB ? gv.getFloat64((k + n) << 3, LITTLE_ENDIAN) : 0;
+      const upperLeft = hasL && hasA ? gv.getFloat64((k - n - 1) << 3, LITTLE_ENDIAN) : 0;
+      const upperRight = hasR && hasA ? gv.getFloat64((k - n + 1) << 3, LITTLE_ENDIAN) : 0;
+      const lowerLeft = hasL && hasB ? gv.getFloat64((k + n - 1) << 3, LITTLE_ENDIAN) : 0;
+      const lowerRight = hasR && hasB ? gv.getFloat64((k + n + 1) << 3, LITTLE_ENDIAN) : 0;
+      const xx = left - 2 * c + right, zz = above - 2 * c + below;
+      const across = Math.max(Math.abs(c - left - above + upperLeft), Math.abs(right - c - upperRight + above),
+        Math.abs(below - lowerLeft - c + left), Math.abs(lowerRight - below - right + c));
+      rise[k] = (Math.max(0, xx, zz) + across) / r2;
+      fall[k] = (Math.max(0, -xx, -zz) + across) / r2;
+    }
   }
   return { rise, fall };
 }
@@ -339,16 +426,45 @@ export function splineBends(grid: Float64Array, n: number, res: number): SplineB
  * Returns:
  *   Float64Array[]: the levels, the grid first.
  */
-export function maxPyramid(grid: Float64Array, n: number): Float64Array[] {
+export function maxPyramid(grid: Float64Array, n: number, bounds?: GridBounds): Float64Array[] {
   const levels = [grid];
-  for (let side = n, prev = grid; side > 1;) {
+  let pv = new DataView(grid.buffer, grid.byteOffset, grid.byteLength);
+  let minI = n, maxI = -1, minJ = n, maxJ = -1;
+  if (bounds !== undefined) {
+    minI = bounds.minI; maxI = bounds.maxI; minJ = bounds.minJ; maxJ = bounds.maxJ;
+  } else {
+    for (let j = 0; j < n; j++) {
+      const row = j * n;
+      for (let i = 0; i < n; i++) {
+        if (pv.getFloat64((row + i) << 3, LITTLE_ENDIAN) > 0) {
+          if (i < minI) minI = i;
+          if (i > maxI) maxI = i;
+          if (j < minJ) minJ = j;
+          maxJ = j;
+        }
+      }
+    }
+  }
+  for (let side = n; side > 1;) {
     const next = Math.ceil(side / 2), level = new Float64Array(next * next);
-    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
-      const k = (j >> 1) * next + (i >> 1), from = j * side + i;
-      level[k] = Math.max(held(level[k], k, level.length), held(prev[from], from, prev.length));
+    if (minI <= maxI) {
+      minI >>= 1; maxI >>= 1; minJ >>= 1; maxJ >>= 1;
+      for (let dj = minJ; dj <= maxJ; dj++) {
+        const j0 = dj * 2, hasJ1 = j0 + 1 < side, row0 = j0 * side, row1 = row0 + side, dstRow = dj * next;
+        for (let di = minI; di <= maxI; di++) {
+          const i0 = di * 2, hasI1 = i0 + 1 < side;
+          let m = Math.max(0, pv.getFloat64((row0 + i0) << 3, LITTLE_ENDIAN));
+          if (hasI1) m = Math.max(m, pv.getFloat64((row0 + i0 + 1) << 3, LITTLE_ENDIAN));
+          if (hasJ1) {
+            m = Math.max(m, pv.getFloat64((row1 + i0) << 3, LITTLE_ENDIAN));
+            if (hasI1) m = Math.max(m, pv.getFloat64((row1 + i0 + 1) << 3, LITTLE_ENDIAN));
+          }
+          level[dstRow + di] = m;
+        }
+      }
     }
     levels.push(level);
-    side = next; prev = level;
+    side = next; pv = new DataView(level.buffer);
   }
   return levels;
 }

@@ -137,7 +137,8 @@ function chunkTemplates(): ChunkTemplates {
     const height = Math.min(0.3, radius * (0.32 + rng() * 0.22));
     const geo = rockGeometry(noise, rng, radius, 4, { height, worn: true });
     const rMax = rockEnvelope(geo, 8).rMax;
-    return { geo, height, rMax, grids: stoneShape(trianglesAt(geo, 0, 0, 0), rMax) };
+    const grids = stoneShape(trianglesAt(geo, 0, 0, 0), rMax);
+    return { geo: geo.toNonIndexed(), height, rMax, grids };
   });
   // Litter follows those same random draws, preserving its original pixels as well as the shapes.
   templates = { boulders, stones, litter: litterCanvas(rng) };

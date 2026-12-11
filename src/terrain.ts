@@ -47,6 +47,9 @@ export function terrainHeight(x: number, z: number): number {
     + 0.025 * Math.sin(C.x * x - C.z * z);
 }
 
+/** Maximum absolute height of terrainHeight anywhere (0.16 + 0.07 + 0.025). */
+export const TERRAIN_MAX = 0.255;
+
 /**
  * Certify vertical clearance along a finite segment, including both endpoints. Over each of twelve
  * intervals, the soil can rise above its endpoint chord by at most TERRAIN_BEND times the squared
@@ -55,6 +58,7 @@ export function terrainHeight(x: number, z: number): number {
  */
 export function terrainClears(p: THREE.Vector3, d: THREE.Vector3, len: number, gap: number): boolean {
   const wholeSag = TERRAIN_BEND * (d.x * d.x + d.z * d.z) * len * len / 8;
+  if (Math.min(p.y, p.y + d.y * len) >= TERRAIN_MAX + gap + wholeSag + 1e-9) return true;
   const end = p.y + d.y * len - (terrainHeight(p.x + d.x * len, p.z + d.z * len) + gap);
   let before = p.y - (terrainHeight(p.x, p.z) + gap);
   if (Math.min(before, end) >= wholeSag + 1e-9) return true;
@@ -119,4 +123,5 @@ vec3 terrainNormal(vec2 p) {
 export const wrapK = (approx: number): number => k(Math.max(1, Math.round((approx * WORLD_SIZE) / (2 * Math.PI))));
 
 /** x reduced into [-WORLD_HALF, WORLD_HALF). */
-export const wrapCoord = (x: number): number => x - WORLD_SIZE * Math.floor((x + WORLD_HALF) / WORLD_SIZE);
+export const wrapCoord = (x: number): number =>
+  (x >= -WORLD_HALF && x < WORLD_HALF ? x : x - WORLD_SIZE * Math.floor((x + WORLD_HALF) / WORLD_SIZE));

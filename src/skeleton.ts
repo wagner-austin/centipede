@@ -27,7 +27,15 @@ const _tp = [t0, t1, t2, t3, t4], joint = (k: number): THREE.Vector3 => held(_tp
 /** Ring r's place on the spine and along the body (model.ts). */
 const ringS = (r: number): number => held(CORE_RING_S[r], r, CORE_RINGS);
 const ringAlong = (r: number): number => held(CORE_RING_ALONG[r], r, CORE_RINGS);
-const _along = new THREE.Vector3(), _round = new THREE.Vector3();
+/** Precomputed superellipse unit ring offsets around the flank cross-section. */
+const RING_CX = Float64Array.from({ length: CORE_RADIAL }, (_, k) => {
+  const ca = Math.cos((k / CORE_RADIAL) * Math.PI * 2);
+  return Math.sign(ca) * Math.pow(Math.abs(ca), 0.7);
+});
+const RING_CY = Float64Array.from({ length: CORE_RADIAL }, (_, k) => {
+  const sa = Math.sin((k / CORE_RADIAL) * Math.PI * 2);
+  return Math.sign(sa) * Math.pow(Math.abs(sa), 0.8);
+});
 /** How many rings at each end of the flank tube draw in to close it. */
 export const CAP_RINGS = 3;
 /**
@@ -79,12 +87,14 @@ export function writeBody(model: Model, body: Body): void {
     const cap = endCap(Math.min(r, CORE_RINGS - 1 - r));
     const hw = 0.82 * segWidth(clamp(along, 0, SEGMENTS - 1)) * lerp(0.7, 1, front) * lerp(1, 0.45, back) * cap;
     const hh = BODY.coreHalfHeight * lerp(0.8, 1, front) * lerp(1, 0.55, back) * cap;
+    const sx = hw * pinch, sy = hh * pinch;
+    const rx = _right.x, ry = _right.y, rz = _right.z;
+    const ux = _up.x, uy = _up.y, uz = _up.z;
+    const bx = _c.x, by = _c.y, bz = _c.z;
+    const baseIdx = r * CORE_RADIAL;
     for (let k = 0; k < CORE_RADIAL; k++) {
-      const a = (k / CORE_RADIAL) * Math.PI * 2;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const cx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.7) * hw * pinch, cy = Math.sign(sa) * Math.pow(Math.abs(sa), 0.8) * hh * pinch;
-      _v.copy(_c).addScaledVector(_right, cx).addScaledVector(_up, cy);
-      pos.setXYZ(r * CORE_RADIAL + k, _v.x, _v.y, _v.z);
+      const cx = held(RING_CX[k], k, CORE_RADIAL) * sx, cy = held(RING_CY[k], k, CORE_RADIAL) * sy;
+      pos.setXYZ(baseIdx + k, bx + rx * cx + ux * cy, by + ry * cx + uy * cy, bz + rz * cx + uz * cy);
     }
   }
   pos.needsUpdate = true;
@@ -107,12 +117,21 @@ export function writeBody(model: Model, body: Body): void {
 export function writeCoreNormals(
   pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, normal: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
 ): void {
-  CORE_NEIGHBOURS.forEach(({ behind, ahead, before, after }, i) => {
-    _along.fromBufferAttribute(pos, ahead).sub(_v.fromBufferAttribute(pos, behind));
-    _round.fromBufferAttribute(pos, after).sub(_v.fromBufferAttribute(pos, before));
-    _v.crossVectors(_along, _round).normalize();
-    normal.setXYZ(i, _v.x, _v.y, _v.z);
-  });
+  const pArr = pos.array, pLen = pArr.length;
+  for (let i = 0; i < CORE_NEIGHBOURS.length; i++) {
+    const { behind, ahead, before, after } = held(CORE_NEIGHBOURS[i], i, CORE_NEIGHBOURS.length);
+    const a3 = ahead * 3, b3 = behind * 3, f3 = after * 3, e3 = before * 3;
+    const alx = held(pArr[a3], a3, pLen) - held(pArr[b3], b3, pLen);
+    const aly = held(pArr[a3 + 1], a3 + 1, pLen) - held(pArr[b3 + 1], b3 + 1, pLen);
+    const alz = held(pArr[a3 + 2], a3 + 2, pLen) - held(pArr[b3 + 2], b3 + 2, pLen);
+    const rdx = held(pArr[f3], f3, pLen) - held(pArr[e3], e3, pLen);
+    const rdy = held(pArr[f3 + 1], f3 + 1, pLen) - held(pArr[e3 + 1], e3 + 1, pLen);
+    const rdz = held(pArr[f3 + 2], f3 + 2, pLen) - held(pArr[e3 + 2], e3 + 2, pLen);
+    const nx = aly * rdz - alz * rdy, ny = alz * rdx - alx * rdz, nz = alx * rdy - aly * rdx;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const inv = len > 0 ? 1 / len : 1;
+    normal.setXYZ(i, nx * inv, ny * inv, nz * inv);
+  }
   normal.needsUpdate = true;
 }
 

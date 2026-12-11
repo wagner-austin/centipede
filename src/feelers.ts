@@ -175,7 +175,8 @@ function curledClear(chain: Chain, body: Body, rocks: readonly Obstacle[], p: TH
   for (let k = 0; k < n; k++) {
     curled(chain, k, n, curl, _c);
     const len = held(_lens[k], k, _lens.length);
-    if (!clearAlong(body.ground.stones, rocks, _q, _c, len, held(_hovers[k], k, _hovers.length)) || !barkClear(body.ground.trees, _q, _c, len, held(_hovers[k], k, _hovers.length))) return false;
+    const hover = held(_hovers[k], k, _hovers.length);
+    if (!clearAlong(body.ground.stones, rocks, _q, _c, len, hover) || !barkClear(body.ground.trees, _q, _c, len, hover, true)) return false;
     _q.addScaledVector(_c, len);
   }
   return true;
@@ -247,7 +248,9 @@ function clearChainTargets(chain: Chain, body: Body, rocks: readonly Obstacle[],
   const n = chain.targets.length;
   readChain(n, length, radius);
   let m: number | null;
-  if (curledClear(chain, body, rocks, p, n, 0)) {
+  if (body.ground.trees.insideWood(p.x, p.y, p.z, 0)) {
+    m = null;
+  } else if (curledClear(chain, body, rocks, p, n, 0)) {
     m = 0;
   } else {
     aims(chain);
@@ -313,9 +316,9 @@ function contact(body: Body, rocks: readonly Obstacle[], length: (k: number) => 
     clear: (base, dir, k): boolean => {
       const len = length(k), gap = radius(k) + CLEAR_MARGIN;
       const turned = turnClear(body.ground.stones, rocks, base, dir, len, gap);
-      if (barkClear(body.ground.trees, base, dir, len, gap)) return turned;
+      if (barkClear(body.ground.trees, base, dir, len, gap, true)) return turned;
       turnFromBark(body.ground.trees, base, dir, len, gap, d =>
-        clearAlong(body.ground.stones, rocks, base, d, len, gap) && barkClear(body.ground.trees, base, d, len, gap));
+        clearAlong(body.ground.stones, rocks, base, d, len, gap) && barkClear(body.ground.trees, base, d, len, gap, true));
       return true;
     },
   };
